@@ -1031,4 +1031,8 @@ def main(argv: list[str] | None = None) -> None:
     sys.exit(run(argv))
 
 
+# Registers ``install-path`` and ``completion`` on ``cli``. Imported last:
+# that module builds on the group and helpers defined above.
+from eigent_cli import install as _install  # noqa: E402, F401
+
 __all__ = ["Context", "cli", "main", "run"]
