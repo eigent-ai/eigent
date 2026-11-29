@@ -207,3 +207,20 @@ def test_unwrapped_tool_text_without_masked_values_is_not_changed(
     assert received == [arguments]
     assert result == tool_result
     assert messages == [json.dumps(arguments, ensure_ascii=False), tool_result]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_unwrapped_tool_argument_named_key_is_shown(run_tool, asynchronous):
+    arguments = {"key": "Enter", "file_key": "plain-value-1"}
+    received = []
+
+    result, messages = run_tool(
+        _mcp_style_tool("pressed", received, ("key", "file_key")),
+        dict(arguments),
+        asynchronous,
+    )
+
+    assert received == [arguments]
+    assert result == "pressed"
+    assert json.loads(messages[0]) == {"key": "Enter", "file_key": MASK}
+    assert messages[1] == "pressed"

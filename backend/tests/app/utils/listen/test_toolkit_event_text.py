@@ -228,8 +228,12 @@ def test_name_rule_skips_only_setup_helpers():
         "api_key",
         "API_KEY",
         "apiKey",
+        "apikey",
         "openai_api_key",
-        "key",
+        "x-api-key",
+        "file_key",
+        "fileKey",
+        "PRIVATE_KEY",
         "token",
         "access_token",
         "secret",
@@ -238,6 +242,7 @@ def test_name_rule_skips_only_setup_helpers():
         "db_password",
         "authorization",
         "Authorization",
+        "credential",
         "credentials",
     ],
 )
@@ -249,6 +254,9 @@ def test_argument_names_that_are_masked(name):
 @pytest.mark.parametrize(
     "name",
     [
+        "key",
+        "Key",
+        "KEY",
         "keys",
         "key1",
         "keyword",
@@ -262,6 +270,32 @@ def test_argument_names_that_are_masked(name):
 )
 def test_argument_names_that_are_shown(name):
     assert not _is_masked_argument_name(name)
+
+
+@pytest.mark.unit
+def test_argument_named_key_is_shown_unless_its_value_has_a_shape(events):
+    @listen_toolkit()
+    def press(self, key, count=1):
+        return f"pressed {key}"
+
+    assert press(_Toolkit(), "Enter") == "pressed Enter"
+    assert press(_Toolkit(), key="Tab", count=2) == "pressed Tab"
+    assert press(_Toolkit(), key=UUID_VALUE) == f"pressed {UUID_VALUE}"
+
+    assert _messages(events) == [
+        "'Enter'",
+        "pressed Enter",
+        "key='Tab', count=2",
+        "pressed Tab",
+        f"key='{MASK}'",
+        f"pressed {MASK}",
+    ]
+    assert json.loads(event_text_for_arguments({"key": "Enter"})) == {
+        "key": "Enter"
+    }
+    assert json.loads(event_text_for_arguments({"key": UUID_VALUE})) == {
+        "key": MASK
+    }
 
 
 @pytest.mark.unit

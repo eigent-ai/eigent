@@ -44,7 +44,6 @@ MASK = "[REDACTED]"
 _MASKED_ARGUMENT_NAMES = (
     "api_key",
     "apikey",
-    "key",
     "token",
     "secret",
     "password",
@@ -52,6 +51,9 @@ _MASKED_ARGUMENT_NAMES = (
     "credential",
     "credentials",
 )
+# Nor that of an argument with a name that ends in this. An argument named
+# just "key" (a keyboard key, a dictionary key) is displayed.
+_MASKED_ARGUMENT_NAME_ENDING = "_key"
 _CAMEL_CASE_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 _KEY_CHARACTERS = string.ascii_letters + string.digits + "_-"
@@ -112,7 +114,7 @@ def _is_masked_argument_name(name: object) -> bool:
     if not isinstance(name, str):
         return False
     normalized = _CAMEL_CASE_BOUNDARY.sub("_", name).replace("-", "_").lower()
-    return any(
+    return normalized.endswith(_MASKED_ARGUMENT_NAME_ENDING) or any(
         normalized == masked or normalized.endswith(f"_{masked}")
         for masked in _MASKED_ARGUMENT_NAMES
     )
