@@ -455,7 +455,9 @@ def listen_toolkit(
                     return await func(*args, **kwargs)
 
                 task_lock = get_task_lock(toolkit.api_task_id)
-                args_str = _format_args(args, kwargs, inputs, call_signature)
+                args_str = _format_args(
+                    args, kwargs, inputs, _call_signature(func)
+                )
                 ctx = _get_context(toolkit, func.__name__)
                 toolkit_name, method_name, process_task_id, skip = ctx
 
@@ -521,7 +523,9 @@ def listen_toolkit(
                     return func(*args, **kwargs)
 
                 task_lock = get_task_lock(toolkit.api_task_id)
-                args_str = _format_args(args, kwargs, inputs, call_signature)
+                args_str = _format_args(
+                    args, kwargs, inputs, _call_signature(func)
+                )
                 ctx = _get_context(toolkit, func.__name__)
                 toolkit_name, method_name, process_task_id, skip = ctx
 
