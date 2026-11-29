@@ -23,6 +23,7 @@ import {
 import { shouldExposeBuiltInConnector } from '@/lib/builtInConnectorPolicy';
 import { rememberConnectorChipIcon } from '@/lib/connectorChipIcon';
 import { integrationLeadingIconUrl } from '@/lib/connectorIcons';
+import { listToolServers } from '@/lib/deviceSettings';
 import { connectorNameToToken } from '@/lib/richText';
 import { skillNameToDirName } from '@/lib/skillToolkit';
 import { cn } from '@/lib/utils';
@@ -82,8 +83,8 @@ function useSkillItems(): ContextItem[] {
 /**
  * Connected connectors only, matching the Connectors page sidebar: connected
  * hosted connectors (when the Connector Gateway is enabled), connected built-in
- * integrations (`/api/v1/config/info` + configs), and the user's enabled MCPs
- * (`/api/v1/mcp/users`), in that order.
+ * integrations (`/api/v1/config/info` + the settings saved on this device),
+ * and the user's enabled tool servers, in that order.
  */
 function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
   const [builtInItems, setBuiltInItems] = useState<IntegrationItem[]>([]);
@@ -111,7 +112,7 @@ function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
     let cancelled = false;
     Promise.allSettled([
       proxyFetchGet('/api/v1/config/info'),
-      proxyFetchGet('/api/v1/mcp/users'),
+      listToolServers(),
     ])
       .then(([infoRes, usersRes]) => {
         if (cancelled) return;
@@ -133,11 +134,8 @@ function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
           );
         }
         if (usersRes.status === 'fulfilled') {
-          const list = Array.isArray(usersRes.value)
-            ? usersRes.value
-            : (usersRes.value?.items ?? []);
           setMcpItems(
-            list
+            usersRes.value
               .filter((item: { status?: number }) => Number(item.status) === 1)
               .map((item: { id: number; mcp_name: string }) => ({
                 id: `mcp-${item.id}`,

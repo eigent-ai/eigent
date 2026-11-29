@@ -101,6 +101,9 @@ class Chat(BaseModel):
     # request carries no key: the saved key, address and provider settings are
     # read from the desktop app for this run and kept in memory only.
     model_credential: ModelCredentialReference | None = None
+    # Names the signed-in account on the user's device. Connector settings
+    # saved there are read from the desktop app for this run.
+    device_account: str | None = None
     language: str = "en"
     timezone: str | None = None
     browser_port: int = 9222
@@ -343,6 +346,7 @@ class NewAgent(BaseModel):
     tools: list[str]
     mcp_tools: McpServers | None
     env_path: str | None = None
+    device_account: str | None = None
     custom_model_config: AgentModelConfig | None = None
 
 

@@ -31,6 +31,17 @@ import {
   type BrainStreamRelayRequest,
 } from '../../src/shared/brainStreamRelay';
 import type {
+  ConnectorSettingRemoveRequest,
+  ConnectorSettingSaveRequest,
+  DeviceSettingsScope,
+  DeviceSettingsTakeOverRequest,
+  SubAgentProviderLookup,
+  SubAgentProviderSaveRequest,
+  ToolServerLookup,
+  ToolServerSaveRequest,
+  ToolServerStatusRequest,
+} from '../../src/shared/deviceSettings';
+import type {
   ModelConfigurationDefaultRequest,
   ModelConfigurationImportRequest,
   ModelConfigurationLookup,
@@ -252,6 +263,30 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ) => ipcRenderer.invoke('model-configuration:set-server-id', request),
   modelConfigurationDelete: (request: ModelConfigurationLookup) =>
     ipcRenderer.invoke('model-configuration:delete', request),
+  // Connector settings, tool servers and sub-agent providers stay on this
+  // device; no call returns a saved value.
+  deviceSettingsTakeOver: (request: DeviceSettingsTakeOverRequest) =>
+    ipcRenderer.invoke('device-settings:take-over', request),
+  connectorSettingList: (request: DeviceSettingsScope) =>
+    ipcRenderer.invoke('device-settings:connector-list', request),
+  connectorSettingSave: (request: ConnectorSettingSaveRequest) =>
+    ipcRenderer.invoke('device-settings:connector-save', request),
+  connectorSettingRemove: (request: ConnectorSettingRemoveRequest) =>
+    ipcRenderer.invoke('device-settings:connector-remove', request),
+  toolServerList: (request: DeviceSettingsScope) =>
+    ipcRenderer.invoke('device-settings:tool-server-list', request),
+  toolServerSave: (request: ToolServerSaveRequest) =>
+    ipcRenderer.invoke('device-settings:tool-server-save', request),
+  toolServerSetStatus: (request: ToolServerStatusRequest) =>
+    ipcRenderer.invoke('device-settings:tool-server-status', request),
+  toolServerRemove: (request: ToolServerLookup) =>
+    ipcRenderer.invoke('device-settings:tool-server-remove', request),
+  subAgentProviderList: (request: DeviceSettingsScope) =>
+    ipcRenderer.invoke('device-settings:sub-agent-list', request),
+  subAgentProviderSave: (request: SubAgentProviderSaveRequest) =>
+    ipcRenderer.invoke('device-settings:sub-agent-save', request),
+  subAgentProviderRemove: (request: SubAgentProviderLookup) =>
+    ipcRenderer.invoke('device-settings:sub-agent-remove', request),
   // command execution
   executeCommand: (command: string, email: string) =>
     ipcRenderer.invoke('execute-command', command, email),

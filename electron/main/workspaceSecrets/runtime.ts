@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { getDefaultDeviceSettingsStore } from '../deviceSettings/runtime';
 import { getDefaultModelConfigurationStore } from '../modelConfigurations/runtime';
 import { WorkspaceSecretBroker } from './broker';
 import type { WorkspaceSecretBrokerRuntime } from './types';
@@ -31,7 +32,8 @@ export function ensureWorkspaceSecretBroker(): Promise<WorkspaceSecretBrokerRunt
     defaultBroker = new WorkspaceSecretBroker(
       getDefaultWorkspaceSecretVault(),
       undefined,
-      getDefaultModelConfigurationStore()
+      getDefaultModelConfigurationStore(),
+      getDefaultDeviceSettingsStore()
     );
     brokerStart = defaultBroker.start().catch((error) => {
       defaultBroker = null;

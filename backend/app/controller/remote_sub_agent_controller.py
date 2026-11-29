@@ -12,12 +12,14 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.auth import require_local_control_if_configured
+from app.component.device_settings import use_account
 from app.remote_sub_agent.constants import DEFAULT_REMOTE_SUB_AGENT_PROVIDER
 from app.remote_sub_agent.provider_registry import (
     ProviderBuildOptions,
@@ -44,6 +46,10 @@ class ValidateRemoteSubAgentRequest(BaseModel):
     environment_id: str = Field(
         "",
         description="Provider environment id (ModelArk)",
+    )
+    device_account: str = Field(
+        "",
+        description="Account on this device whose saved key may be used",
     )
     timeout_seconds: float = Field(
         45,
@@ -110,6 +116,7 @@ async def validate_remote_sub_agent(
     if requires_environment:
         provider_config["environment_id"] = requested_environment_id
 
+    await asyncio.to_thread(use_account, request.device_account)
     try:
         data = await validate_remote_sub_agent_provider(
             {

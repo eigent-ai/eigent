@@ -35,7 +35,6 @@ class SlackToolkit(BaseSlackToolkit, AbstractToolkit):
 
     @classmethod
     def get_can_use_tools(cls, api_task_id: str) -> list[FunctionTool]:
-        logger.debug(f"slack===={env('SLACK_BOT_TOKEN')}")
         if env("SLACK_BOT_TOKEN") or env("SLACK_USER_TOKEN"):
             return SlackToolkit(api_task_id).get_tools()
         else:

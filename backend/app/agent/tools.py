@@ -43,6 +43,7 @@ from app.agent.toolkit.video_analysis_toolkit import VideoAnalysisToolkit
 from app.agent.toolkit.video_download_toolkit import VideoDownloaderToolkit
 from app.agent.toolkit.whatsapp_toolkit import WhatsAppToolkit
 from app.agent.toolkit.workspace_git_toolkit import WorkspaceGitToolkit
+from app.component.device_settings import fill_tool_server_values
 from app.component.environment import env
 from app.hands.interface import IHands
 from app.model.chat import McpServers
@@ -156,7 +157,14 @@ async def get_mcp_tools(
 
     # Ensure unified auth directory for all mcp-remote servers to avoid
     # re-authentication on each task
-    config_dict = {**mcp_server}
+    # A value saved on this device arrives as a marker and is filled in here,
+    # on a copy, so the request itself never holds it.
+    config_dict = {
+        **mcp_server,
+        "mcpServers": await asyncio.to_thread(
+            fill_tool_server_values, mcp_server["mcpServers"]
+        ),
+    }
     for server_config in config_dict["mcpServers"].values():
         if "env" not in server_config:
             server_config["env"] = {}

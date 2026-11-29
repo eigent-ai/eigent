@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from app.auth import require_local_control_if_configured
+from app.component.device_settings import refresh_connector_values
 from app.component.environment import sanitize_env_path, set_user_env_path
 from app.model.chat import NewAgent, UpdateData
 from app.model.local_model_configuration import (
@@ -161,6 +162,7 @@ def add_agent(id: str, data: NewAgent):
             status_code=409,
             detail={"code": exc.code, "message": str(exc)},
         ) from None
+    refresh_connector_values(data.device_account)
     # Set user-specific environment path for this thread
     set_user_env_path(data.env_path)
     # Load environment with validated path

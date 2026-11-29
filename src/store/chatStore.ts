@@ -34,6 +34,15 @@ import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { createBrowserPreviewHandoff } from '@/lib/browserPreviewHandoff';
 import { fetchConfiguredProviders } from '@/lib/configuredModels';
 import {
+  deviceAccount,
+  enabledToolServerConfig,
+  listConnectorSettings,
+  listSubAgentProviders,
+  pickToolServers,
+  toolServerNames,
+  type ToolServerStartupConfig,
+} from '@/lib/deviceSettings';
+import {
   classifyError,
   classifyTaskCategory,
 } from '@/lib/events/appEventClassifiers';
@@ -3836,15 +3845,14 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       // Resolve the user-selected search path for this Run. Querit may use
       // anonymous access or a user key; custom models retain Google BYOK as a
       // fallback when both Google values are present.
+      // The settings are read on this device. A saved value is a marker
+      // here; the local backend puts the value in its place.
       let searchConfig: Record<string, string> = {};
       if (!type) {
         try {
-          const configsRes = await proxyFetchGet('/api/v1/configs');
-          const configs = Array.isArray(configsRes)
-            ? configsRes.filter(
-                (config: any) => config.config_group?.toLowerCase() === 'search'
-              )
-            : [];
+          const configs = (await listConnectorSettings()).filter(
+            (config) => config.config_group?.toLowerCase() === 'search'
+          );
           searchConfig = buildSearchRuntimeConfig(configs, {
             includeGoogle: effectiveModelType === 'custom',
           });
@@ -3856,15 +3864,9 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       let remoteSubAgentConfig = null;
       if (!type) {
         try {
-          const providersRes = await proxyFetchGet(
-            '/api/v1/remote-sub-agent-providers',
-            { enabled: true }
+          remoteSubAgentConfig = enabledRemoteSubAgentRuntimeConfig(
+            await listSubAgentProviders()
           );
-          const providerList = Array.isArray(providersRes)
-            ? providersRes
-            : providersRes.items || [];
-          remoteSubAgentConfig =
-            enabledRemoteSubAgentRuntimeConfig(providerList);
           rememberSentRemoteSubAgentProvider(remoteSubAgentConfig?.provider);
         } catch (error) {
           console.error(
@@ -3928,6 +3930,25 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         ? await buildConnectorGatewayMcpConfig(token)
         : null;
 
+      // A worker names its tool servers; their settings are read here, on
+      // this device, when the run starts.
+      let toolServerConfig: ToolServerStartupConfig = { mcpServers: {} };
+      if (
+        !type &&
+        workerList.some(
+          (worker) => toolServerNames(worker.workerInfo?.mcp_tools).length > 0
+        )
+      ) {
+        try {
+          toolServerConfig = await enabledToolServerConfig();
+        } catch (error) {
+          console.error('Failed to load tool servers:', error);
+        }
+      }
+      const deviceAccountScope = !type
+        ? await deviceAccount().catch(() => null)
+        : null;
+
       const addWorkers = workerList.map((worker) => {
         const providerId = worker.workerInfo?.model_provider_id;
         const provider = Number.isInteger(providerId)
@@ -3938,7 +3959,7 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           description: worker.workerInfo?.description,
           tools: worker.workerInfo?.tools,
           mcp_tools: mergeMcpConfigs(
-            worker.workerInfo?.mcp_tools,
+            pickToolServers(toolServerConfig, worker.workerInfo?.mcp_tools),
             connectorGatewayMcpConfig
           ),
           custom_model_config: provider
@@ -4645,6 +4666,9 @@ const chatStore = (initial?: Partial<ChatStore>) =>
             cdp_browsers: cdp_browsers,
             browser_unavailable_on_resume: browserUnavailableOnResume,
             env_path: envPath,
+            ...(deviceAccountScope
+              ? { device_account: deviceAccountScope }
+              : {}),
             search_config: searchConfig,
             server_url: getDirectServerApiBaseUrl(),
             session_mode: sessionModeForRequest,

@@ -45,6 +45,11 @@ vi.mock('@/api/http', () => ({
   proxyFetchPost: mocks.prefer,
   proxyFetchGet: mocks.configs,
 }));
+// Search settings are read from this device.
+vi.mock('@/lib/deviceSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/deviceSettings')>()),
+  listConnectorSettings: mocks.configs,
+}));
 // The user's own models and their default are saved on this device. Saving
 // the default is the write these tests order against the first message.
 const savedModels = Array.from({ length: 9 }, (_, index) => ({

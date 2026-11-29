@@ -15,6 +15,10 @@
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
+  DeviceSettingsError,
+  type DeviceSettingsStore,
+} from '../deviceSettings/store';
+import {
   ModelConfigurationError,
   type ModelConfigurationStore,
 } from '../modelConfigurations/store';
@@ -112,6 +116,52 @@ function parseModelConfigurationLookup(value: unknown): {
   };
 }
 
+const DEVICE_SETTINGS_PATHS = {
+  connectorValues: '/v1/device-settings/connector-values',
+  toolServers: '/v1/device-settings/tool-servers',
+  subAgentProvider: '/v1/device-settings/sub-agent-provider',
+} as const;
+const MAX_TOOL_SERVER_KEYS = 256;
+
+function isDeviceSettingsPath(url: string | undefined): url is string {
+  return (
+    typeof url === 'string' &&
+    (Object.values(DEVICE_SETTINGS_PATHS) as string[]).includes(url)
+  );
+}
+
+function resolveDeviceSettings(
+  store: DeviceSettingsStore,
+  url: string,
+  value: unknown
+): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new DeviceSettingsError('invalid_request', 'Request is invalid');
+  }
+  const body = value as Record<string, unknown>;
+  const scope = body.account_scope as string;
+  if (url === DEVICE_SETTINGS_PATHS.connectorValues) {
+    return { ...store.resolveConnectorValues(scope) };
+  }
+  if (url === DEVICE_SETTINGS_PATHS.toolServers) {
+    const keys = body.keys;
+    if (
+      !Array.isArray(keys) ||
+      keys.length > MAX_TOOL_SERVER_KEYS ||
+      keys.some((key) => typeof key !== 'string')
+    ) {
+      throw new DeviceSettingsError('invalid_request', 'Request is invalid');
+    }
+    return { servers: store.resolveToolServers(scope, keys as string[]) };
+  }
+  return {
+    provider: store.resolveSubAgentProvider({
+      account_scope: scope,
+      provider_name: body.provider_name as string,
+    }),
+  };
+}
+
 function parseLookupBatch(value: unknown): WorkspaceSecretLookup[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new WorkspaceSecretVaultError('Invalid workspace secret request');
@@ -180,6 +230,8 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
  *
  * The same channel hands the Brain a saved model configuration with its key.
  * The renderer can save and list those configurations but cannot read a key.
+ * Connector settings, tool server values and sub-agent providers that are
+ * kept on this device are read the same way.
  */
 export class WorkspaceSecretBroker {
   private server: http.Server | null = null;
@@ -188,7 +240,8 @@ export class WorkspaceSecretBroker {
   constructor(
     private readonly vault: WorkspaceSecretVault,
     private readonly randomBytes: (size: number) => Buffer = crypto.randomBytes,
-    private readonly modelConfigurations: ModelConfigurationStore | null = null
+    private readonly modelConfigurations: ModelConfigurationStore | null = null,
+    private readonly deviceSettings: DeviceSettingsStore | null = null
   ) {}
 
   async start(): Promise<WorkspaceSecretBrokerRuntime> {
@@ -254,18 +307,27 @@ export class WorkspaceSecretBroker {
     const isModelResolve =
       this.modelConfigurations !== null &&
       request.url === '/v1/model-configurations/resolve';
+    const isDeviceSettings =
+      this.deviceSettings !== null && isDeviceSettingsPath(request.url);
     if (
       !isSingleVerify &&
       !isBatchVerify &&
       !isBatchResolve &&
-      !isModelResolve
+      !isModelResolve &&
+      !isDeviceSettings
     ) {
       sendJson(response, 404, { error_code: 'not_found' });
       return;
     }
     try {
       const body = await readJsonBody(request);
-      if (isModelResolve) {
+      if (isDeviceSettings) {
+        sendJson(
+          response,
+          200,
+          resolveDeviceSettings(this.deviceSettings!, request.url!, body)
+        );
+      } else if (isModelResolve) {
         const lookup = parseModelConfigurationLookup(body);
         const configuration =
           lookup.credential_id !== undefined
@@ -300,7 +362,10 @@ export class WorkspaceSecretBroker {
         sendJson(response, code, { status });
       }
     } catch (error) {
-      if (error instanceof ModelConfigurationError) {
+      if (
+        error instanceof ModelConfigurationError ||
+        error instanceof DeviceSettingsError
+      ) {
         // Only the code leaves this process: never the message or a value.
         const status =
           error.code === 'not_found'

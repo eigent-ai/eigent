@@ -57,10 +57,17 @@ vi.mock('react-i18next', async (importOriginal) => ({
   }),
 }));
 
-vi.mock('@/api/brain', () => ({
-  mcpInstall: vi.fn(),
-  mcpRemove: vi.fn(),
-  mcpUpdate: vi.fn(),
+// Connector settings and tool servers are read from this device.
+vi.mock('@/lib/deviceSettings', () => ({
+  SAVED_VALUE_MARKER: '[saved on this device]',
+  TOOL_SERVER_LOCAL: 1,
+  TOOL_SERVER_REMOTE: 2,
+  listToolServers: vi.fn().mockResolvedValue([]),
+  listConnectorSettings: vi.fn().mockResolvedValue([]),
+  noteConnectorConnected: vi.fn(),
+  removeToolServer: vi.fn(),
+  saveToolServer: vi.fn(),
+  setToolServerEnabled: vi.fn(),
 }));
 
 vi.mock('@/api/connectors', () => ({
@@ -141,8 +148,6 @@ describe('ConnectorGateway Web search visibility', () => {
     mocks.fetchInstalled.mockResolvedValue(undefined);
     mocks.get.mockImplementation((url: string) => {
       if (url === '/api/v1/config/info') return Promise.resolve({});
-      if (url === '/api/v1/mcp/users') return Promise.resolve([]);
-      if (url === '/api/v1/configs') return Promise.resolve([]);
       return Promise.resolve([]);
     });
   });

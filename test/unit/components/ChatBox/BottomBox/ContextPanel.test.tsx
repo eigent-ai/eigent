@@ -26,14 +26,14 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/api/http', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/http')>()),
-  proxyFetchGet: vi.fn(async (url: string) =>
-    url === '/api/v1/mcp/users'
-      ? [
-          { id: 7, mcp_name: 'Notion', status: 1 },
-          { id: 8, mcp_name: 'Paused', status: 0 },
-        ]
-      : {}
-  ),
+  proxyFetchGet: vi.fn(async () => ({})),
+}));
+// The user's tool servers are read from this device.
+vi.mock('@/lib/deviceSettings', () => ({
+  listToolServers: vi.fn(async () => [
+    { id: 7, mcp_name: 'Notion', status: 1 },
+    { id: 8, mcp_name: 'Paused', status: 2 },
+  ]),
 }));
 vi.mock('@/api/connectors', () => ({
   fetchConnectedProviders: vi.fn().mockResolvedValue([]),
