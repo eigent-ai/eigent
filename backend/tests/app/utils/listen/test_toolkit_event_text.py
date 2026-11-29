@@ -16,6 +16,7 @@
 
 import ast
 import importlib
+import json
 from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,8 @@ from app.utils.listen.toolkit_listen import (
     _format_args,
     _is_masked_argument_name,
     auto_listen_toolkit,
+    event_text_for_arguments,
+    event_text_for_result,
     listen_toolkit,
 )
 
@@ -43,9 +46,8 @@ FIXTURE_URL = "https://fixture.example.test/v1"
 _DASHES = "-" * 5
 _PEM_LABEL = " ".join(["RSA", "PRIVATE", "KEY"])
 _PEM_BODY = "TUlJ" * 16
-UUID_VALUE = (
-    "sk" + "-" + "-".join(["0a1b2c3d", "4e5f", "6a7b", "8c9d", "0e1f2a3b4c5d"])
-)
+_UUID = "-".join(["0a1b2c3d", "4e5f", "6a7b", "8c9d", "0e1f2a3b4c5d"])
+UUID_VALUE = "sk" + "-" + _UUID
 LONG_VALUE = "sk" + "-" + "proj" + "-" + "Ab1" * 10
 CLOUD_ID_VALUE = "AK" + "IA" + "ABCDEFGH" + "12345678"
 MAPS_VALUE = "AI" + "za" + "Sy" + "aB3_-" * 6 + "xyz"
@@ -226,8 +228,12 @@ def test_name_rule_skips_only_setup_helpers():
         "api_key",
         "API_KEY",
         "apiKey",
+        "apikey",
         "openai_api_key",
-        "key",
+        "x-api-key",
+        "file_key",
+        "fileKey",
+        "PRIVATE_KEY",
         "token",
         "access_token",
         "secret",
@@ -236,6 +242,7 @@ def test_name_rule_skips_only_setup_helpers():
         "db_password",
         "authorization",
         "Authorization",
+        "credential",
         "credentials",
     ],
 )
@@ -247,6 +254,9 @@ def test_argument_names_that_are_masked(name):
 @pytest.mark.parametrize(
     "name",
     [
+        "key",
+        "Key",
+        "KEY",
         "keys",
         "key1",
         "keyword",
@@ -260,6 +270,32 @@ def test_argument_names_that_are_masked(name):
 )
 def test_argument_names_that_are_shown(name):
     assert not _is_masked_argument_name(name)
+
+
+@pytest.mark.unit
+def test_argument_named_key_is_shown_unless_its_value_has_a_shape(events):
+    @listen_toolkit()
+    def press(self, key, count=1):
+        return f"pressed {key}"
+
+    assert press(_Toolkit(), "Enter") == "pressed Enter"
+    assert press(_Toolkit(), key="Tab", count=2) == "pressed Tab"
+    assert press(_Toolkit(), key=UUID_VALUE) == f"pressed {UUID_VALUE}"
+
+    assert _messages(events) == [
+        "'Enter'",
+        "pressed Enter",
+        "key='Tab', count=2",
+        "pressed Tab",
+        f"key='{MASK}'",
+        f"pressed {MASK}",
+    ]
+    assert json.loads(event_text_for_arguments({"key": "Enter"})) == {
+        "key": "Enter"
+    }
+    assert json.loads(event_text_for_arguments({"key": UUID_VALUE})) == {
+        "key": MASK
+    }
 
 
 @pytest.mark.unit
@@ -399,6 +435,9 @@ def test_formatter_output_is_masked(events):
         "see https://example.test/risk-report-2026-11-29-final-v2",
         "AKIA is a prefix",
         "id 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d",
+        f"task-{_UUID}",
+        f"open disk-{_UUID}_7 now",
+        f"https://example.test/risk-{_UUID}/desk-{_UUID}",
         "",
     ],
 )
@@ -410,6 +449,37 @@ def test_normal_text_is_not_changed(events, text):
     assert _event_text(text) == text
     assert echo(_Toolkit(), text) == text
     assert _messages(events) == [repr(text), text]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [UUID_VALUE, f"{UUID_VALUE}_12", LONG_VALUE])
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{}",
+        "use {} now",
+        "'{}'",
+        '"{}"',
+        "[{}]",
+        "({})",
+        "value:{}",
+        "VALUE={}",
+        "first\n{}",
+        "first\\n{}",
+        "first\\t{}",
+    ],
+)
+def test_sk_value_at_a_word_start_is_masked(template, value):
+    assert _event_text(template.format(value)) == template.format(MASK)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("value", [UUID_VALUE, f"{UUID_VALUE}_12", LONG_VALUE])
+@pytest.mark.parametrize("lead", ["ta", "di", "ri", "x9"])
+def test_sk_value_inside_a_longer_word_is_not_changed(lead, value):
+    text = f"open {lead}{value} now"
+
+    assert _event_text(text) == text
 
 
 @pytest.mark.unit
@@ -465,3 +535,84 @@ def test_event_text_never_raises():
     assert _event_text(Unprintable()) == MASK
     assert _event_text(12345) == "12345"
     assert _event_text(None) == "None"
+
+
+# =============================================================================
+# Event text for tool calls that listen_toolkit does not wrap
+# =============================================================================
+
+
+@pytest.mark.unit
+def test_arguments_text_masks_named_arguments_and_value_shapes():
+    arguments = {
+        "query": f"find {UUID_VALUE}",
+        "api_key": "plain-value-1",
+        "password": None,
+        "options": {"token": "plain-value-2", "items": [LONG_VALUE, 3, None]},
+    }
+    snapshot = json.dumps(arguments)
+
+    shown = event_text_for_arguments(arguments)
+
+    assert json.loads(shown) == {
+        "query": f"find {MASK}",
+        "api_key": MASK,
+        "password": None,
+        "options": {"token": "plain-value-2", "items": [MASK, 3, None]},
+    }
+    assert json.dumps(arguments) == snapshot
+
+
+@pytest.mark.unit
+def test_arguments_text_without_masked_values_is_plain_json():
+    arguments = {"path": "notes/é.md", "lines": [1, 2.5, True, None]}
+
+    assert event_text_for_arguments(arguments) == json.dumps(
+        arguments, ensure_ascii=False
+    )
+
+
+@pytest.mark.unit
+def test_arguments_text_is_not_truncated_and_stays_valid_json():
+    arguments = {
+        "content": "x" * 5000 + f" {PEM_VALUE[:60]}",
+        "after": CLOUD_ID_VALUE,
+    }
+
+    shown = json.loads(event_text_for_arguments(arguments))
+
+    assert shown == {"content": "x" * 5000 + f" {MASK}", "after": MASK}
+
+
+@pytest.mark.unit
+def test_result_text_masks_strings_in_full_and_truncates_other_values():
+    text = "y" * 5000 + f" {UUID_VALUE}"
+    values = [LONG_VALUE, "z" * 600]
+
+    assert event_text_for_result(text) == "y" * 5000 + f" {MASK}"
+    assert event_text_for_result({"value": MAPS_VALUE}) == repr(
+        {"value": MASK}
+    )
+    assert event_text_for_result(values) == (
+        repr([MASK, "z" * 600])[:MAX_LENGTH]
+        + f"... (truncated, total length: {len(repr([MASK, 'z' * 600]))} chars)"
+    )
+    assert values == [LONG_VALUE, "z" * 600]
+
+
+@pytest.mark.unit
+def test_unwrapped_event_text_never_raises():
+    class Unprintable:
+        def __repr__(self):
+            raise RuntimeError("no text")
+
+    nested = current = {}
+    for _ in range(5000):
+        current["next"] = {}
+        current = current["next"]
+
+    assert event_text_for_arguments({"value": object()}) == MASK
+    assert event_text_for_arguments(nested) == MASK
+    assert event_text_for_arguments(None) == "null"
+    assert event_text_for_result(Unprintable()) == MASK
+    assert event_text_for_result(None) == "None"

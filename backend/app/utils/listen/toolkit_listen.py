@@ -44,7 +44,6 @@ MASK = "[REDACTED]"
 _MASKED_ARGUMENT_NAMES = (
     "api_key",
     "apikey",
-    "key",
     "token",
     "secret",
     "password",
@@ -52,10 +51,16 @@ _MASKED_ARGUMENT_NAMES = (
     "credential",
     "credentials",
 )
+# Nor that of an argument with a name that ends in this. An argument named
+# just "key" (a keyboard key, a dictionary key) is displayed.
+_MASKED_ARGUMENT_NAME_ENDING = "_key"
 _CAMEL_CASE_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 _KEY_CHARACTERS = string.ascii_letters + string.digits + "_-"
 _HEX = "[0-9a-fA-F]"
+# "sk-" at the start of a word, that is, not directly after a letter or digit.
+# An escaped line break or tab before it also counts as a word start.
+_SK_AT_WORD_START = r"sk-(?:(?<![A-Za-z0-9]sk-)|(?<=\\[nrt]sk-))"
 # Event text never displays values of these shapes, wherever they appear.
 _MASKED_VALUE_PATTERNS = (
     # PEM private key block. A block without its end line runs to the end.
@@ -66,12 +71,12 @@ _MASKED_VALUE_PATTERNS = (
     ),
     # "sk-" followed by a UUID, with an optional "_<digits>" suffix.
     re.compile(
-        rf"sk-{_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}}"
+        rf"{_SK_AT_WORD_START}"
+        rf"{_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}}"
         r"(?:_[0-9]+)?"
     ),
-    # Other "sk-" values of 20 or more characters at the start of a word.
-    # An escaped line break or tab before it also counts as a word start.
-    re.compile(r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk-[A-Za-z0-9_\-]{20,}"),
+    # Other "sk-" values of 20 or more characters.
+    re.compile(rf"{_SK_AT_WORD_START}[A-Za-z0-9_\-]{{20,}}"),
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"AIza[A-Za-z0-9_\-]{35}"),
 )
@@ -109,7 +114,7 @@ def _is_masked_argument_name(name: object) -> bool:
     if not isinstance(name, str):
         return False
     normalized = _CAMEL_CASE_BOUNDARY.sub("_", name).replace("-", "_").lower()
-    return any(
+    return normalized.endswith(_MASKED_ARGUMENT_NAME_ENDING) or any(
         normalized == masked or normalized.endswith(f"_{masked}")
         for masked in _MASKED_ARGUMENT_NAMES
     )
@@ -138,6 +143,61 @@ def _event_text(text: Any) -> str:
         head = scanned[:-_MASK_SCAN_TAIL]
         tail = scanned[-_MASK_SCAN_TAIL:].rstrip(_KEY_CHARACTERS)
         return _truncate(_mask_text(head + tail), total_length=len(text))
+    except Exception:
+        return MASK
+
+
+def _mask_strings(value: Any) -> Any:
+    """Copy JSON-like data with every string passed through _mask_text."""
+    if isinstance(value, str):
+        return _mask_text(value)
+    if isinstance(value, dict):
+        return {
+            _mask_strings(key): _mask_strings(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_mask_strings(item) for item in value]
+    return value
+
+
+def event_text_for_arguments(arguments: Any) -> str:
+    """Format a tool call's keyword arguments as JSON text for an event.
+
+    For tool calls that listen_toolkit does not wrap. The same values are
+    masked as in listen_toolkit event text: a top-level argument with a masked
+    name, and every masked value shape inside a string. The text is not
+    truncated. Only the returned text changes; ``arguments`` is left as it
+    is. Never raises.
+    """
+    try:
+        if not isinstance(arguments, dict):
+            return json.dumps(_mask_strings(arguments), ensure_ascii=False)
+        shown = {
+            _mask_strings(name): (
+                MASK
+                if value is not None and _is_masked_argument_name(name)
+                else _mask_strings(value)
+            )
+            for name, value in arguments.items()
+        }
+        return json.dumps(shown, ensure_ascii=False)
+    except Exception:
+        return MASK
+
+
+def event_text_for_result(result: Any) -> str:
+    """Format a tool call's result as the text for an event.
+
+    For tool calls that listen_toolkit does not wrap. A string is masked and
+    shown in full; any other value is shown as its ``repr``, masked and
+    truncated. Only the returned text changes; ``result`` is left as it is.
+    Never raises.
+    """
+    try:
+        if isinstance(result, str):
+            return _mask_text(result)
+        return _event_text(repr(result))
     except Exception:
         return MASK
 
