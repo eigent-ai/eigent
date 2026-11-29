@@ -212,6 +212,39 @@ interface ElectronAPI {
   modelConfigurationDelete: (
     request: import('@/shared/modelConfiguration').ModelConfigurationLookup
   ) => Promise<void>;
+  deviceSettingsTakeOver: (
+    request: import('@/shared/deviceSettings').DeviceSettingsTakeOverRequest
+  ) => Promise<import('@/shared/deviceSettings').DeviceSettingsTakeOverResult>;
+  connectorSettingList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').ConnectorSettingList>;
+  connectorSettingSave: (
+    request: import('@/shared/deviceSettings').ConnectorSettingSaveRequest
+  ) => Promise<void>;
+  connectorSettingRemove: (
+    request: import('@/shared/deviceSettings').ConnectorSettingRemoveRequest
+  ) => Promise<void>;
+  toolServerList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').ToolServerList>;
+  toolServerSave: (
+    request: import('@/shared/deviceSettings').ToolServerSaveRequest
+  ) => Promise<import('@/shared/deviceSettings').ToolServerView>;
+  toolServerSetStatus: (
+    request: import('@/shared/deviceSettings').ToolServerStatusRequest
+  ) => Promise<void>;
+  toolServerRemove: (
+    request: import('@/shared/deviceSettings').ToolServerLookup
+  ) => Promise<void>;
+  subAgentProviderList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').SubAgentProviderList>;
+  subAgentProviderSave: (
+    request: import('@/shared/deviceSettings').SubAgentProviderSaveRequest
+  ) => Promise<import('@/shared/deviceSettings').SubAgentProviderView>;
+  subAgentProviderRemove: (
+    request: import('@/shared/deviceSettings').SubAgentProviderLookup
+  ) => Promise<void>;
   executeCommand: (
     command: string,
     email: string

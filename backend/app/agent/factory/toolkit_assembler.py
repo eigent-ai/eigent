@@ -47,6 +47,7 @@ from app.agent.toolkit.terminal_toolkit import (
     is_secret_broker_environment_key,
 )
 from app.agent.toolkit.workspace_git_toolkit import WorkspaceGitToolkit
+from app.component.device_settings import fill_tool_server_values
 from app.component.environment import env
 from app.hands.interface import IHands
 from app.model.chat import Chat
@@ -735,6 +736,12 @@ async def _assemble_single_agent_toolkits(
                 exact_config=(exact_mcp_config or {"mcpServers": {}}),
             )
         if mcp_config is not None:
+            # Values saved on this device arrive as markers; fill them in.
+            mcp_config = {
+                "mcpServers": await asyncio.to_thread(
+                    fill_tool_server_values, mcp_config["mcpServers"]
+                )
+            }
             mcp_options = {
                 "timeout": 180,
                 **_options(config, "mcp"),

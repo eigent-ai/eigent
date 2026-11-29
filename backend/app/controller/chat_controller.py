@@ -35,6 +35,10 @@ from app.auth import (
 )
 from app.auth.local_control import LocalControlPrincipal
 from app.component import code
+from app.component.device_settings import (
+    fill_search_settings,
+    refresh_connector_values,
+)
 from app.component.environment import env, sanitize_env_path, set_user_env_path
 from app.exception.exception import UserException
 from app.model.chat import (
@@ -1159,7 +1163,7 @@ def _build_run_context(
         cloud_api_key=data.api_key if data.is_cloud() else None,
         server_url=data.server_url,
         auth_header=auth_header,
-        search_config=data.search_config or {},
+        search_config=fill_search_settings(data.search_config),
         extra_env={
             "baseSnapshotId": frozen_dirs.base_snapshot_id or "",
         },
@@ -2095,6 +2099,9 @@ async def post(data: Chat, request: Request):
             status_code=409,
             detail={"code": exc.code, "message": str(exc)},
         ) from None
+
+    # Connector settings saved on this device are read for this run.
+    await asyncio.to_thread(refresh_connector_values, data.device_account)
 
     try:
         stream = await start_chat_stream(data, request)

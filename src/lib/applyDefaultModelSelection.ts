@@ -17,13 +17,13 @@
  * switching e.g. chat input without navigating to settings when already configured.
  */
 
-import { proxyFetchGet } from '@/api/http';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import {
   fetchConfiguredProviders,
   setConfiguredProviderDefault,
 } from '@/lib/configuredModels';
 import { saveDefaultModelSelection } from '@/lib/defaultModelSelectionState';
+import { listConnectorSettings } from '@/lib/deviceSettings';
 import { isSearchConfigured } from '@/lib/searchConfig';
 import { getAuthStore } from '@/store/authStore';
 import type { Provider } from '@/types';
@@ -75,13 +75,9 @@ async function preferProvider(
 }
 
 async function checkHasSearchKey(accountKey: string): Promise<boolean> {
-  const configsRes = await proxyFetchGet(
-    '/api/v1/configs',
-    undefined,
-    undefined,
-    { expectedAccountKey: accountKey }
-  );
-  const configs = Array.isArray(configsRes) ? configsRes : [];
+  const configs = await listConnectorSettings();
+  if (accountKey !== getAccountEnvironmentKey(getAuthStore()))
+    throw new Error('Request account changed before delivery');
   return isSearchConfigured(configs);
 }
 

@@ -104,12 +104,26 @@ export type TriggerConfigSchema = {
   $defs?: Record<string, any>;
 };
 
+/** A setting the server keeps for a trigger. Its value is never returned. */
 type SavedConfig = {
   id: number;
   config_group: string;
   config_name: string;
-  config_value: string;
+  /** False for a record the server lists without a value behind it. */
+  is_set: boolean;
 };
+
+/**
+ * The only settings a trigger form saves on the server: the server needs
+ * them to answer the service that calls it. Every other setting stays on
+ * this device.
+ */
+const SERVER_HELD_SETTINGS = new Set([
+  'SLACK_BOT_TOKEN',
+  'SLACK_SIGNING_SECRET',
+]);
+
+const SAVED_VALUE_MASK = '••••••••••••••••';
 
 type DynamicTriggerConfigProps = {
   triggerType: TriggerType;
@@ -156,30 +170,26 @@ const TextInputField: React.FC<FieldProps> = ({
   const [showSecret, setShowSecret] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [savedValue, setSavedValue] = useState<string | null>(null);
 
   const isSecret = schema['ui:widget:type'] === 'secret';
   const hasApiEndpoint = !!schema['api:POST'];
   const savedConfig = savedConfigs[fieldKey];
-  const isSaved = !!savedConfig;
+  const isSaved = Boolean(savedConfig?.is_set);
 
   useEffect(() => {
     if (isSaved && savedConfig) {
-      // Store the actual saved value for the eye toggle
-      setSavedValue(savedConfig.config_value);
-      // Show masked value in the input
-      setLocalValue('••••••••••••••••');
+      // A saved value is not returned; the field shows that one is saved.
+      setLocalValue(SAVED_VALUE_MASK);
     } else if (value) {
       setLocalValue(value);
-      setSavedValue(null);
     } else {
       setLocalValue('');
-      setSavedValue(null);
     }
   }, [value, isSaved, savedConfig]);
 
   const handleSave = async () => {
-    if (!localValue || localValue === '••••••••••••••••') {
+    // Only a newly typed value is sent.
+    if (!localValue || localValue === SAVED_VALUE_MASK) {
       toast.error(t('triggers.dynamic.enter-value'));
       return;
     }
@@ -194,9 +204,10 @@ const TextInputField: React.FC<FieldProps> = ({
     setIsSaving(true);
     try {
       await onSaveConfig(fieldKey, localValue);
-      setSavedValue(localValue);
-      setLocalValue('••••••••••••••••');
+      setLocalValue(SAVED_VALUE_MASK);
       setShowSecret(false);
+    } catch {
+      // The form already reported the failure; the typed value stays.
     } finally {
       setIsSaving(false);
     }
@@ -213,14 +224,9 @@ const TextInputField: React.FC<FieldProps> = ({
   };
 
   const handleToggleSecret = () => {
+    // There is nothing to reveal behind a saved value.
+    if (localValue === SAVED_VALUE_MASK) return;
     setShowSecret(!showSecret);
-    if (!showSecret && savedValue) {
-      // When showing, display the actual saved value
-      setLocalValue(savedValue);
-    } else if (showSecret && isSaved) {
-      // When hiding and saved, show mask
-      setLocalValue('••••••••••••••••');
-    }
   };
 
   const label = schema['ui:label']
@@ -896,7 +902,7 @@ export const DynamicTriggerConfig: React.FC<DynamicTriggerConfigProps> = ({
 
     Object.entries(schema.properties).forEach(([key, prop]) => {
       // Skip credential fields that are saved via API
-      if (prop.config_group && prop['api:POST'] && savedConfigs[key]) {
+      if (prop.config_group && prop['api:POST'] && savedConfigs[key]?.is_set) {
         return;
       }
 
@@ -944,9 +950,22 @@ export const DynamicTriggerConfig: React.FC<DynamicTriggerConfigProps> = ({
       if (response && Array.isArray(response)) {
         const configs: Record<string, SavedConfig> = {};
         response.forEach((config: SavedConfig) => {
-          configs[config.config_name] = config;
+          // "Saved" comes from the server's own flag; a server that does
+          // not send the flag lists only what is saved.
+          if (SERVER_HELD_SETTINGS.has(config.config_name)) {
+            configs[config.config_name] = {
+              id: config.id,
+              config_group: config.config_group,
+              config_name: config.config_name,
+              is_set: (config.is_set as boolean | undefined) !== false,
+            };
+          }
         });
-        setSavedConfigs((prev) => ({ ...prev, ...configs }));
+        setSavedConfigs((prev) => {
+          const next = { ...prev };
+          SERVER_HELD_SETTINGS.forEach((name) => delete next[name]);
+          return { ...next, ...configs };
+        });
       }
     } catch (error) {
       console.error('Failed to fetch saved configs:', error);
@@ -993,7 +1012,7 @@ export const DynamicTriggerConfig: React.FC<DynamicTriggerConfigProps> = ({
       .filter(([_, prop]) => prop.config_group && prop['api:POST'])
       .map(([key]) => key);
 
-    return credentialFields.every((key) => savedConfigs[key]);
+    return credentialFields.every((key) => savedConfigs[key]?.is_set);
   }, [schema, savedConfigs]);
 
   // Fetch saved configs for credential fields
@@ -1030,28 +1049,39 @@ export const DynamicTriggerConfig: React.FC<DynamicTriggerConfigProps> = ({
 
     const configGroup = prop.config_group || 'default';
     const existingConfig = savedConfigs[key];
+    const payload = {
+      config_group: configGroup,
+      config_name: key,
+      config_value: configValue,
+    };
 
     try {
+      if (!SERVER_HELD_SETTINGS.has(key)) {
+        throw new Error('This setting is not saved on the server');
+      }
       if (existingConfig) {
-        await proxyFetchPut(`/api/v1/configs/${existingConfig.id}`, {
-          config_group: configGroup,
-          config_name: key,
-          config_value: configValue,
-        });
+        await proxyFetchPut(`/api/v1/configs/${existingConfig.id}`, payload);
         toast.success(t('triggers.dynamic.config-updated'));
       } else {
-        const response = await proxyFetchPost('/api/v1/configs', {
-          config_group: configGroup,
-          config_name: key,
-          config_value: configValue,
-        });
-        setSavedConfigs((prev) => ({ ...prev, [key]: response }));
+        const response = await proxyFetchPost('/api/v1/configs', payload);
+        if (typeof response?.id === 'number') {
+          setSavedConfigs((prev) => ({
+            ...prev,
+            [key]: {
+              id: response.id,
+              config_group: configGroup,
+              config_name: key,
+              is_set: true,
+            },
+          }));
+        }
         toast.success(t('triggers.dynamic.config-saved'));
       }
       // Refetch configs
       fetchSavedConfigs(configGroup);
     } catch (error) {
-      console.error('Failed to save config:', error);
+      // Never log the request: it carries the value that was typed.
+      console.error('Failed to save config:', key);
       toast.error(t('triggers.dynamic.config-save-error'));
       throw error;
     }
