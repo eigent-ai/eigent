@@ -15,6 +15,8 @@
 import asyncio
 import json
 import logging
+import re
+import string
 from collections.abc import Callable
 from datetime import datetime
 from functools import wraps
@@ -34,6 +36,50 @@ logger = logging.getLogger("toolkit_listen")
 
 MAX_LENGTH = 500
 
+# Shown in event text in place of a value that is not displayed.
+MASK = "[REDACTED]"
+
+# Event text never displays the value of an argument with one of these names,
+# or with a name that ends in one of them after an underscore.
+_MASKED_ARGUMENT_NAMES = (
+    "api_key",
+    "apikey",
+    "key",
+    "token",
+    "secret",
+    "password",
+    "authorization",
+    "credential",
+    "credentials",
+)
+_CAMEL_CASE_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+_KEY_CHARACTERS = string.ascii_letters + string.digits + "_-"
+_HEX = "[0-9a-fA-F]"
+# Event text never displays values of these shapes, wherever they appear.
+_MASKED_VALUE_PATTERNS = (
+    # PEM private key block. A block without its end line runs to the end.
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----"
+        r".*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|\Z)",
+        re.DOTALL,
+    ),
+    # "sk-" followed by a UUID, with an optional "_<digits>" suffix.
+    re.compile(
+        rf"sk-{_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}}"
+        r"(?:_[0-9]+)?"
+    ),
+    # Other "sk-" values of 20 or more characters at the start of a word.
+    # An escaped line break or tab before it also counts as a word start.
+    re.compile(r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"AIza[A-Za-z0-9_\-]{35}"),
+)
+# Only the start of a long text can reach an event, so only that is scanned.
+_MASK_SCAN_LENGTH = MAX_LENGTH + 4096
+# Longer than any single-word value above that is too short to match.
+_MASK_SCAN_TAIL = 64
+
 
 def _current_tool_call_id() -> str | None:
     # Imported lazily because importing app.agent toolkits while app.agent's
@@ -44,34 +90,116 @@ def _current_tool_call_id() -> str | None:
     return checkpoint.tool_call_id if checkpoint is not None else None
 
 
-def _truncate(text: str, max_length: int = MAX_LENGTH) -> str:
+def _truncate(
+    text: str,
+    max_length: int = MAX_LENGTH,
+    total_length: int | None = None,
+) -> str:
     """Truncate text if it exceeds max_length."""
-    if len(text) > max_length:
+    total = len(text) if total_length is None else total_length
+    if total > max_length:
         return (
-            f"{text[:max_length]}... "
-            f"(truncated, total length: {len(text)} chars)"
+            f"{text[:max_length]}... (truncated, total length: {total} chars)"
         )
     return text
+
+
+def _is_masked_argument_name(name: object) -> bool:
+    """Return whether an argument with this name is displayed as MASK."""
+    if not isinstance(name, str):
+        return False
+    normalized = _CAMEL_CASE_BOUNDARY.sub("_", name).replace("-", "_").lower()
+    return any(
+        normalized == masked or normalized.endswith(f"_{masked}")
+        for masked in _MASKED_ARGUMENT_NAMES
+    )
+
+
+def _mask_text(text: str) -> str:
+    """Replace every value matching _MASKED_VALUE_PATTERNS with MASK."""
+    for pattern in _MASKED_VALUE_PATTERNS:
+        text = pattern.sub(MASK, text)
+    return text
+
+
+def _event_text(text: Any) -> str:
+    """Mask, then truncate, the text shown in a toolkit event.
+
+    Only the returned text changes; the caller's value is left as it is.
+    Never raises.
+    """
+    try:
+        if not isinstance(text, str):
+            text = str(text)
+        scanned = text[:_MASK_SCAN_LENGTH]
+        if len(scanned) == len(text):
+            return _truncate(_mask_text(scanned))
+        # A value cut off by the scan limit is dropped, not shown in part.
+        head = scanned[:-_MASK_SCAN_TAIL]
+        tail = scanned[-_MASK_SCAN_TAIL:].rstrip(_KEY_CHARACTERS)
+        return _truncate(_mask_text(head + tail), total_length=len(text))
+    except Exception:
+        return MASK
+
+
+def _positional_argument_names(
+    call_signature: Signature | None, count: int
+) -> list[str | None]:
+    """Name the parameter each of ``count`` positional arguments binds to.
+
+    The first positional argument is the toolkit instance. Unknown names are
+    None. Never raises.
+    """
+    names: list[str | None] = []
+    variadic: str | None = None
+    try:
+        parameters = (
+            call_signature.parameters.values()
+            if call_signature is not None
+            else ()
+        )
+        for parameter in parameters:
+            if parameter.kind in (
+                parameter.POSITIONAL_ONLY,
+                parameter.POSITIONAL_OR_KEYWORD,
+            ):
+                names.append(parameter.name)
+            elif parameter.kind == parameter.VAR_POSITIONAL:
+                variadic = parameter.name
+    except Exception:
+        names, variadic = [], None
+    # A signature read from a bound callable does not list the instance.
+    if not names or names[0] not in ("self", "cls"):
+        names.insert(0, None)
+    names = names[:count]
+    names.extend([variadic] * (count - len(names)))
+    return names
+
+
+def _format_argument(name: str | None, value: Any) -> str:
+    if value is not None and _is_masked_argument_name(name):
+        return MASK
+    return repr(value)
 
 
 def _format_args(
     args: tuple,
     kwargs: dict,
     inputs_formatter: Callable[..., str] | None,
+    call_signature: Signature | None = None,
 ) -> str:
-    """Format function arguments as a string."""
+    """Format function arguments as the text shown in an event."""
     if inputs_formatter is not None:
-        return _truncate(inputs_formatter(*args, **kwargs))
+        return _event_text(inputs_formatter(*args, **kwargs))
 
+    names = _positional_argument_names(call_signature, len(args))
     # Remove first param (self)
-    filtered_args = args[1:] if len(args) > 0 else []
-    args_str = ", ".join(repr(arg) for arg in filtered_args)
+    parts = [
+        _format_argument(name, arg) for name, arg in zip(names[1:], args[1:])
+    ]
+    parts.extend(f"{k}={_format_argument(k, v)}" for k, v in kwargs.items())
 
-    if kwargs:
-        kwargs_str = ", ".join(f"{k}={v!r}" for k, v in kwargs.items())
-        args_str = f"{args_str}, {kwargs_str}" if args_str else kwargs_str
-
-    return _truncate(args_str)
+    return _event_text(", ".join(parts))
 
 
 def _format_result(
@@ -79,20 +207,21 @@ def _format_result(
     error: Exception | None,
     return_msg_formatter: Callable[[Any], str] | None,
 ) -> str:
-    """Format the result or error as a string."""
+    """Format the result or error as the text shown in an event."""
     if error is not None:
-        return _truncate(str(error))
+        return _event_text(str(error))
 
     if return_msg_formatter is not None:
-        return _truncate(return_msg_formatter(res))
+        return _event_text(return_msg_formatter(res))
 
     if isinstance(res, str):
-        return _truncate(res)
+        return _event_text(res)
 
     try:
-        return _truncate(json.dumps(res, ensure_ascii=False))
+        text = json.dumps(res, ensure_ascii=False)
     except TypeError:
-        return _truncate(str(res))
+        text = str(res)
+    return _event_text(text)
 
 
 def _get_context(
@@ -326,7 +455,9 @@ def listen_toolkit(
                     return await func(*args, **kwargs)
 
                 task_lock = get_task_lock(toolkit.api_task_id)
-                args_str = _format_args(args, kwargs, inputs)
+                args_str = _format_args(
+                    args, kwargs, inputs, _call_signature(func)
+                )
                 ctx = _get_context(toolkit, func.__name__)
                 toolkit_name, method_name, process_task_id, skip = ctx
 
@@ -392,7 +523,9 @@ def listen_toolkit(
                     return func(*args, **kwargs)
 
                 task_lock = get_task_lock(toolkit.api_task_id)
-                args_str = _format_args(args, kwargs, inputs)
+                args_str = _format_args(
+                    args, kwargs, inputs, _call_signature(func)
+                )
                 ctx = _get_context(toolkit, func.__name__)
                 toolkit_name, method_name, process_task_id, skip = ctx
 
@@ -472,7 +605,21 @@ EXCLUDED_METHODS = {
     "copy",  # Object copying
     "update",  # Object update
     "clone_for_new_session",  # Runtime construction, not a tool action
+    "get_openai_credentials",  # Client setup helper, not a tool action
+    "get_grok_credentials",  # Client setup helper, not a tool action
 }
+
+# Methods with one of these in their name are client setup helpers, not tool
+# actions, so auto_listen_toolkit does not wrap them either.
+EXCLUDED_METHOD_NAME_PARTS = ("credential", "api_key", "secret", "token")
+
+
+def _is_excluded_method(name: str) -> bool:
+    """Return whether auto_listen_toolkit leaves this method unwrapped."""
+    if name in EXCLUDED_METHODS:
+        return True
+    lowered = name.lower()
+    return any(part in lowered for part in EXCLUDED_METHOD_NAME_PARTS)
 
 
 def auto_listen_toolkit(
@@ -488,6 +635,8 @@ def auto_listen_toolkit(
     - run_mcp_server: MCP server initialization
     - Pydantic serialization methods: model_dump, model_dump_json, dict, json
     - Object utility methods: copy, update
+    - Client setup helpers: get_openai_credentials, get_grok_credentials and
+      any method whose name contains one of EXCLUDED_METHOD_NAME_PARTS
 
     These methods are typically called during initialization or for metadata,
     and should not trigger activate/deactivate events.
@@ -502,7 +651,7 @@ def auto_listen_toolkit(
         base_methods = {}
         for name in dir(base_toolkit_class):
             # Skip private methods and excluded helper methods
-            if not name.startswith("_") and name not in EXCLUDED_METHODS:
+            if not name.startswith("_") and not _is_excluded_method(name):
                 attr = getattr(base_toolkit_class, name)
                 if callable(attr):
                     base_methods[name] = attr
