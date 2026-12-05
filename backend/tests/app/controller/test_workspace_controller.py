@@ -189,6 +189,47 @@ async def test_scratch_space_initializes_version_history_by_default(
 
 
 @pytest.mark.asyncio
+async def test_binding_a_different_folder_to_scratch_space_keeps_its_binding(
+    tmp_path,
+    monkeypatch,
+    workspace_dependencies,
+):
+    service, resolver = workspace_dependencies
+    scratch_root = tmp_path / "scratch-space"
+    selected_root = tmp_path / "selected-folder"
+    selected_root.mkdir()
+    monkeypatch.setattr(
+        workspace_controller,
+        "_scratch_space_root",
+        lambda *_args, **_kwargs: scratch_root,
+    )
+    owner = {
+        "space_id": "space-1",
+        "email": "owner@example.com",
+        "user_id": "user-1",
+    }
+    await workspace_controller.workspace_scratch(
+        workspace_controller.WorkspaceScratchRequest(**owner),
+        _request(),
+    )
+
+    with pytest.raises(HTTPException) as raised:
+        await workspace_controller.workspace_bind(
+            workspace_controller.WorkspaceBindRequest(
+                **owner, path=str(selected_root)
+            ),
+            _request(),
+        )
+
+    assert raised.value.status_code == 409
+    assert raised.value.detail["code"] == "workspace_already_bound"
+    binding = resolver.store.get_binding(**owner)
+    assert binding.workspace_root == str(scratch_root)
+    assert service.git.current_head(scratch_root) is not None
+    assert not (selected_root / ".git").exists()
+
+
+@pytest.mark.asyncio
 async def test_existing_scratch_binding_heals_unborn_eigent_repository(
     tmp_path,
     workspace_dependencies,
@@ -306,7 +347,7 @@ async def test_folder_space_reuses_repository_at_selected_root(
 
 
 @pytest.mark.asyncio
-async def test_folder_binding_rolls_back_when_selected_path_is_nested_repo(
+async def test_nested_folder_binding_leaves_parent_git_history_alone(
     tmp_path,
     workspace_dependencies,
 ):
@@ -315,22 +356,30 @@ async def test_folder_binding_rolls_back_when_selected_path_is_nested_repo(
     child = parent / "child"
     child.mkdir(parents=True)
     service.git.init_repository(parent)
-
-    with pytest.raises(HTTPException) as raised:
-        await workspace_controller.workspace_bind(
-            workspace_controller.WorkspaceBindRequest(
-                space_id="space-3",
-                email="owner@example.com",
-                user_id="user-1",
-                path=str(child),
-            ),
-            _request(),
-        )
-
-    assert getattr(raised.value, "status_code", None) == 409
-    assert raised.value.detail["code"] == "nested_repository_requires_binding"
-    assert (
-        resolver.store.get_binding("owner@example.com", "space-3", "user-1")
-        is None
+    config_before = (parent / ".git" / "config").read_bytes()
+    payload = workspace_controller.WorkspaceBindRequest(
+        space_id="space-3",
+        email="owner@example.com",
+        user_id="user-1",
+        path=str(child),
     )
+
+    for _ in range(2):
+        response = await workspace_controller.workspace_bind(
+            payload, _request()
+        )
+        assert response["bound"] is True
+        assert response["workspace_root"] == str(child)
+        assert response["version_history"] == {
+            "enabled": False,
+            "reason": "nested_repository_requires_binding",
+        }
+
+    binding = resolver.store.get_binding(
+        "owner@example.com", "space-3", "user-1"
+    )
+    assert binding.workspace_root == str(child)
+    assert service.journal.get_space_git_repository(space_id="space-3") is None
+    assert service.git.current_head(parent) is None
+    assert (parent / ".git" / "config").read_bytes() == config_before
     assert not (child / ".git").exists()
