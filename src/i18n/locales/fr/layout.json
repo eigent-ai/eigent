@@ -1723,5 +1723,7 @@
   "spaces-switch-failed": "Impossible de changer d’Espace",
   "space-emoji-load-failed": "Impossible de charger les emojis. Vérifiez votre connexion.",
   "enter-model-key-again": "Saisissez à nouveau la clé de votre modèle pour continuer. Les clés sont désormais enregistrées uniquement sur cet appareil.",
-  "enter-model-key-cta": "Saisir la clé"
+  "enter-model-key-cta": "Saisir la clé",
+  "workspace-version-unavailable": "Historique des versions indisponible",
+  "workspace-version-unavailable-nested": "L’historique des versions n’est pas disponible pour cet Espace, car son dossier se trouve dans un autre dépôt Git."
 }

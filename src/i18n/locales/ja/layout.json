@@ -1677,5 +1677,7 @@
   "spaces-switch-failed": "Space の切り替えに失敗しました",
   "space-emoji-load-failed": "絵文字を読み込めませんでした。接続を確認してください。",
   "enter-model-key-again": "続行するには、モデルのキーをもう一度入力してください。キーは現在このデバイスにのみ保存されます。",
-  "enter-model-key-cta": "キーを入力"
+  "enter-model-key-cta": "キーを入力",
+  "workspace-version-unavailable": "バージョン履歴は利用できません",
+  "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。"
 }

@@ -1700,5 +1700,7 @@
   "spaces-switch-failed": "Failed to switch Space",
   "space-emoji-load-failed": "Couldn't load emoji. Check your connection.",
   "enter-model-key-again": "Enter the key for your model again to continue. Keys are now saved on this device only.",
-  "enter-model-key-cta": "Enter key"
+  "enter-model-key-cta": "Enter key",
+  "workspace-version-unavailable": "Version history unavailable",
+  "workspace-version-unavailable-nested": "Version history isn't available for this Space because its folder is inside another Git repository."
 }

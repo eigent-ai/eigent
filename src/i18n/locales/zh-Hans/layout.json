@@ -1677,5 +1677,7 @@
   "show-fewer-sessions-in-space": "收起 {{name}} 的会话",
   "new-session-space": "本会话所在空间",
   "spaces-switch-failed": "切换 Space 失败",
-  "space-emoji-load-failed": "无法加载表情。请检查网络连接。"
+  "space-emoji-load-failed": "无法加载表情。请检查网络连接。",
+  "workspace-version-unavailable": "版本历史不可用",
+  "workspace-version-unavailable-nested": "此 Space 的文件夹位于另一个 Git 仓库中，因此无法使用版本历史。"
 }
