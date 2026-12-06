@@ -232,7 +232,8 @@ def _default_version_history(
     Bootstrap is deliberately idempotent. A repository rooted at the selected
     folder is adopted without changing its branch, remotes, or configuration;
     a plain folder is initialized on ``main`` with an empty root commit and
-    without staging existing files.
+    without staging existing files. A user-selected subfolder can be bound
+    without Git history when its repository belongs to a parent folder.
     """
 
     try:
@@ -284,6 +285,11 @@ def _default_version_history(
             eigent_owned_space=eigent_owned_space,
         )
     except NestedRepositoryError as exc:
+        if not eigent_owned_space:
+            return {
+                "enabled": False,
+                "reason": "nested_repository_requires_binding",
+            }
         raise HTTPException(
             status_code=409,
             detail={
