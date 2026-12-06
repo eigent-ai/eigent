@@ -1677,5 +1677,7 @@
   "spaces-switch-failed": "스페이스를 전환하지 못했습니다",
   "space-emoji-load-failed": "이모지를 불러오지 못했습니다. 연결을 확인하세요.",
   "enter-model-key-again": "계속하려면 모델의 키를 다시 입력하세요. 이제 키는 이 기기에만 저장됩니다.",
-  "enter-model-key-cta": "키 입력"
+  "enter-model-key-cta": "키 입력",
+  "workspace-version-unavailable": "버전 기록을 사용할 수 없음",
+  "workspace-version-unavailable-nested": "이 스페이스의 폴더가 다른 Git 저장소 안에 있어 버전 기록을 사용할 수 없습니다."
 }

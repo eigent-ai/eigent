@@ -1700,5 +1700,7 @@
   "spaces-switch-failed": "Der Arbeitsbereich konnte nicht gewechselt werden",
   "space-emoji-load-failed": "Emojis konnten nicht geladen werden. Prüfe deine Verbindung.",
   "enter-model-key-again": "Geben Sie den Schlüssel für Ihr Modell erneut ein, um fortzufahren. Schlüssel werden jetzt nur auf diesem Gerät gespeichert.",
-  "enter-model-key-cta": "Schlüssel eingeben"
+  "enter-model-key-cta": "Schlüssel eingeben",
+  "workspace-version-unavailable": "Versionsgeschichte nicht verfügbar",
+  "workspace-version-unavailable-nested": "Die Versionsgeschichte ist für diesen Space nicht verfügbar, weil sein Ordner in einem anderen Git-Repository liegt."
 }

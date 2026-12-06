@@ -32,6 +32,27 @@ interface UseWorkspaceSavePointInput {
   shortcut?: boolean;
 }
 
+// The backend's reason when a Space folder sits inside another Git repository.
+// Version history can never be turned on there, so the action is not offered.
+const INSIDE_OTHER_REPOSITORY = 'nested_repository_requires_binding';
+
+function isInsideOtherRepository(status: WorkspaceGitStatus | null) {
+  return (
+    status?.enabled === false && status.enablement === INSIDE_OTHER_REPOSITORY
+  );
+}
+
+function isInsideOtherRepositoryError(error: unknown) {
+  const detail = (
+    error as { response?: { data?: { detail?: unknown } } } | null | undefined
+  )?.response?.data?.detail;
+  return (
+    typeof detail === 'object' &&
+    detail !== null &&
+    (detail as { code?: unknown }).code === INSIDE_OTHER_REPOSITORY
+  );
+}
+
 export function useWorkspaceSavePoint({
   spaceId,
   space,
@@ -98,7 +119,13 @@ export function useWorkspaceSavePoint({
           '[WorkspaceSavePoint] Failed to enable version history:',
           error
         );
-        toast.error(t('layout.workspace-version-enable-failed'));
+        if (isInsideOtherRepositoryError(error)) {
+          // The status was read before the folder ended up inside a repository.
+          toast.error(t('layout.workspace-version-unavailable-nested'));
+          await loadStatus();
+        } else {
+          toast.error(t('layout.workspace-version-enable-failed'));
+        }
       } finally {
         setLoading(false);
       }
@@ -106,13 +133,19 @@ export function useWorkspaceSavePoint({
     [email, eigentOwnedSpace, loadStatus, loading, spaceId, t, userId]
   );
 
+  const unavailable = isInsideOtherRepository(status);
+
   const requestEnable = useCallback(() => {
+    if (unavailable) {
+      toast.info(t('layout.workspace-version-unavailable-nested'));
+      return;
+    }
     if (status?.consent_required) {
       setEnableConfirmOpen(true);
       return;
     }
     void enable(false);
-  }, [enable, status?.consent_required]);
+  }, [enable, status?.consent_required, t, unavailable]);
 
   const save = useCallback(async () => {
     if (!spaceId || !email || saving) return;
@@ -124,7 +157,9 @@ export function useWorkspaceSavePoint({
       });
       setStatus(current);
       if (!current.enabled) {
-        if (current.consent_required) {
+        if (isInsideOtherRepository(current)) {
+          toast.info(t('layout.workspace-version-unavailable-nested'));
+        } else if (current.consent_required) {
           setEnableConfirmOpen(true);
         } else {
           await enable(false);
@@ -186,6 +221,7 @@ export function useWorkspaceSavePoint({
   return {
     supported,
     status,
+    unavailable,
     loading,
     saving,
     enableConfirmOpen,
