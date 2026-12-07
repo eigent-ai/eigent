@@ -627,11 +627,6 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
     workspaceChatDraftRequest,
   ]);
 
-  useEffect(() => {
-    proxyFetchGet('/api/v1/configs').catch((err) =>
-      console.error('Failed to fetch configs:', err)
-    );
-  }, []);
   const [searchParams, setSearchParams] = useSearchParams();
   const share_token = searchParams.get('share_token');
   const skill_prompt = searchParams.get('skill_prompt');

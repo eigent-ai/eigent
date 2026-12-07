@@ -69,6 +69,15 @@ export function writeEnvFile(envPath: string, content: string) {
   }
 }
 
+/** Path of an account's env file. Unlike `getEnvPath`, never creates it. */
+export function userEnvFilePath(email: string): string {
+  const tempEmail = email
+    .split('@')[0]
+    .replace(/[\\/*?:"<>|\s]/g, '_')
+    .replace('.', '_');
+  return path.join(os.homedir(), '.eigent', '.env.' + tempEmail);
+}
+
 export function getEnvPath(email: string) {
   const tempEmail = email
     .split('@')[0]

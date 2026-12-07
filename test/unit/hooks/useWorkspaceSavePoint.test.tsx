@@ -14,10 +14,12 @@
 
 import { useWorkspaceSavePoint } from '@/hooks/useWorkspaceSavePoint';
 import {
+  bootstrapWorkspaceGit,
   createWorkspaceSavePoint,
   fetchWorkspaceGitStatus,
 } from '@/service/workspaceGitApi';
 import { act, renderHook } from '@testing-library/react';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/service/workspaceGitApi', () => ({
@@ -170,5 +172,83 @@ describe('useWorkspaceSavePoint', () => {
       });
     });
     input.remove();
+  });
+
+  describe('version history turned off', () => {
+    const NESTED = 'nested_repository_requires_binding';
+    const UNAVAILABLE = 'layout.workspace-version-unavailable-nested';
+    const off = (enablement: string) => ({
+      space_id: 'space-1',
+      enabled: false,
+      enablement,
+      consent_required: true,
+      existing_repository: enablement === NESTED,
+      diagnostics: null,
+    });
+    const renderSavePoint = () =>
+      renderHook(() =>
+        useWorkspaceSavePoint({
+          spaceId: 'space-1',
+          space: localSpace,
+          email: 'user@example.com',
+          userId: 7,
+        })
+      );
+
+    it('explains a folder inside another Git repository instead of asking to turn it on', async () => {
+      vi.mocked(fetchWorkspaceGitStatus).mockResolvedValue(off(NESTED));
+      const { result } = renderSavePoint();
+
+      await act(async () => {
+        await result.current.loadStatus();
+      });
+      expect(result.current.unavailable).toBe(true);
+
+      act(() => result.current.requestEnable());
+      expect(toast.info).toHaveBeenCalledWith(UNAVAILABLE);
+
+      await act(async () => {
+        await result.current.save();
+      });
+      expect(toast.info).toHaveBeenCalledTimes(2);
+      expect(result.current.enableConfirmOpen).toBe(false);
+      expect(bootstrapWorkspaceGit).not.toHaveBeenCalled();
+      expect(createWorkspaceSavePoint).not.toHaveBeenCalled();
+    });
+
+    it('still asks before turning it on for an ordinary folder', async () => {
+      vi.mocked(fetchWorkspaceGitStatus).mockResolvedValue(off('not_enabled'));
+      const { result } = renderSavePoint();
+
+      await act(async () => {
+        await result.current.save();
+      });
+
+      expect(result.current.unavailable).toBe(false);
+      expect(result.current.enableConfirmOpen).toBe(true);
+      expect(toast.info).not.toHaveBeenCalled();
+    });
+
+    it('names the reason when the folder is refused while turning it on', async () => {
+      vi.mocked(fetchWorkspaceGitStatus).mockResolvedValue(off(NESTED));
+      vi.mocked(bootstrapWorkspaceGit).mockRejectedValueOnce(
+        Object.assign(new Error('Space root is inside a parent repository'), {
+          status: 409,
+          response: {
+            status: 409,
+            data: { detail: { code: NESTED, message: 'inside a repository' } },
+          },
+        })
+      );
+      const { result } = renderSavePoint();
+
+      await act(async () => {
+        await result.current.enable(true);
+      });
+
+      expect(toast.error).toHaveBeenCalledTimes(1);
+      expect(toast.error).toHaveBeenCalledWith(UNAVAILABLE);
+      expect(result.current.unavailable).toBe(true);
+    });
   });
 });

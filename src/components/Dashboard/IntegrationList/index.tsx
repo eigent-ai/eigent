@@ -101,7 +101,7 @@ export default function IntegrationList({
   const [activeMcp, setActiveMcp] = useState<any | null>(null);
   const isSelectMode = variant === 'select';
 
-  // Connection status uses `/api/v1/configs` via the hook; configs are session-cached so reopening this UI does not refetch on every mount.
+  // Connection status comes from the settings saved on this device, via the hook; they are session-cached so reopening this UI does not read them again on every mount.
   const {
     installed,
     fetchInstalled,

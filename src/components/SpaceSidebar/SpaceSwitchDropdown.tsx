@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import {
   Brain,
   GitBranch,
+  Info,
   Loader2,
   Pencil,
   Pin,
@@ -44,6 +45,8 @@ export interface SpaceSwitchDropdownSavePointMenu {
   loading: boolean;
   saving: boolean;
   enabled: boolean;
+  /** Version history can't be turned on here; choosing the row says why. */
+  unavailable?: boolean;
   needsAttention: boolean;
   pendingCount: number;
   pendingTruncated: boolean;
@@ -202,6 +205,12 @@ export function SpaceSwitchDropdown({
                 (savePointMenu.enabled && savePointMenu.pendingCount === 0)
               }
               onSelect={(event) => {
+                if (savePointMenu.unavailable) {
+                  // Nothing to wait for in the menu: the reason is a toast.
+                  setOpen(false);
+                  void savePointMenu.onEnable();
+                  return;
+                }
                 event.preventDefault();
                 if (savePointMenu.enabled) {
                   void savePointMenu.onSave();
@@ -218,6 +227,8 @@ export function SpaceSwitchDropdown({
                 />
               ) : savePointMenu.needsAttention ? (
                 <DsIcon icon={TriangleAlert} className="shrink-0" aria-hidden />
+              ) : savePointMenu.unavailable ? (
+                <DsIcon icon={Info} className="shrink-0" aria-hidden />
               ) : (
                 <DsIcon icon={Save} className="shrink-0" aria-hidden />
               )}
@@ -233,7 +244,9 @@ export function SpaceSwitchDropdown({
                             count: savePointMenu.pendingCount,
                             suffix: savePointMenu.pendingTruncated ? '+' : '',
                           })
-                        : t('layout.workspace-enable-version-history')}
+                        : savePointMenu.unavailable
+                          ? t('layout.workspace-version-unavailable')
+                          : t('layout.workspace-enable-version-history')}
               </span>
               {savePointMenu.enabled ? (
                 <ShortcutKeycap aria-hidden>

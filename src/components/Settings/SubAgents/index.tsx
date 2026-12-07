@@ -12,7 +12,6 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { proxyFetchDelete, proxyFetchGet } from '@/api/http';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
@@ -25,6 +24,10 @@ import {
 import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { Switch } from '@/components/ui/switch';
+import {
+  listSubAgentProviders,
+  removeSubAgentProvider,
+} from '@/lib/deviceSettings';
 import {
   GEMINI_REMOTE_SUB_AGENT_PROVIDER,
   hasRemoteSubAgentSettings,
@@ -46,7 +49,6 @@ import { toast } from 'sonner';
 import SettingsSectionPage from '../SettingsSectionPage';
 import {
   checkRemoteSubAgentConnection,
-  REMOTE_SUB_AGENT_PROVIDERS_PATH,
   remoteSubAgentErrorMessage,
   saveRemoteSubAgentForm,
 } from './requests';
@@ -73,9 +75,7 @@ export default function SubAgents() {
   const [busy, setBusy] = useState<RemoteSubAgentProviderName | null>(null);
 
   const load = useCallback(async () => {
-    const res = await proxyFetchGet(REMOTE_SUB_AGENT_PROVIDERS_PATH);
-    const providerList = Array.isArray(res) ? res : res?.items || [];
-    setForms(normalizeRemoteSubAgentProviders(providerList));
+    setForms(normalizeRemoteSubAgentProviders(await listSubAgentProviders()));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -117,7 +117,7 @@ export default function SubAgents() {
         await checkRemoteSubAgentConnection(next, t('setting.validate-failed'));
       }
       await saveRemoteSubAgentForm(next);
-      // Turning one provider on turns the others off on the server.
+      // Turning one provider on turns the others off.
       await load();
     } catch (error) {
       toast.error(
@@ -134,9 +134,7 @@ export default function SubAgents() {
     setBusy(removing);
     setRemoveError('');
     try {
-      await proxyFetchDelete(
-        `${REMOTE_SUB_AGENT_PROVIDERS_PATH}/${form.provider_id}`
-      );
+      await removeSubAgentProvider(removing);
       setRemoving(null);
       toast.success(t('setting.sub-agent-list.removed'));
       await load();

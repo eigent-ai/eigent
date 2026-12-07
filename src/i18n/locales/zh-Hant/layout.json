@@ -1,4 +1,6 @@
 {
+  "enter-model-key-again": "請重新輸入模型的金鑰以繼續。金鑰現在只儲存在此裝置上。",
+  "enter-model-key-cta": "輸入金鑰",
   "report-bug": "報告 bug",
   "report-bug-dialog-title": "報告 bug",
   "report-bug-footer-hint": "我們會將應用記錄打包為 ZIP 並打開您的電子電子郵件客戶端。發送前請將該 ZIP 作為附件。",
@@ -1675,5 +1677,7 @@
   "show-fewer-sessions-in-space": "收合 {{name}} 的工作階段",
   "new-session-space": "此工作階段所在空間",
   "spaces-switch-failed": "切換 Space 失敗",
-  "space-emoji-load-failed": "無法載入表情符號。請檢查網路連線。"
+  "space-emoji-load-failed": "無法載入表情符號。請檢查網路連線。",
+  "workspace-version-unavailable": "版本歷史無法使用",
+  "workspace-version-unavailable-nested": "此 Space 的資料夾位於另一個 Git 儲存庫中，因此無法使用版本歷史。"
 }
