@@ -24,6 +24,7 @@
     "dist-electron",
     "dist",
     "resources",
+    "!resources/prebuilt",
     "!backend",
     "!dist/images",
     "!**/__pycache__",

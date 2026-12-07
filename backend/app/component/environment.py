@@ -24,6 +24,8 @@ from typing import Any, overload
 from dotenv import dotenv_values, load_dotenv
 from fastapi import APIRouter, FastAPI
 
+from app.component.device_settings import connector_value
+
 logger = logging.getLogger("env")
 
 # Thread-local storage for user-specific environment
@@ -283,6 +285,12 @@ def env(key: str, default=None):
             return run_value
     except ImportError:
         pass
+
+    # A connector setting saved on this device comes before the env files,
+    # which may still hold an older copy of it.
+    device_value = connector_value(key)
+    if device_value is not None:
+        return device_value
 
     # If we have a user-specific environment path, try to reload it
     # to get latest values.

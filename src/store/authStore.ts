@@ -29,6 +29,7 @@ import {
   getRecommendedContrast,
 } from '@/lib/themeTokens/catalog';
 import type { Mode, ThemeCatalog, ThemeSeed } from '@/lib/themeTokens/types';
+import { withoutToolServerSettings } from '@/lib/toolServerSelection';
 import {
   DEFAULT_WORK_PROFILE,
   normalizeWorkProfile,
@@ -443,8 +444,8 @@ const authStore = create<AuthState>()(
     }),
     {
       name: 'auth-storage',
-      // Re-run migration for saved roles from the previous catalogue.
-      version: 12,
+      // Re-run migration so saved workers keep tool server names only.
+      version: 13,
       migrate: (persistedState, _version) => {
         const s = persistedState as
           | {
@@ -462,6 +463,7 @@ const authStore = create<AuthState>()(
               workProfile?: unknown;
               cloud_model_type?: unknown;
               codex_model_type?: unknown;
+              workerListData?: unknown;
             }
           | undefined;
         if (!s) return persistedState as typeof persistedState;
@@ -542,6 +544,7 @@ const authStore = create<AuthState>()(
             cloud_model_type: sanitizedCloudModelType,
             codex_model_type: sanitizedCodexModelType,
             authEnvironmentKey: currentEnvironmentKey,
+            workerListData: withoutToolServerSettings(s.workerListData),
           };
         }
         return {
@@ -555,6 +558,7 @@ const authStore = create<AuthState>()(
           cloud_model_type: sanitizedCloudModelType,
           codex_model_type: sanitizedCodexModelType,
           authEnvironmentKey: currentEnvironmentKey,
+          workerListData: withoutToolServerSettings(s.workerListData),
         } as typeof persistedState;
       },
       partialize: (state) => ({
@@ -580,7 +584,8 @@ const authStore = create<AuthState>()(
         workProfile: state.workProfile,
         localProxyValue: state.localProxyValue,
         authEnvironmentKey: state.authEnvironmentKey,
-        workerListData: state.workerListData,
+        // The settings of a tool server are never kept in browser storage.
+        workerListData: withoutToolServerSettings(state.workerListData),
       }),
     }
   )

@@ -25,7 +25,6 @@ import {
   type ConnectorCredentialField,
   type ConnectorProvider,
 } from '@/api/connectors';
-import { proxyFetchGet } from '@/api/http';
 import SearchInput from '@/components/Dashboard/SearchInput';
 import DocumentContentRail from '@/components/Layout/DocumentContentRail';
 import { Badge } from '@/components/ui/badge';
@@ -38,6 +37,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Tag } from '@/components/ui/tag';
 import { Textarea } from '@/components/ui/textarea';
 import type { IntegrationItem } from '@/hooks/useIntegrationManagement';
+import { listConnectorSettings } from '@/lib/deviceSettings';
 import { isSearchConfigured } from '@/lib/searchConfig';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { TFunction } from 'i18next';
@@ -84,7 +84,7 @@ export type AddConnectorTarget =
   | null;
 
 interface StoredConfig {
-  id: number;
+  id: number | string;
   config_group?: string;
   config_name?: string;
   config_value?: string;
@@ -199,7 +199,8 @@ function isBuiltInConfigured(
   }
   return configs.some(
     (config) =>
-      config.config_group?.toLowerCase() === item.key.toLowerCase() &&
+      (config.config_group?.toLowerCase() === item.key.toLowerCase() ||
+        item.env_vars?.includes(config.config_name ?? '')) &&
       String(config.config_value || '').trim().length > 0
   );
 }
@@ -763,8 +764,7 @@ export default function ConnectorBrowserPage({
     setSaving(true);
     setFormError(null);
     try {
-      const response = await proxyFetchGet('/api/v1/configs');
-      const nextConfigs = Array.isArray(response) ? response : [];
+      const nextConfigs = await listConnectorSettings();
       await refreshBuiltIns();
       if (!isBuiltInConfigured(selectedBuiltIn, nextConfigs)) {
         throw new Error(t('connectors.authorization-incomplete'));

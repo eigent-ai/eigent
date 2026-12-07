@@ -85,6 +85,10 @@ import {
 } from './commands/nativeMenuMessages';
 import { copyBrowserData } from './copy';
 import { getOrCreateDesktopInstanceId } from './desktopIdentity';
+import {
+  getDefaultDeviceSettingsStore,
+  registerDeviceSettingsIpcHandlers,
+} from './deviceSettings';
 import { inlineContentDisposition, resolveFileByteRange } from './fileRange';
 import { FileReader } from './fileReader';
 import {
@@ -112,6 +116,10 @@ import {
   revealUserVisibleLocalNode,
   revealWorkspaceLocalNode,
 } from './localPathActions';
+import {
+  getDefaultModelConfigurationStore,
+  registerModelConfigurationIpcHandlers,
+} from './modelConfigurations';
 import { setRoundedCorners } from './native/macos-window';
 import { confirmNativeQuit } from './nativeQuitGuard';
 import { RendererAppCommandCoordinator } from './rendererAppCommandCoordinator';
@@ -1306,6 +1314,17 @@ function registerIpcHandlers() {
     ipcMain,
     getDefaultWorkspaceSecretVault(),
     assertMainRendererSender
+  );
+  registerModelConfigurationIpcHandlers(
+    ipcMain,
+    getDefaultModelConfigurationStore(),
+    assertMainRendererSender
+  );
+  // A Session window starts runs too, so it reads the same lists.
+  registerDeviceSettingsIpcHandlers(
+    ipcMain,
+    getDefaultDeviceSettingsStore(),
+    assertAppRendererSender
   );
   // Event streams to the Brain this process runs bypass the renderer's
   // per-host connection limit. Only app window main frames may use it.
@@ -3170,7 +3189,12 @@ function registerIpcHandlers() {
   });
 
   // ==================== register update related handler ====================
-  registerUpdateIpcHandlers(() => closeCoordinator.markAppQuitInProgress());
+  registerUpdateIpcHandlers(
+    () => closeCoordinator.markAppQuitInProgress(),
+    // The installer never started, so the app keeps running: close and quit
+    // must ask about running Tasks again.
+    () => closeCoordinator.cancelAppQuit()
+  );
 }
 
 // ==================== ensure eigent directories ====================

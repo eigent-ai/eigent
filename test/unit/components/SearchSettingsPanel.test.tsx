@@ -1,12 +1,24 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const SAVED = '[saved on this device]';
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
   remove: vi.fn(),
+}));
+const device = vi.hoisted(() => ({
+  list: vi.fn(),
+  save: vi.fn(),
+}));
+
+vi.mock('@/lib/deviceSettings', () => ({
+  SAVED_VALUE_MARKER: '[saved on this device]',
+  listConnectorSettings: device.list,
+  saveConnectorSetting: device.save,
 }));
 
 vi.mock('@/api/http', () => ({
@@ -32,29 +44,37 @@ import { SearchSettingsPanel } from '@/components/Settings/Connectors/components
 describe('SearchSettingsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.get.mockResolvedValue([
+    api.post.mockResolvedValue({});
+    api.put.mockResolvedValue({});
+    api.remove.mockResolvedValue({});
+    device.save.mockResolvedValue(undefined);
+    device.list.mockResolvedValue([
       {
-        id: 1,
+        id: 'QUERIT_ENABLED',
         config_group: 'Search',
         config_name: 'QUERIT_ENABLED',
         config_value: 'true',
       },
       {
-        id: 2,
+        id: 'GOOGLE_API_KEY',
         config_group: 'Search',
         config_name: 'GOOGLE_API_KEY',
-        config_value: 'google-key',
+        config_value: SAVED,
       },
       {
-        id: 3,
+        id: 'SEARCH_ENGINE_ID',
         config_group: 'Search',
         config_name: 'SEARCH_ENGINE_ID',
-        config_value: 'engine-id',
+        config_value: SAVED,
       },
     ]);
-    api.post.mockResolvedValue({});
-    api.put.mockResolvedValue({});
-    api.remove.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    // Search settings never reach the server.
+    [api.get, api.post, api.put, api.remove].forEach((mock) =>
+      expect(mock).not.toHaveBeenCalled()
+    );
   });
 
   it('loads anonymous Querit mode and saves a BYOK key', async () => {
@@ -81,25 +101,33 @@ describe('SearchSettingsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() =>
-      expect(api.post).toHaveBeenCalledWith('/api/v1/configs', {
-        config_group: 'Search',
-        config_name: 'QUERIT_API_KEY',
-        config_value: 'user-querit-key',
-      })
+      expect(device.save).toHaveBeenCalledWith(
+        'Search',
+        'QUERIT_API_KEY',
+        'user-querit-key',
+        { runtime: false }
+      )
     );
-    expect(api.put).toHaveBeenCalledWith('/api/v1/configs/1', {
-      config_group: 'Search',
-      config_name: 'QUERIT_ENABLED',
-      config_value: 'true',
-    });
-    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(device.save).toHaveBeenCalledWith(
+      'Search',
+      'QUERIT_ENABLED',
+      'true',
+      { runtime: false }
+    );
+    // A saved value that was not retyped is sent back as its marker.
+    expect(device.save).toHaveBeenCalledWith(
+      'Search',
+      'GOOGLE_API_KEY',
+      SAVED,
+      { runtime: false }
+    );
     expect(onConfigured).toHaveBeenCalledOnce();
   });
 
   it('allows Querit to be enabled while configs are still loading', async () => {
     const user = userEvent.setup();
     let resolveConfigs: (configs: unknown[]) => void = () => undefined;
-    api.get.mockReturnValueOnce(
+    device.list.mockReturnValueOnce(
       new Promise((resolve) => {
         resolveConfigs = resolve;
       })

@@ -24,6 +24,7 @@ from fastapi import Depends, FastAPI
 from app.auth import get_brain_auth_context
 from app.controller import (
     chat_controller,
+    device_settings_controller,
     execution_controller,
     file_controller,
     health_controller,
@@ -70,6 +71,11 @@ def register_routers(app: FastAPI, prefix: str = "") -> None:
             "router": file_controller.router,
             "tags": ["Files"],
             "description": "File upload for Web/Channel clients",
+        },
+        {
+            "router": device_settings_controller.router,
+            "tags": ["Device settings"],
+            "description": "Re-read settings kept on the user's device",
         },
         {
             "router": mcp_controller.router,
