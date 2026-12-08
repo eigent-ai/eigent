@@ -32,6 +32,7 @@ import eigentLogo from '@/assets/logo/eigent_icon.png';
 import WindowControls from '@/components/WindowControls';
 import { useHost } from '@/host';
 import { hasStackKeys } from '@/lib';
+import { exchangeStackAuthCode } from '@/stack/credentials';
 import { useTranslation } from 'react-i18next';
 
 const HAS_STACK_KEYS = hasStackKeys();
@@ -175,7 +176,7 @@ export default function SignUp() {
   };
 
   const handleLoginByStack = useCallback(
-    async (token: string) => {
+    async (token: string | undefined) => {
       try {
         const data = await proxyFetchPost(
           '/api/v1/login-by_stack?token=' + token,
@@ -222,42 +223,8 @@ export default function SignUp() {
 
   const handleGetToken = useCallback(
     async (code: string) => {
-      const code_verifier = localStorage.getItem('stack-oauth-outer-');
-      const formData = new URLSearchParams();
-      console.log(
-        'import.meta.env.PROD',
-        import.meta.env.PROD
-          ? `${import.meta.env.VITE_BASE_URL}/api/v1/redirect/callback`
-          : `${import.meta.env.VITE_PROXY_URL}/api/v1/redirect/callback`
-      );
-      formData.append(
-        'redirect_uri',
-        import.meta.env.PROD
-          ? `${import.meta.env.VITE_BASE_URL}/api/v1/redirect/callback`
-          : `${import.meta.env.VITE_PROXY_URL}/api/v1/redirect/callback`
-      );
-      formData.append('code_verifier', code_verifier || '');
-      formData.append('code', code);
-      formData.append('grant_type', 'authorization_code');
-      formData.append('client_id', '7b927864-23c3-4bff-969f-ef90e85f1707');
-      formData.append(
-        'client_secret',
-        'pck_r0g1stv09a2fy2ecnc8tfnzt1rdp2dntemt37pjfc4am0'
-      );
-
       try {
-        const res = await fetch(
-          'https://api.stack-auth.com/api/v1/auth/oauth/token',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-            },
-            body: formData,
-          }
-        );
-        const data = await res.json(); // parse response data
-        return data.access_token;
+        return await exchangeStackAuthCode(code);
       } catch (error) {
         console.error(error);
         setIsLoading(false);

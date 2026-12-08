@@ -27,6 +27,7 @@ import {
   getExternalLoginUrl,
   getWebLoginCallbackUrl,
 } from '@/pages/loginUtils';
+import { exchangeStackAuthCode } from '@/stack/credentials';
 import { useTranslation } from 'react-i18next';
 
 import background from '@/assets/custom/background.png';
@@ -127,7 +128,7 @@ export default function Login() {
 
   // Hybrid/app mode: handle Stack Auth callback (reuse existing OAuth flow)
   const handleLoginByStack = useCallback(
-    async (token: string) => {
+    async (token: string | undefined) => {
       try {
         const data = await proxyFetchPost(
           '/api/v1/login-by_stack?token=' + token,
@@ -172,36 +173,8 @@ export default function Login() {
 
   const handleGetToken = useCallback(
     async (code: string) => {
-      const code_verifier = localStorage.getItem('stack-oauth-outer-');
-      const formData = new URLSearchParams();
-      formData.append(
-        'redirect_uri',
-        import.meta.env.PROD
-          ? `${import.meta.env.VITE_BASE_URL}/api/v1/redirect/callback`
-          : `${import.meta.env.VITE_PROXY_URL}/api/v1/redirect/callback`
-      );
-      formData.append('code_verifier', code_verifier || '');
-      formData.append('code', code);
-      formData.append('grant_type', 'authorization_code');
-      formData.append('client_id', 'aa49cdd0-318e-46bd-a540-0f1e5f2b391f');
-      formData.append(
-        'client_secret',
-        'pck_t13egrd9ve57tz52kfcd2s4h1zwya5502z43kr5xv5cx8'
-      );
-
       try {
-        const res = await fetch(
-          'https://api.stack-auth.com/api/v1/auth/oauth/token',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-            },
-            body: formData,
-          }
-        );
-        const data = await res.json();
-        return data.access_token;
+        return await exchangeStackAuthCode(code);
       } catch (error) {
         console.error(error);
         setIsLoading(false);

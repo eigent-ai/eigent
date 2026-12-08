@@ -15,13 +15,14 @@
 import { StackClientApp } from '@stackframe/react';
 import { useNavigate } from 'react-router-dom';
 import { hasStackKeys } from '../lib';
+import { getStackClientCredentials } from './credentials';
 
-const hasSlackKeys = hasStackKeys();
+const credentials = hasStackKeys() ? getStackClientCredentials() : null;
 
-export const stackClientApp = hasSlackKeys
+export const stackClientApp = credentials
   ? new StackClientApp({
-      projectId: import.meta.env.VITE_STACK_PROJECT_ID,
-      publishableClientKey: import.meta.env.VITE_STACK_PUBLISHABLE_CLIENT_KEY,
+      projectId: credentials.projectId,
+      publishableClientKey: credentials.publishableClientKey,
       tokenStore: 'cookie',
       redirectMethod: {
         useNavigate,
