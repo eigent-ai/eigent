@@ -12,12 +12,15 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { execFileSync, execSync, spawn } from 'child_process';
+import { execFile, execFileSync, spawn } from 'child_process';
 import { app } from 'electron';
 import log from 'electron-log';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { copyDirectoryTree } from './copyDirectoryTree';
+
+const fsp = fs.promises;
 
 export function getResourcePath() {
   return path.join(app.getAppPath(), 'resources');
@@ -603,16 +606,71 @@ function runBackgroundUvSyncForOptionalDeps(userBackendVenv: string): void {
   });
 }
 
+// A stale venv can be held open for a moment (antivirus scans on Windows), so
+// retry before giving up on removing it.
+const VENV_REMOVE_OPTIONS = {
+  recursive: true,
+  force: true,
+  maxRetries: 3,
+  retryDelay: 200,
+};
+
+// Venv copies in flight, keyed by destination, so callers that overlap share
+// one copy instead of deleting each other's files.
+const venvCopiesInFlight = new Map<string, Promise<void>>();
+
+function shareVenvCopy(
+  destination: string,
+  copy: () => Promise<void>
+): Promise<void> {
+  const inFlight = venvCopiesInFlight.get(destination);
+  if (inFlight) return inFlight;
+
+  const started = copy().finally(() => {
+    venvCopiesInFlight.delete(destination);
+  });
+  venvCopiesInFlight.set(destination, started);
+  return started;
+}
+
+/**
+ * Clears macOS quarantine and other extended attributes from a copied venv.
+ * A failure is ignored: the venv is still usable.
+ */
+function clearExtendedAttributes(dir: string): Promise<void> {
+  if (process.platform !== 'darwin') return Promise.resolve();
+  return new Promise((resolve) => {
+    execFile('xattr', ['-cr', dir], () => resolve());
+  });
+}
+
 /**
  * Copy prebuilt backend venv to ~/.eigent/venvs/backend-{version} for unified management.
  * The copied venv is the one actually used by the backend (via getVenvPath()).
  * The source venv (prebuilt/extracted) is kept as-is for re-copying on version changes.
  *
+ * The copy is tens of thousands of files and runs on the first launch of each
+ * version, just after the window opens. It must not block the main process:
+ * while it did, the window was frozen and Windows users could not log in.
+ * Await this before calling getVenvPath().
+ *
  * @param version App version (used for version-specific venv directory)
  */
-export function ensureBackendVenvAtUserPath(version: string): void {
-  if (!app.isPackaged) return;
+export function ensureBackendVenvAtUserPath(version: string): Promise<void> {
+  if (!app.isPackaged) return Promise.resolve();
 
+  const userBackendVenv = path.join(
+    os.homedir(),
+    '.eigent',
+    'venvs',
+    `backend-${version}`
+  );
+  return shareVenvCopy(userBackendVenv, () =>
+    copyBackendVenvToUserPath(version)
+  );
+}
+
+async function copyBackendVenvToUserPath(version: string): Promise<void> {
   const prebuiltDir = path.join(process.resourcesPath, 'prebuilt');
   const prebuiltVenvPath = path.join(prebuiltDir, 'venv');
   const prebuiltUvPython = path.join(prebuiltDir, 'uv_python');
@@ -663,13 +721,10 @@ export function ensureBackendVenvAtUserPath(version: string): void {
     fs.mkdirSync(userVenvsDir, { recursive: true });
 
     if (fs.existsSync(userBackendVenv)) {
-      fs.rmSync(userBackendVenv, { recursive: true, force: true });
+      await fsp.rm(userBackendVenv, VENV_REMOVE_OPTIONS);
     }
 
-    fs.cpSync(sourceVenvPath, userBackendVenv, {
-      recursive: true,
-      verbatimSymlinks: true,
-    });
+    await copyDirectoryTree(sourceVenvPath, userBackendVenv);
 
     // Fix paths after copying (source venv paths don't match user venv location)
     // - pyvenv.cfg: update home path to point to correct Python location
@@ -679,13 +734,7 @@ export function ensureBackendVenvAtUserPath(version: string): void {
     fixVenvScriptShebangs(userBackendVenv);
     ensureVenvPythonSymlink(userBackendVenv);
 
-    if (process.platform === 'darwin') {
-      try {
-        execSync(`xattr -cr "${userBackendVenv}"`, { stdio: 'ignore' });
-      } catch {
-        // ignore
-      }
-    }
+    await clearExtendedAttributes(userBackendVenv);
 
     fs.writeFileSync(versionFile, version, 'utf-8');
     log.info(`[VENV] Backend venv copied successfully`);
@@ -698,11 +747,24 @@ export function ensureBackendVenvAtUserPath(version: string): void {
 
 /**
  * Copy prebuilt terminal venv to ~/.eigent/venvs/terminal_base-{version}.
+ * Like the backend venv copy, this does not block the main process.
  * @param version App version (used for version-specific venv directory)
  */
-export function ensureTerminalVenvAtUserPath(version: string): void {
-  if (!app.isPackaged) return;
+export function ensureTerminalVenvAtUserPath(version: string): Promise<void> {
+  if (!app.isPackaged) return Promise.resolve();
 
+  const userTerminalVenv = path.join(
+    os.homedir(),
+    '.eigent',
+    'venvs',
+    `terminal_base-${version}`
+  );
+  return shareVenvCopy(userTerminalVenv, () =>
+    copyTerminalVenvToUserPath(version)
+  );
+}
+
+async function copyTerminalVenvToUserPath(version: string): Promise<void> {
   const prebuiltDir = path.join(process.resourcesPath, 'prebuilt');
   const prebuiltTerminalVenv = path.join(prebuiltDir, 'terminal_venv');
   const prebuiltUvPython = path.join(prebuiltDir, 'uv_python');
@@ -749,13 +811,10 @@ export function ensureTerminalVenvAtUserPath(version: string): void {
     fs.mkdirSync(userVenvsDir, { recursive: true });
 
     if (fs.existsSync(userTerminalVenv)) {
-      fs.rmSync(userTerminalVenv, { recursive: true, force: true });
+      await fsp.rm(userTerminalVenv, VENV_REMOVE_OPTIONS);
     }
 
-    fs.cpSync(prebuiltTerminalVenv, userTerminalVenv, {
-      recursive: true,
-      verbatimSymlinks: true,
-    });
+    await copyDirectoryTree(prebuiltTerminalVenv, userTerminalVenv);
 
     // Fix paths after copying (source venv paths don't match user venv location)
     // - pyvenv.cfg: update home path to point to correct Python location
@@ -765,13 +824,7 @@ export function ensureTerminalVenvAtUserPath(version: string): void {
     fixVenvScriptShebangs(userTerminalVenv);
     ensureVenvPythonSymlink(userTerminalVenv);
 
-    if (process.platform === 'darwin') {
-      try {
-        execSync(`xattr -cr "${userTerminalVenv}"`, { stdio: 'ignore' });
-      } catch {
-        // ignore
-      }
-    }
+    await clearExtendedAttributes(userTerminalVenv);
 
     fs.writeFileSync(versionFile, version, 'utf-8');
     log.info(`[VENV] Terminal venv copied successfully`);
@@ -920,15 +973,15 @@ export function checkVenvExistsForPreCheck(version: string): {
 
 /**
  * Get path to backend venv for the given version.
+ *
+ * In a packaged app this is the copy under ~/.eigent/venvs. It only resolves
+ * the path: await ensureBackendVenvAtUserPath() first so the copy exists.
  * @param version App version
  * @returns Path to backend venv
  */
 export function getVenvPath(version: string): string {
-  // For packaged apps, ensure venv is copied to ~/.eigent/venvs first
   if (app.isPackaged) {
-    ensureBackendVenvAtUserPath(version);
-
-    // Check if user venv exists (after ensuring copy)
+    // Use the user venv once ensureBackendVenvAtUserPath() has copied it
     const userVenvDir = path.join(
       os.homedir(),
       '.eigent',
