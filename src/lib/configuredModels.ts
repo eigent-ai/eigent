@@ -13,6 +13,10 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { LOCAL_MODEL_OPTIONS } from '@/components/Settings/Models/localModels';
+import {
+  APPLE_INTELLIGENCE_PROVIDER_ID,
+  appleIntelligenceProvider,
+} from '@/lib/appleIntelligence';
 import { isCloudModelAvailable } from '@/lib/cloudModelAvailability';
 import { INIT_PROVODERS } from '@/lib/llm';
 import {
@@ -158,6 +162,9 @@ export const modelProviders: Provider[] = [
 ];
 
 export function providerDefinition(id: string): Provider {
+  // Apple Intelligence is not in `modelProviders`: it is offered only where
+  // the backend reports it can run. Saved records still need its name.
+  if (id === APPLE_INTELLIGENCE_PROVIDER_ID) return appleIntelligenceProvider;
   return (
     modelProviders.find((provider) => provider.id === id) ?? {
       id,
