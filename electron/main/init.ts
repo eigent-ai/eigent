@@ -24,6 +24,7 @@ import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
 import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
 import {
+  ensureBackendVenvAtUserPath,
   ensureTerminalVenvAtUserPath,
   findNodejsWheelBinPath,
   findNodejsWheelNpmPath,
@@ -203,6 +204,9 @@ export async function startBackend(
   const backendPath = getBackendPath();
   const userData = app.getPath('userData');
   const currentVersion = app.getVersion();
+  // On the first launch of a version this copies the bundled runtime to
+  // ~/.eigent/venvs. It takes a while, so wait for it without blocking.
+  await ensureBackendVenvAtUserPath(currentVersion);
   const venvPath = getVenvPath(currentVersion);
   console.log('userData', userData);
   console.log('Using venv path:', venvPath);
@@ -322,7 +326,7 @@ export async function startBackend(
   );
 
   // Ensure prebuilt terminal venv is copied to ~/.eigent/venvs for terminal toolkit
-  ensureTerminalVenvAtUserPath(currentVersion);
+  await ensureTerminalVenvAtUserPath(currentVersion);
 
   // Add nodejs-wheel paths for browser toolkit (needs npm, npx, and node)
   const npmWrapperDir = findNodejsWheelNpmPath(venvPath);
