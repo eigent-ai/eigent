@@ -22,6 +22,10 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
+import {
+  backendExitMessage,
+  lastPythonException,
+} from './utils/backendStartupError';
 import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
 import {
   ensureBackendVenvAtUserPath,
@@ -562,6 +566,8 @@ export async function startBackend(
 
     let started = false;
     let healthCheckInterval: NodeJS.Timeout | null = null;
+    // Shown in the startup error instead of a bare exit code.
+    let lastException: string | null = null;
 
     const startTimeout = setTimeout(() => {
       if (!started) {
@@ -687,6 +693,7 @@ export async function startBackend(
 
     node_process.stderr.on('data', (data) => {
       displayFilteredLogs(data);
+      lastException = lastPythonException(data.toString()) ?? lastException;
 
       if (
         data.toString().includes('Address already in use') ||
@@ -723,7 +730,7 @@ export async function startBackend(
       if (!started) {
         log.info(`Backend exited before ready, cleaning up port ${port}...`);
         await killProcessOnPort(port);
-        reject(new Error(`Backend exited prematurely with code ${code}`));
+        reject(new Error(backendExitMessage(code, lastException)));
       }
     });
   });
