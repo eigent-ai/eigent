@@ -82,6 +82,20 @@ _CONTROL_PLANE_FILENAMES = frozenset(
         "run-journal.sqlite3-wal",
     }
 )
+# The journal an older build keeps beside a newer build's database
+# (app.run_journal.paths.older_build_run_journal_path) is control plane too.
+_OLDER_BUILD_RUN_JOURNAL_FILENAME = re.compile(
+    r"^run-journal\.schema-\d+\.sqlite3(?:-journal|-shm|-wal)?$"
+)
+
+
+def _is_control_plane_filename(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in _CONTROL_PLANE_FILENAMES or bool(
+        _OLDER_BUILD_RUN_JOURNAL_FILENAME.match(lowered)
+    )
+
+
 _GIT_EXECUTION_COMMAND_MARKERS = (
     ".git/config",
     ".git\\config",
@@ -365,7 +379,7 @@ def _looks_like_filesystem_path(value: str) -> bool:
         return False
     normalized = text.replace("\\", "/")
     lowered_name = Path(normalized).name.lower()
-    if lowered_name in _CONTROL_PLANE_FILENAMES:
+    if _is_control_plane_filename(lowered_name):
         return True
     if lowered_name in _AUTO_EXECUTED_WORKSPACE_FILENAMES:
         return True
@@ -811,9 +825,7 @@ def _risk_tags(
                 and lowered_parts[eigent_index + 1] == "skills"
             ):
                 tags.add("untrusted_script")
-        if ".eigent" in parts and candidate.name.lower() in (
-            _CONTROL_PLANE_FILENAMES
-        ):
+        if ".eigent" in parts and _is_control_plane_filename(candidate.name):
             tags.add("policy_control_plane")
     command_text = (
         "\n".join(_command_texts(arguments)).lower()

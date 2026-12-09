@@ -2632,7 +2632,18 @@ class IdempotencyConflictError(RunJournalError):
 
 
 class UnsupportedSchemaVersionError(RunJournalError):
-    pass
+    """The database was written by a newer Eigent than this build."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        found_version: int | None = None,
+        supported_version: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.found_version = found_version
+        self.supported_version = supported_version
 
 
 class OutboxLeaseLostError(RunJournalError):
@@ -2721,14 +2732,20 @@ class SQLiteRunJournal:
             check_same_thread=False,
         )
         self._connection.row_factory = sqlite3.Row
-        with self._lock:
-            self._connection.execute("PRAGMA foreign_keys = ON")
-            self._connection.execute(
-                f"PRAGMA busy_timeout = {busy_timeout_ms}"
-            )
-            self._connection.execute("PRAGMA journal_mode = WAL")
-            self._connection.execute("PRAGMA synchronous = FULL")
-            self._migrate()
+        try:
+            with self._lock:
+                self._connection.execute("PRAGMA foreign_keys = ON")
+                self._connection.execute(
+                    f"PRAGMA busy_timeout = {busy_timeout_ms}"
+                )
+                self._connection.execute("PRAGMA journal_mode = WAL")
+                self._connection.execute("PRAGMA synchronous = FULL")
+                self._migrate()
+        except BaseException:
+            # A half-opened store must not keep the file open: on Windows an
+            # open handle blocks other processes and builds from using it.
+            self._connection.close()
+            raise
 
     def __enter__(self) -> SQLiteRunJournal:
         return self
@@ -21365,7 +21382,9 @@ class SQLiteRunJournal:
         if version > SCHEMA_VERSION:
             raise UnsupportedSchemaVersionError(
                 f"RunJournal schema {version} is newer than supported "
-                f"version {SCHEMA_VERSION}"
+                f"version {SCHEMA_VERSION}",
+                found_version=version,
+                supported_version=SCHEMA_VERSION,
             )
         if version < 1:
             self._connection.executescript(_MIGRATION_V1)
