@@ -102,6 +102,12 @@ uv run python -m eigent_cli brain stop
   another one is already using `~/.eigent/run-journal.sqlite3`. Sessions
   started from the command line are not listed in the app.
 
+- **Only the CLI.** An Eigent started by `brain start` (or by `run` when none
+  is running) answers only requests from this machine that carry the CLI
+  token, on every route. `GET /health` is the one exception, so the CLI can see
+  whether Eigent is up. It allows no browser origin unless
+  `EIGENT_CORS_ORIGINS` names one.
+
 RemoteHands config file example:
 
 ```bash

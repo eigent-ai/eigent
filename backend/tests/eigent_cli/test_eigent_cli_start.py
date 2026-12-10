@@ -587,3 +587,20 @@ def test_default_port_avoids_the_desktop_apps_range(monkeypatch):
     assert not set(background.DEFAULT_PORT_RANGE) & set(range(5001, 5051))
     with pytest.raises(CliError):
         background.pick_port(5151)
+
+
+def test_spawn_marks_the_eigent_it_starts_as_cli_only(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("EIGENT_CLI_BACKGROUND", raising=False)
+    launched: dict[str, Any] = {}
+
+    def popen(argv, **options):
+        launched.update(options)
+        return _Process()
+
+    monkeypatch.setattr(background.subprocess, "Popen", popen)
+    background.spawn(5151)
+
+    assert launched["env"]["EIGENT_CLI_ACCESS"] == "1"
+    assert launched["env"]["EIGENT_CLI_BACKGROUND"] == "1"
+    assert launched["env"]["EIGENT_BRAIN_PORT"] == "5151"
