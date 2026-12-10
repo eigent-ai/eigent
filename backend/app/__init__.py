@@ -79,13 +79,22 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+# Imported here, after ``api`` exists: app.auth imports modules that use it.
+from app.auth.cli_background import (  # noqa: E402
+    CliBackgroundGuardMiddleware,
+    cli_background_brain,
+)
+
 # Desktop leaves EIGENT_CORS_ORIGINS unset: its packaged renderer is a file://
 # page that Electron exempts from CORS, so there is no web origin to allowlist
 # ("null" must never be allowlisted; sandboxed and data: pages share it). Brain
 # routes rely on the Desktop capability (app/auth/local_control.py) instead.
+# An Eigent started by ``eigent brain start`` has no web page at all, only the
+# CLI, so no origin is allowed there unless EIGENT_CORS_ORIGINS names one.
+_default_origins = [] if cli_background_brain() else ["*"]
 api.add_middleware(
     CORSMiddleware,
-    allow_origins=_allowed_origins or ["*"],
+    allow_origins=_allowed_origins or _default_origins,
     allow_credentials=bool(_allowed_origins),
     allow_methods=["*"],
     allow_headers=["*"],
@@ -104,6 +113,10 @@ api.add_middleware(SecurityHeadersMiddleware)
 from app.router_layer import ChannelSessionMiddleware
 
 api.add_middleware(ChannelSessionMiddleware)
+
+# Added last so it runs first: on an Eigent started by ``eigent brain start``
+# nothing else sees a request that lacks the CLI token.
+api.add_middleware(CliBackgroundGuardMiddleware)
 
 # Exception handlers are part of the application boundary and must be
 # registered whenever the shared FastAPI instance is imported by Uvicorn.

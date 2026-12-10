@@ -134,6 +134,8 @@ def spawn(port: int) -> subprocess.Popen[bytes]:
     folder = backend_dir()
     env = dict(os.environ)
     env["EIGENT_CLI_ACCESS"] = "1"
+    # The CLI is this Eigent's only client: require its token on every route.
+    env["EIGENT_CLI_BACKGROUND"] = "1"
     env["EIGENT_BRAIN_PORT"] = str(port)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     log_path().parent.mkdir(parents=True, exist_ok=True)
