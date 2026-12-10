@@ -84,6 +84,7 @@ async def test_provider_posts_agent_interaction():
     assert "background" not in body
     assert "previous_interaction_id" not in body
     assert seen["headers"]["x-goog-api-key"] == "test-key"
+    assert seen["headers"]["x-goog-api-client"] == "eigent"
     assert events[0].event_type is RemoteSubAgentEventType.SESSION_UPDATED
     assert events[0].environment_id == "env-1"
     assert events[-1].event_type is RemoteSubAgentEventType.COMPLETED
@@ -125,6 +126,7 @@ async def test_provider_validation_posts_background_probe():
     assert body["environment"] == {"enabled": True}
     assert "Connectivity check" in body["input"][0]["text"]
     assert seen["headers"]["x-goog-api-key"] == "test-key"
+    assert seen["headers"]["x-goog-api-client"] == "eigent"
     assert data["id"] == "interaction-validation"
 
 
