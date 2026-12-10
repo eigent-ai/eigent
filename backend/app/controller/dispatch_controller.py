@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from app.auth import allow_cli_token, require_local_control_principal
 from app.dispatch import service
 from app.dispatch.lifecycle import request_shutdown
+from app.utils.browser_launcher import cancel_browser_launches
 
 router = APIRouter(
     dependencies=[
@@ -127,4 +128,7 @@ async def shutdown() -> dict[str, Any]:
                 "Quit the app to stop it.",
             },
         )
+    # The server stops answering before its shutdown cleanup runs, so a
+    # caller told it has stopped must not see a browser launched after that.
+    cancel_browser_launches()
     return {"status": "stopping"}
