@@ -99,7 +99,7 @@ def resolve_connection(url: str | None = None) -> Connection:
                 EXIT_UNREACHABLE,
             )
         host = str(info.get("host") or "127.0.0.1")
-        if host in {"0.0.0.0", "::", ""}:
+        if host in {"0.0.0.0", "::", ""}:  # nosec B104 -- never a bind address
             host = "127.0.0.1"
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
