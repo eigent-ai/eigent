@@ -22,7 +22,10 @@ asks for it.
 
 from __future__ import annotations
 
+import ntpath
 import os
+import posixpath
+import re
 import sys
 from pathlib import Path
 
@@ -103,10 +106,20 @@ def write_launcher(platform: str | None = None) -> Path:
 
 
 def _same_folder(left: str, right: str) -> bool:
+    # Windows rules come from ntpath explicitly, so they are the same (and
+    # testable) on any host: %VAR% entries, either slash, any letter case.
+    windows = sys.platform == "win32"
+    paths = ntpath if windows else posixpath
+
     def normal(value: str) -> str:
-        return os.path.normcase(
-            os.path.normpath(os.path.expandvars(value.strip().strip('"')))
-        )
+        value = os.path.expandvars(value.strip().strip('"'))
+        if windows:
+            value = re.sub(
+                r"%([^%]+)%",
+                lambda match: os.environ.get(match.group(1), match.group(0)),
+                value,
+            )
+        return paths.normcase(paths.normpath(value))
 
     return bool(left.strip()) and normal(left) == normal(right)
 

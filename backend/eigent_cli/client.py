@@ -46,8 +46,9 @@ TERMINAL_STATUS_EXIT = {
 }
 
 ENABLE_HINT = (
-    "turn on CLI access by setting EIGENT_CLI_ACCESS=1 (in your environment "
-    "or in ~/.eigent/.env) and restarting Eigent."
+    "turn on Command line access in the app's Settings > General (or set "
+    "EIGENT_CLI_ACCESS=1 in your environment or in ~/.eigent/.env) and "
+    "restart Eigent."
 )
 
 

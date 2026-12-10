@@ -44,9 +44,10 @@ import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import { useHost } from '@/host';
 import { SettingsRow, SettingsRowGroup } from '../SettingsRowGroup';
 import SettingsSectionPage from '../SettingsSectionPage';
+import { CommandLineSettings } from './CommandLineSettings';
 
 type GeneralSettingsSection =
-  'all' | 'account' | 'language' | 'profile' | 'network-proxy';
+  'all' | 'account' | 'language' | 'profile' | 'network-proxy' | 'command-line';
 
 interface SettingGeneralProps {
   section?: GeneralSettingsSection;
@@ -445,6 +446,10 @@ export default function SettingGeneral({
           />
         )}
       </SettingsRowGroup>
+
+      {(section === 'all' || section === 'command-line') && (
+        <CommandLineSettings email={authStore.email ?? ''} />
+      )}
     </SettingsSectionPage>
   );
 }
