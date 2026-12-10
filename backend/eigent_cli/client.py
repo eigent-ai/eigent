@@ -52,10 +52,19 @@ ENABLE_HINT = (
 
 
 class CliError(Exception):
-    def __init__(self, message: str, exit_code: int = EXIT_FAILED):
+    def __init__(
+        self,
+        message: str,
+        exit_code: int = EXIT_FAILED,
+        *,
+        temporary: bool = False,
+    ):
         super().__init__(message)
         self.message = message
         self.exit_code = exit_code
+        # No answer, or Eigent could not answer just now: the same request
+        # may work if sent again.
+        self.temporary = temporary
 
 
 def cli_dir() -> Path:
@@ -156,6 +165,7 @@ class BrainClient:
             f"Cannot reach Eigent at {self.base_url} ({exc}). "
             "Is it running? Start it with: eigent brain start",
             EXIT_UNREACHABLE,
+            temporary=True,
         )
 
     def _raise_for_status(self, response: httpx.Response) -> None:
@@ -181,7 +191,10 @@ class BrainClient:
                 f"Eigent refused the request: {message.rstrip('.')}.{hint}",
                 EXIT_UNREACHABLE,
             )
-        raise CliError(f"{message} (HTTP {response.status_code})")
+        raise CliError(
+            f"{message} (HTTP {response.status_code})",
+            temporary=response.status_code in {502, 503, 504},
+        )
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
