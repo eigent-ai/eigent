@@ -87,13 +87,17 @@ uv run python -m eigent_cli brain stop
 
 - **Space.** `--space DIR` is the folder the Task works in. The same folder is
   always the same Space, so approvals given "for this Space" carry over.
+
 - **Session.** A new Session is created on the first `run`; its ID is printed.
   `--session ID` and `send` continue it. While a Task is running, the next
   message waits in a durable queue and starts when that Task ends.
+
 - **Mode.** A new Session uses one agent unless you pass `--mode workforce`.
+
 - **Approvals.** What a Task may do without asking is the Space's permission
   profile; the default is to ask. With no one at the terminal, `run` exits `3`
   and prints the request, and a script can call `approve`, `deny` or `answer`.
+
 - **One Eigent per data folder.** A background Eigent refuses to start when
   another one is already using `~/.eigent/run-journal.sqlite3`. Sessions
   started from the command line are not listed in the app.
