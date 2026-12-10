@@ -256,8 +256,8 @@ def test_completion_refuses_an_unknown_shell(capsys):
 
 def test_the_script_can_complete_commands(monkeypatch, capsys):
     monkeypatch.setenv("_EIGENT_COMPLETE", "bash_complete")
-    monkeypatch.setenv("COMP_WORDS", "eigent rem")
+    monkeypatch.setenv("COMP_WORDS", "eigent brai")
     monkeypatch.setenv("COMP_CWORD", "1")
 
     assert _run() == 0
-    assert "remote" in capsys.readouterr().out
+    assert "brain" in capsys.readouterr().out

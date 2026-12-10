@@ -1,13 +1,12 @@
 # The `eigent` command line
 
-`eigent` starts, follows and steers Tasks from a terminal. It works in three
+`eigent` starts, follows and steers Tasks from a terminal. It works in two
 ways:
 
-| You want to                                   | Use                             | Needs                                     |
-| --------------------------------------------- | ------------------------------- | ----------------------------------------- |
-| Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on    |
-| Run Tasks with no app open (scripts, servers) | `eigent run`                    | A model key in Eigent's settings          |
-| Steer your desktop from another machine       | `eigent login`, `eigent remote` | An Eigent account, the app on the desktop |
+| You want to                                   | Use                             | Needs                                  |
+| --------------------------------------------- | ------------------------------- | -------------------------------------- |
+| Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on |
+| Run Tasks with no app open (scripts, servers) | `eigent run`                    | A model key in Eigent's settings       |
 
 Words used here match the app: a **Space** is a folder you work in, a
 **Session** is one conversation in a Space, and a **Task** is one request and
@@ -60,8 +59,10 @@ eigent completion fish > ~/.config/fish/completions/eigent.fish
 
 ## Next to the app
 
-CLI access is off by default. Turn it on by adding `EIGENT_CLI_ACCESS=1` to
-`~/.eigent/.env` (or your environment) and restarting the app.
+CLI access is off by default. Turn on **Command line access** in
+**Settings > General** and restart the app. (The switch writes
+`EIGENT_CLI_ACCESS=1` to `~/.eigent/.env`; you can also set it there or in
+your environment.)
 
 ```bash
 eigent status                 # Is Eigent up, which Sessions need you
@@ -149,38 +150,15 @@ fi
 There is no flag that approves everything. What a Task may do without asking
 is the Space's permission setting.
 
-## From another machine
-
-`remote` steers Tasks that run in the app on your desktop. The desktop needs
-the app open and signed in.
-
-```bash
-eigent login            # Shows a code; approve it where you are signed in
-eigent remote connect   # Creates a link to your online desktop
-eigent remote send "Add tests for the parser" --follow
-eigent remote approve
-eigent remote stop
-eigent remote disconnect
-```
-
-- `eigent remote list` shows your desktops and links.
-- `eigent remote sessions` lists the Sessions in the link's Space;
-  `--session ID` picks another one.
-- A link lasts 24 hours unless you pass `--hours`. You can also paste a link
-  copied from the app: `eigent remote connect "https://..."`.
-- `eigent logout` forgets the sign-in and links on this machine only.
-
 ## Files it keeps
 
-| File                              | What                                            |
-| --------------------------------- | ----------------------------------------------- |
-| `~/.eigent/bin/eigent`            | The launcher                                    |
-| `~/.eigent/.env`                  | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
-| `~/.eigent/cli/token`             | Token for the Eigent on this machine            |
-| `~/.eigent/cli/brain.json`        | Where the Eigent on this machine listens        |
-| `~/.eigent/cli/brain.log`         | Log of a background Eigent                      |
-| `~/.eigent/cli/account.json`      | Sign-in tokens for `eigent remote`              |
-| `~/.eigent/cli/remote-links.json` | Remote links this machine can use               |
+| File                       | What                                            |
+| -------------------------- | ----------------------------------------------- |
+| `~/.eigent/bin/eigent`     | The launcher                                    |
+| `~/.eigent/.env`           | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
+| `~/.eigent/cli/token`      | Token for the Eigent on this machine            |
+| `~/.eigent/cli/brain.json` | Where the Eigent on this machine listens        |
+| `~/.eigent/cli/brain.log`  | Log of a background Eigent                      |
 
 ## When something goes wrong
 
@@ -188,7 +166,6 @@ eigent remote disconnect
 | ---------------------------------------------------- | --------------------------------------------------------------------------- |
 | "No running Eigent with CLI access was found"        | `eigent brain start`, or turn CLI access on in the app and restart it       |
 | "No model is configured"                             | Add the `EIGENT_MODEL_*` settings above, then `eigent brain stop` and retry |
-| "Eigent is already running ... without CLI access"   | The app is open. Add `EIGENT_CLI_ACCESS=1` and restart it                   |
+| "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it     |
 | "This Session was not started from the command line" | Continue that Session in the app                                            |
-| "That desktop is offline"                            | Open the app on the desktop and sign in to the same account                 |
 | A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |

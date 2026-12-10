@@ -285,6 +285,11 @@
   "proxy-cleared-restart-required": "代理配置已清除。请重启应用以应用更改。",
   "proxy-invalid-url": "无效的代理 URL。必须以 http://、https://、socks4:// 或 socks5:// 开头。",
   "proxy-restart-hint": "需要重启应用以应用代理更改。",
+  "cli-section": "命令行",
+  "cli-access": "命令行访问",
+  "cli-access-description": "允许此电脑终端中的 eigent 命令查看、回答、批准和停止你的任务。以你的身份运行的任何程序也将可以这样做。",
+  "cli-access-restart-hint": "需要重启应用以应用命令行访问设置。",
+  "cli-access-save-failed": "无法更改命令行访问设置。",
 
   "cloud-not-available-in-local-proxy": "在本地代理模式下无法使用云端版本",
   "set-as-default": "设为默认",

@@ -100,8 +100,9 @@ def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
     """Start, follow and steer Eigent Tasks from a terminal.
 
     Works with the Eigent app when it runs with CLI access turned on
-    (EIGENT_CLI_ACCESS=1), or with no app at all: "eigent run" starts
-    Eigent in the background when it is not running.
+    (Settings > General > Command line access, or EIGENT_CLI_ACCESS=1), or
+    with no app at all: "eigent run" starts Eigent in the background when it
+    is not running.
 
     \b
     Exit codes:
