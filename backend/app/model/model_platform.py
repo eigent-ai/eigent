@@ -26,6 +26,7 @@ PLATFORM_ALIAS_MAPPING: Final[dict[str, str]] = {
     "llama.cpp": "openai-compatible-model",
     "meta": "openai-compatible-model",
     "nebius": "openai-compatible-model",
+    "nodecode": "openai-compatible-model",
     "orcarouter": "openai-compatible-model",
 }
 

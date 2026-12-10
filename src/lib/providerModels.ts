@@ -26,12 +26,14 @@ import i18next from 'i18next';
 /** Single model entry as returned by an OpenAI-compatible /v1/models call. */
 type RawModel = {
   id: string;
+  kind?: string | null;
   architecture?: {
     input_modalities?: string[] | null;
     output_modalities?: string[] | null;
   };
-  context_length?: number;
-  max_completion_tokens?: number;
+  context_length?: number | null;
+  max_completion_tokens?: number | null;
+  max_output_tokens?: number | null;
 };
 
 export type ProviderModelInfo = {
@@ -64,6 +66,7 @@ export class ProviderModelsError extends Error {
  * Filters out: TTS / image-only / video-only outputs.
  */
 function isChatCapable(model: RawModel): boolean {
+  if (model.kind != null && model.kind !== 'chat') return false;
   const arch = model.architecture;
   if (!arch) return true;
   const out = arch.output_modalities;
@@ -156,8 +159,9 @@ export async function fetchProviderModels(
     const bucket = provider || 'other';
     const info: ProviderModelInfo = {
       id: model.id,
-      contextLength: model.context_length,
-      maxCompletionTokens: model.max_completion_tokens,
+      contextLength: model.context_length ?? undefined,
+      maxCompletionTokens:
+        model.max_completion_tokens ?? model.max_output_tokens ?? undefined,
     };
     const arr = grouped.get(bucket);
     if (arr) arr.push(info);
