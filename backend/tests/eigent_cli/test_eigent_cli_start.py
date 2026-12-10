@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,9 @@ class FakeBrain:
         self.resumed: list[dict[str, Any]] = []
         self.start_status = "started"
         self.start_error: tuple[int, dict[str, Any]] | None = None
+        # Start requests that get no answer, before one is answered.
+        self.start_timeouts = 0
+        self.start_bodies: list[dict[str, Any]] = []
         # Answers to GET /v1/tasks/{id}, consumed in order.
         self.task_states: list[dict[str, Any]] = []
         self.run_status = "completed"
@@ -74,10 +78,15 @@ class FakeBrain:
         if path == "/health":
             return httpx.Response(200, json={"status": "ok"})
         if path == "/v1/tasks" and request.method == "POST":
+            self.start_bodies.append(json.loads(request.content))
+            if self.start_timeouts:
+                self.start_timeouts -= 1
+                raise httpx.ReadTimeout("timed out", request=request)
             if self.start_error is not None:
                 status, body = self.start_error
                 return httpx.Response(status, json=body)
             body = json.loads(request.content)
+            body.pop("request_id")
             self.started.append(body)
             return httpx.Response(
                 202,
@@ -294,6 +303,67 @@ def test_a_queued_task_that_cannot_start_fails_with_the_reason(brain, capsys):
 
     assert _run(brain, "run", "later", "--session", "proj-1") == 1
     assert "did not start: bad model" in capsys.readouterr().err
+
+
+def test_every_start_sends_its_own_request_id(brain, tmp_path):
+    _run(brain, "run", "a", "--space", str(tmp_path), "--detach")
+    _run(brain, "send", "proj-1", "b")
+
+    first, second = (body["request_id"] for body in brain.start_bodies)
+    assert first != second
+    assert str(uuid.UUID(first)) == first
+
+
+def test_request_id_option_makes_a_repeat_ask_for_the_same_task(
+    brain, tmp_path
+):
+    _run(
+        brain, "run", "a", "--space", str(tmp_path), "--detach",
+        "--request-id", "nightly-2026-12-10",
+    )  # fmt: skip
+    _run(brain, "send", "proj-1", "b", "--request-id", "nightly-2")
+
+    assert [body["request_id"] for body in brain.start_bodies] == [
+        "nightly-2026-12-10",
+        "nightly-2",
+    ]
+
+
+def test_a_start_with_no_answer_is_asked_again_for_the_same_task(
+    brain, tmp_path, capsys
+):
+    brain.start_timeouts = 1
+
+    code = _run(brain, "run", "hi", "--space", str(tmp_path))
+
+    assert code == 0
+    first, repeat = brain.start_bodies
+    assert first == repeat
+    assert len(brain.started) == 1
+    captured = capsys.readouterr()
+    assert "Asking again for the same Task" in captured.err
+    assert "Task completed" in captured.out
+
+
+def test_a_start_that_never_gets_an_answer_stops_trying(
+    brain, tmp_path, capsys
+):
+    brain.start_timeouts = cli_main.START_TRIES
+
+    assert _run(brain, "send", "proj-1", "hi") == 7
+    assert len(brain.start_bodies) == cli_main.START_TRIES
+    assert len({body["request_id"] for body in brain.start_bodies}) == 1
+    assert "Cannot reach Eigent" in capsys.readouterr().err
+
+
+def test_a_refused_start_is_not_asked_again(brain, tmp_path):
+    brain.start_error = (
+        409,
+        {"detail": {"code": "session_not_started_here", "message": "No."}},
+    )
+
+    assert _run(brain, "send", "proj-1", "hi") == 1
+    assert len(brain.start_bodies) == 1
 
 
 # ----------------------------------------------------------------- send

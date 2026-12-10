@@ -56,6 +56,9 @@ TERMINAL_EVENT_TYPES = {
 MAX_RECONNECT_FAILURES = 5
 # Starting a Task waits for admission, which prepares its environment.
 START_TIMEOUT_SECONDS = 180.0
+# Tries at starting one Task when Eigent does not answer. Each try sends
+# the same request id, so Eigent starts the Task at most once.
+START_TRIES = 3
 SESSION_MODES = ("single-agent", "workforce")
 
 ClientFactory = Callable[[], BrainClient]
@@ -648,7 +651,22 @@ def _client_for_start(ctx: Context, *, start: bool) -> BrainClient:
 
 
 def _start_task(client: BrainClient, body: dict[str, Any]) -> dict[str, Any]:
-    result = client.post("/v1/tasks", json=body, timeout=START_TIMEOUT_SECONDS)
+    body = {**body, "request_id": body.get("request_id") or str(uuid.uuid4())}
+    for attempt in range(1, START_TRIES + 1):
+        try:
+            result = client.post(
+                "/v1/tasks", json=body, timeout=START_TIMEOUT_SECONDS
+            )
+            break
+        except CliError as exc:
+            if not exc.temporary or attempt == START_TRIES:
+                raise
+            click.echo(
+                f"No answer from Eigent ({exc.message}). Asking again for "
+                "the same Task...",
+                err=True,
+            )
+            time.sleep(float(attempt))
     if not isinstance(result, dict) or "task_id" not in result:
         raise CliError("Eigent did not return a Task.")
     return result
@@ -735,6 +753,12 @@ _waiting_option = click.option(
 _verbose_option = click.option(
     "--verbose", is_flag=True, help="Show bookkeeping events too."
 )
+_request_id_option = click.option(
+    "--request-id",
+    help="Your own ID for this Task, to make the command safe to repeat: "
+    "Eigent starts one Task per ID, and a repeat returns that Task. "
+    "Letters, digits, '.', '_' and '-'.",
+)
 _attach_option = click.option(
     "--attach",
     "attachments",
@@ -769,6 +793,7 @@ _attach_option = click.option(
     help="Model name for a new Session, on the configured provider.",
 )
 @_attach_option
+@_request_id_option
 @click.option(
     "--detach",
     is_flag=True,
@@ -790,6 +815,7 @@ def run_task(
     mode: str | None,
     model_type: str | None,
     attachments: tuple[str, ...],
+    request_id: str | None,
     detach: bool,
     no_start: bool,
     exit_when_waiting: bool | None,
@@ -829,6 +855,8 @@ def run_task(
         body["model_type"] = model_type
     if attachments:
         body["attachments"] = list(attachments)
+    if request_id:
+        body["request_id"] = request_id
     with _client_for_start(ctx, start=not no_start) as client:
         _start_and_follow(
             ctx,
@@ -844,6 +872,7 @@ def run_task(
 @click.argument("session_id")
 @click.argument("text")
 @_attach_option
+@_request_id_option
 @click.option(
     "--follow",
     "follow_task",
@@ -858,6 +887,7 @@ def send(
     session_id: str,
     text: str,
     attachments: tuple[str, ...],
+    request_id: str | None,
     follow_task: bool,
     exit_when_waiting: bool | None,
     verbose: bool,
@@ -872,6 +902,8 @@ def send(
     body: dict[str, Any] = {"prompt": text, "project_id": session_id}
     if attachments:
         body["attachments"] = list(attachments)
+    if request_id:
+        body["request_id"] = request_id
     with _client_for_start(ctx, start=True) as client:
         _start_and_follow(
             ctx,

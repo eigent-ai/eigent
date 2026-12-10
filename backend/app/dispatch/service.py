@@ -23,8 +23,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
+from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
@@ -60,6 +64,19 @@ logger = logging.getLogger("dispatch")
 # Admission refusals that mean "this Session is busy", not "this Task is bad".
 _BUSY_CODES = {"project_run_active", "project_consumer_active"}
 _FIRST_EVENT_WAIT_SECONDS = 2.0
+
+# A queued Task that hits a temporary error is tried again, waiting longer
+# each time, and given up on only after this long.
+_RETRY_FIRST_DELAY_SECONDS = 2.0
+_RETRY_MAX_DELAY_SECONDS = 60.0
+_RETRY_GIVE_UP_SECONDS = 600.0
+
+# Starts still being admitted, by request id, with what each was asked to
+# start. A client that timed out and asks again joins the start under way
+# instead of beginning another one.
+_STARTS_IN_FLIGHT: dict[
+    str, tuple[tuple[Any, ...], asyncio.Future[dict[str, Any]]]
+] = {}
 
 
 class DispatchError(Exception):
@@ -340,6 +357,64 @@ async def _enqueue(
     return _task_response(session, run_id, "queued")
 
 
+def _request_id_reused(request_id: str) -> DispatchError:
+    return DispatchError(
+        409,
+        "request_id_reused",
+        f"request_id {request_id!r} already belongs to a different Task.",
+    )
+
+
+async def _repeated_start(
+    run_id: str,
+    *,
+    prompt: str,
+    project_id: str | None,
+    space_root_path: str | None,
+) -> dict[str, Any] | None:
+    """What an earlier start with this request id did, or None if none did.
+
+    A repeat must ask for the same thing: the same Session, or for a new
+    Session the same folder.
+    """
+
+    journal = _journal()
+    run = await asyncio.to_thread(journal.get_run, run_id)
+    if run is not None:
+        owner_project, status = run.project_id, "started"
+    else:
+        queued = await asyncio.to_thread(journal.get_follow_up_request, run_id)
+        if queued is None:
+            return None
+        if queued.content != prompt.strip():
+            raise _request_id_reused(run_id)
+        owner_project = queued.project_id
+        if queued.status == "pending":
+            status = "queued"
+        elif queued.status == "admitted":
+            status = "started"
+        else:
+            raise DispatchError(
+                409,
+                "task_not_started",
+                "This Task was queued but did not start"
+                + (f": {queued.last_error}" if queued.last_error else "."),
+            )
+    if project_id is not None and project_id != owner_project:
+        raise _request_id_reused(run_id)
+    session = await asyncio.to_thread(load_session, owner_project)
+    if session is None:
+        raise _request_id_reused(run_id)
+    if (
+        project_id is None
+        and space_root_path
+        and resolve_space_folder(space_root_path)
+        != Path(session.space_root_path)
+    ):
+        raise _request_id_reused(run_id)
+    return _task_response(session, run_id, status)
+
+
 async def start_task(
     request: Request,
     *,
@@ -353,14 +428,82 @@ async def start_task(
     language: str | None = None,
     timezone: str | None = None,
 ) -> dict[str, Any]:
-    """Start a Task, or queue it behind the Session's running one."""
+    """Start a Task, or queue it behind the Session's running one.
+
+    With a ``request_id`` the call is safe to repeat. The id becomes the
+    Task id, and a repeat returns the Task the first call started or queued,
+    also while that call is still preparing it, instead of starting another.
+    """
 
     attachments = list(attachments or [])
-    run_id = request_id or str(uuid.uuid4())
-    if not is_safe_id(run_id):
+    if request_id is not None and not is_safe_id(request_id):
         raise DispatchError(
             422, "invalid_request_id", "request_id has unsupported characters."
         )
+    run_id = request_id or str(uuid.uuid4())
+    fields: dict[str, Any] = {
+        "prompt": prompt,
+        "project_id": project_id,
+        "space_root_path": space_root_path,
+        "session_mode": session_mode,
+        "attachments": attachments,
+        "model_type": model_type,
+        "language": language,
+        "timezone": timezone,
+    }
+    if request_id is None:
+        return await _start_new_task(request, run_id=run_id, **fields)
+
+    asked_for = (prompt.strip(), project_id, space_root_path, *attachments)
+    in_flight = _STARTS_IN_FLIGHT.get(run_id)
+    if in_flight is not None:
+        first_asked_for, future = in_flight
+        if first_asked_for != asked_for:
+            raise _request_id_reused(run_id)
+        return await asyncio.shield(future)
+
+    async def start_once() -> dict[str, Any]:
+        repeated = await _repeated_start(
+            run_id,
+            prompt=prompt,
+            project_id=project_id,
+            space_root_path=space_root_path,
+        )
+        if repeated is not None:
+            return repeated
+        return await _start_new_task(request, run_id=run_id, **fields)
+
+    # Registered before the first await, so two requests that arrive
+    # together cannot both start the Task.
+    future = asyncio.ensure_future(start_once())
+    _STARTS_IN_FLIGHT[run_id] = (asked_for, future)
+
+    def forget(done: asyncio.Future[dict[str, Any]]) -> None:
+        if _STARTS_IN_FLIGHT.get(run_id, (None, None))[1] is done:
+            del _STARTS_IN_FLIGHT[run_id]
+        if not done.cancelled():
+            # Seen here, so an abandoned start logs no "never retrieved".
+            done.exception()
+
+    future.add_done_callback(forget)
+    # Shielded: a client that gives up does not stop a start under way; its
+    # retry joins it.
+    return await asyncio.shield(future)
+
+
+async def _start_new_task(
+    request: Request,
+    *,
+    run_id: str,
+    prompt: str,
+    project_id: str | None,
+    space_root_path: str | None,
+    session_mode: str | None,
+    attachments: list[str],
+    model_type: str | None,
+    language: str | None,
+    timezone: str | None,
+) -> dict[str, Any]:
     journal = _journal()
     is_new_session = project_id is None
     if is_new_session:
@@ -502,6 +645,25 @@ async def resume_task(
     return _task_response(session, task_id, "started")
 
 
+def _is_temporary(exc: BaseException) -> bool:
+    """Whether trying the same queued Task again later may work.
+
+    A refusal about the Task itself (a 4xx answer) will not change on its
+    own. A server-side or unexpected error says nothing about the Task.
+    """
+
+    if isinstance(exc, DispatchError):
+        return exc.status_code >= 500 or exc.status_code in {408, 429}
+    return True
+
+
+@dataclass
+class _Retry:
+    first_failed_at: float
+    next_try_at: float
+    failures: int = 0
+
+
 class FollowUpDispatcher:
     """Admit queued Tasks for Brain-owned Sessions when the Session is free.
 
@@ -512,8 +674,16 @@ class FollowUpDispatcher:
     two cannot start a Task twice.
     """
 
-    def __init__(self, interval_seconds: float = 2.0) -> None:
+    def __init__(
+        self,
+        interval_seconds: float = 2.0,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._interval = interval_seconds
+        self._clock = clock
+        # Queued Tasks waiting to be tried again after a temporary error.
+        self._retries: dict[str, _Retry] = {}
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         # Brain-owned Sessions that may still have a live consumer to retire.
@@ -541,6 +711,7 @@ class FollowUpDispatcher:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         self._tracked.clear()
+        self._retries.clear()
 
     async def _run(self) -> None:
         work_left = True
@@ -579,12 +750,21 @@ class FollowUpDispatcher:
                 # Started from Desktop: the renderer dispatches it.
                 continue
             work_left = True
+            retry = self._retries.get(row.request_id)
+            if retry is not None and self._clock() < retry.next_try_at:
+                continue
             active = await asyncio.to_thread(
                 journal.get_active_project_run, row.project_id
             )
             if active is not None:
                 continue
             await self._admit_queued(journal, session, row)
+
+        # Forget retries of Tasks that started or were removed from the queue.
+        pending_ids = {row.request_id for row in pending}
+        for request_id in list(self._retries):
+            if request_id not in pending_ids:
+                del self._retries[request_id]
 
         for project_id in list(self._tracked):
             if project_id in seen:
@@ -612,6 +792,13 @@ class FollowUpDispatcher:
             raise
         except Exception as exc:
             message = getattr(exc, "message", None) or str(exc) or repr(exc)
+            if _is_temporary(exc) and self._retry_later(row.request_id):
+                logger.warning(
+                    "Queued Task could not start yet; will try again",
+                    extra={"request_id": row.request_id, "error": message},
+                )
+                return
+            self._retries.pop(row.request_id, None)
             logger.warning(
                 "Queued Task could not start",
                 extra={"request_id": row.request_id, "error": message},
@@ -623,6 +810,24 @@ class FollowUpDispatcher:
                     project_id=row.project_id,
                     error=message[:2000],
                 )
+        else:
+            self._retries.pop(row.request_id, None)
+
+    def _retry_later(self, request_id: str) -> bool:
+        """Schedule another try. False once the Task has waited too long."""
+
+        now = self._clock()
+        retry = self._retries.setdefault(
+            request_id, _Retry(first_failed_at=now, next_try_at=now)
+        )
+        if now - retry.first_failed_at >= _RETRY_GIVE_UP_SECONDS:
+            return False
+        retry.failures += 1
+        retry.next_try_at = now + min(
+            _RETRY_FIRST_DELAY_SECONDS * 2 ** (retry.failures - 1),
+            _RETRY_MAX_DELAY_SECONDS,
+        )
+        return True
 
 
 DISPATCHER = FollowUpDispatcher()
