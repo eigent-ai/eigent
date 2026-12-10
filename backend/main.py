@@ -378,6 +378,11 @@ async def shutdown_event_handler():
 
 async def cleanup_resources():
     r"""Cleanup all resources on shutdown"""
+    from app.utils.browser_launcher import cancel_browser_launches
+
+    # A browser launch runs in a worker thread that the process waits for
+    # on exit; stop it before anything else so it launches nothing more.
+    cancel_browser_launches()
     from app.auth.cli_access import shutdown_cli_access
 
     shutdown_cli_access()

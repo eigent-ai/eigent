@@ -20,6 +20,7 @@ Previously, Electron provided the CDP browser via remote-debugging-port.
 In web mode, Brain launches Chrome/Chromium directly.
 """
 
+import enum
 import json
 import logging
 import os
@@ -40,6 +41,35 @@ FALLBACK_CDP_PORT_END = 9299
 LOCAL_CDP_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 EIGENT_EMBEDDED_BROWSER_TARGET_PREFIX = "about:blank#eigent-browser-toolkit="
 _embedded_target_claim_lock = threading.Lock()
+
+# How long a launched browser gets to open its CDP endpoint.
+CDP_READY_TIMEOUT_SECONDS = 10.0
+CDP_READY_POLL_SECONDS = 0.5
+
+# Set when the Brain shuts down. Launches run in worker threads that outlive
+# the request which started them, and the process cannot exit until they
+# return, so they must stop on their own.
+_shutdown_requested = threading.Event()
+
+
+class _LaunchOutcome(enum.Enum):
+    READY = "ready"
+    # Something else holds the port: another port may still work.
+    PORT_BUSY = "port_busy"
+    # The browser itself could not start or never opened CDP. Another port
+    # would fail the same way, so callers must not try one.
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+def cancel_browser_launches() -> None:
+    """Stop browser launches in progress and refuse new ones.
+
+    Called when the Brain shuts down. A browser launched by a launch that is
+    stopped this way is terminated; browsers that are already up are left
+    alone.
+    """
+    _shutdown_requested.set()
 
 
 def is_local_cdp_host(host: str | None) -> bool:
@@ -439,6 +469,104 @@ def _launch_browser(
         return None
 
 
+def _terminate(proc: subprocess.Popen) -> None:
+    """Stop a browser this module launched that will not be used."""
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+    except Exception as e:
+        logger.warning(
+            "[BROWSER LAUNCHER] Could not stop browser PID=%s: %s",
+            proc.pid,
+            e,
+        )
+
+
+def _no_display_hint() -> str:
+    if platform.system() != "Linux":
+        return ""
+    if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        return ""
+    return (
+        " No display is set (DISPLAY/WAYLAND_DISPLAY), so Chrome cannot "
+        "open a window on this machine."
+    )
+
+
+def _ensure_browser_on_port(port: int) -> _LaunchOutcome:
+    """Make sure a CDP browser answers on ``port``, launching one if needed."""
+    if _shutdown_requested.is_set():
+        return _LaunchOutcome.CANCELLED
+
+    if _is_cdp_available(port):
+        logger.debug(
+            f"[BROWSER LAUNCHER] CDP already available on port {port}"
+        )
+        return _LaunchOutcome.READY
+
+    # Port in use but not CDP (e.g. another service)
+    if _is_port_in_use(port):
+        logger.warning(
+            f"[BROWSER LAUNCHER] Port {port} in use but not CDP. "
+            "Another service may be using it."
+        )
+        return _LaunchOutcome.PORT_BUSY
+
+    executable = _find_chrome_executable()
+    if not executable:
+        logger.error(
+            "[BROWSER LAUNCHER] No Chrome/Chromium found. "
+            "Run: playwright install chromium"
+        )
+        return _LaunchOutcome.FAILED
+
+    user_data_dir = os.path.expanduser(
+        f"~/.eigent/browser_profiles/cdp_brain_{port}"
+    )
+    proc = _launch_browser(executable, port, user_data_dir)
+    if not proc:
+        return _LaunchOutcome.FAILED
+
+    deadline = time.monotonic() + CDP_READY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if _shutdown_requested.wait(CDP_READY_POLL_SECONDS):
+            logger.info(
+                "[BROWSER LAUNCHER] Shutting down; stopping browser "
+                f"launched on port {port} (PID={proc.pid})"
+            )
+            _terminate(proc)
+            return _LaunchOutcome.CANCELLED
+        if _is_cdp_available(port):
+            logger.info(f"[BROWSER LAUNCHER] CDP ready on port {port}")
+            return _LaunchOutcome.READY
+        exit_code = proc.poll()
+        if exit_code is not None:
+            # A browser that exits before opening CDP cannot start here at
+            # all (no display, missing libraries, sandbox refused).
+            if _is_cdp_available(port):
+                return _LaunchOutcome.READY
+            logger.error(
+                f"[BROWSER LAUNCHER] Browser exited with code {exit_code} "
+                f"before opening CDP on port {port}.{_no_display_hint()}"
+            )
+            return _LaunchOutcome.FAILED
+
+    logger.warning(
+        "[BROWSER LAUNCHER] Browser launched but CDP not ready after "
+        f"{CDP_READY_TIMEOUT_SECONDS:g}s; stopping it (PID={proc.pid})"
+    )
+    _terminate(proc)
+    return _LaunchOutcome.FAILED
+
+
 def ensure_cdp_browser_available(port: int = DEFAULT_CDP_PORT) -> bool:
     """
     Ensure a CDP-capable browser is running on the given port.
@@ -450,59 +578,18 @@ def ensure_cdp_browser_available(port: int = DEFAULT_CDP_PORT) -> bool:
         True if CDP is available (either already running or newly launched),
         False otherwise.
     """
-    # Check if auto-launch is disabled
-    if os.environ.get("EIGENT_BRAIN_LAUNCH_BROWSER", "true").lower() in (
+    if _auto_launch_disabled():
+        logger.debug("[BROWSER LAUNCHER] Auto-launch disabled by env")
+        return _is_cdp_available(port)
+    return _ensure_browser_on_port(port) is _LaunchOutcome.READY
+
+
+def _auto_launch_disabled() -> bool:
+    return os.environ.get("EIGENT_BRAIN_LAUNCH_BROWSER", "true").lower() in (
         "false",
         "0",
         "no",
-    ):
-        logger.debug("[BROWSER LAUNCHER] Auto-launch disabled by env")
-        return _is_cdp_available(port)
-
-    # Already available
-    if _is_cdp_available(port):
-        logger.debug(
-            f"[BROWSER LAUNCHER] CDP already available on port {port}"
-        )
-        return True
-
-    # Port in use but not CDP (e.g. another service)
-    if _is_port_in_use(port):
-        logger.warning(
-            f"[BROWSER LAUNCHER] Port {port} in use but not CDP. "
-            "Another service may be using it."
-        )
-        return False
-
-    # Launch browser
-    executable = _find_chrome_executable()
-    if not executable:
-        logger.error(
-            "[BROWSER LAUNCHER] No Chrome/Chromium found. "
-            "Run: playwright install chromium"
-        )
-        return False
-
-    user_data_dir = os.path.expanduser(
-        f"~/.eigent/browser_profiles/cdp_brain_{port}"
     )
-    proc = _launch_browser(executable, port, user_data_dir)
-    if not proc:
-        return False
-
-    # Poll for readiness (max 10s)
-    import time
-
-    for _ in range(20):
-        time.sleep(0.5)
-        if _is_cdp_available(port):
-            logger.info(f"[BROWSER LAUNCHER] CDP ready on port {port}")
-            return True
-
-    logger.warning(
-        "[BROWSER LAUNCHER] Browser launched but CDP not ready after 10s"
-    )
-    return False
 
 
 def ensure_cdp_browser_endpoint(
@@ -513,9 +600,15 @@ def ensure_cdp_browser_endpoint(
 
     If the preferred port is occupied by Electron's own DevTools endpoint, use
     the next available local port instead of handing that endpoint to
-    Playwright.
+    Playwright. Only an occupied port moves the search on: when the browser
+    itself cannot start, every other port would fail the same way, so this
+    returns None at once.
     """
+    auto_launch = not _auto_launch_disabled()
     for port in _candidate_ports(preferred_port):
+        if _shutdown_requested.is_set():
+            return None
+
         if _is_cdp_available(port):
             return f"http://127.0.0.1:{port}"
 
@@ -527,8 +620,17 @@ def ensure_cdp_browser_endpoint(
             )
             continue
 
-        if ensure_cdp_browser_available(port):
+        if not auto_launch:
+            # Only look for a browser someone else started.
+            continue
+
+        outcome = _ensure_browser_on_port(port)
+        if outcome is _LaunchOutcome.READY:
             return f"http://127.0.0.1:{port}"
+        if outcome is _LaunchOutcome.PORT_BUSY:
+            # Taken between the check above and the launch.
+            continue
+        return None
 
     logger.error(
         "[BROWSER LAUNCHER] No available CDP browser port in %s-%s",

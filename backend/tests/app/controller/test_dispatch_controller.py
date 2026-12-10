@@ -232,11 +232,18 @@ def test_only_a_standalone_brain_can_be_asked_to_stop(token, monkeypatch):
     client = _client()
     headers = {CLI_TOKEN_HEADER: token}
     monkeypatch.setattr(lifecycle, "_request_stop", None)
+    cancelled: list[bool] = []
+    monkeypatch.setattr(
+        dispatch_controller,
+        "cancel_browser_launches",
+        lambda: cancelled.append(True),
+    )
 
     refused = client.post("/v1/brain/shutdown", headers=headers)
 
     assert refused.status_code == 409
     assert refused.json()["detail"]["code"] == "not_standalone"
+    assert cancelled == []
     stopped: list[bool] = []
     lifecycle.register_shutdown_handler(lambda: stopped.append(True))
     try:
@@ -245,6 +252,8 @@ def test_only_a_standalone_brain_can_be_asked_to_stop(token, monkeypatch):
             == 202
         )
         assert stopped == [True]
+        # No browser may be launched once the caller is told it stopped.
+        assert cancelled == [True]
         assert client.post("/v1/brain/shutdown").status_code == 503
     finally:
         lifecycle.register_shutdown_handler(None)
