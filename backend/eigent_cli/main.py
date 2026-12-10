@@ -100,8 +100,9 @@ def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
     """Start, follow and steer Eigent Tasks from a terminal.
 
     Works with the Eigent app when it runs with CLI access turned on
-    (EIGENT_CLI_ACCESS=1), or with no app at all: "eigent run" starts
-    Eigent in the background when it is not running.
+    (Settings > General > Command line access, or EIGENT_CLI_ACCESS=1), or
+    with no app at all: "eigent run" starts Eigent in the background when it
+    is not running.
 
     \b
     Exit codes:
@@ -1030,5 +1031,9 @@ def run(argv: list[str] | None = None, obj: Context | None = None) -> int:
 def main(argv: list[str] | None = None) -> None:
     sys.exit(run(argv))
 
+
+# Registers ``install-path`` and ``completion`` on ``cli``. Imported last:
+# that module builds on the group and helpers defined above.
+from eigent_cli import install as _install  # noqa: E402, F401
 
 __all__ = ["Context", "cli", "main", "run"]

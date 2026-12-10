@@ -117,8 +117,9 @@ def _start_failure(code: int | None) -> CliError:
     if ALREADY_RUNNING_MARKER in tail:
         return CliError(
             "Eigent is already running on this computer, but without CLI "
-            "access (most likely the desktop app). Set EIGENT_CLI_ACCESS=1 "
-            "in your environment or in ~/.eigent/.env and restart it.",
+            "access (most likely the desktop app). Turn on Command line "
+            "access in its Settings > General (or set EIGENT_CLI_ACCESS=1 "
+            "in your environment or in ~/.eigent/.env) and restart it.",
             EXIT_UNREACHABLE,
         )
     reason = (
