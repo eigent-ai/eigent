@@ -267,6 +267,17 @@ export const INIT_PROVODERS: Provider[] = [
     websiteUrl: 'https://developer.ant-ling.com',
   },
   {
+    id: 'nodecode',
+    name: 'Nodecode',
+    apiKey: '',
+    apiHost: 'https://api.nodecode.ai/v1',
+    description: 'Nodecode model configuration.',
+    is_valid: false,
+    model_type: '',
+    modelsEndpoint: '/models',
+    websiteUrl: 'https://nodecode.ai/zero-data-retention',
+  },
+  {
     id: 'openai-compatible-model',
     name: 'OpenAI Compatible',
     apiKey: '',

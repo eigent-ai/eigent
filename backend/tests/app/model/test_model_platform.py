@@ -45,6 +45,7 @@ def test_normalize_model_platform_maps_known_aliases():
     assert normalize_model_platform("llama.cpp") == "openai-compatible-model"
     assert normalize_model_platform("meta") == "openai-compatible-model"
     assert normalize_model_platform("nebius") == "openai-compatible-model"
+    assert normalize_model_platform("nodecode") == "openai-compatible-model"
 
 
 def test_normalize_model_platform_keeps_non_alias_unchanged():
@@ -54,6 +55,7 @@ def test_normalize_model_platform_keeps_non_alias_unchanged():
 
 def test_canonical_model_platform_matches_alias_and_its_target():
     assert canonical_model_platform("grok") == "openai-compatible-model"
+    assert canonical_model_platform("nodecode") == "openai-compatible-model"
     assert canonical_model_platform("openai-compatible-model") == (
         "openai-compatible-model"
     )
