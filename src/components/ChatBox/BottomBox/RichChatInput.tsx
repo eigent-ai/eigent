@@ -12,10 +12,13 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { labelOfFileToken } from '@/lib/inlineFileTokens';
 import {
+  escapeHtml,
   httpUrlOrNull,
   segmentsToHtml,
   tokenizeRichPlainText,
+  type RichSegment,
 } from '@/lib/richText';
 import { cn } from '@/lib/utils';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -27,8 +30,38 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { renderFileChipHtml, type InlineFileChipView } from './fileChipHtml';
 
 export { tokenizeRichPlainText } from '@/lib/richText';
+
+/** Attached files the editor shows as chips, by the label in their token. */
+export type RichInputFileChips = ReadonlyMap<string, InlineFileChipView>;
+
+const NO_FILE_CHIPS: RichInputFileChips = new Map();
+
+function tokenizeWithFiles(
+  plain: string,
+  fileChips: RichInputFileChips
+): RichSegment[] {
+  return tokenizeRichPlainText(plain, {
+    fileLabels: new Set(fileChips.keys()),
+  });
+}
+
+function richInputHtml(
+  plain: string,
+  fileChips: RichInputFileChips,
+  removeLabel: string
+): string {
+  return segmentsToHtml(tokenizeWithFiles(plain, fileChips), {
+    renderFileChip: (token) => {
+      const view = fileChips.get(labelOfFileToken(token));
+      return view
+        ? renderFileChipHtml(token, view, removeLabel)
+        : escapeHtml(token);
+    },
+  });
+}
 
 const PLACEHOLDER_ROTATE_MS = 30_000;
 
@@ -201,7 +234,21 @@ function setCaretOffset(root: HTMLElement, offset: number): void {
   }
 
   const range = document.createRange();
-  if (pos.node.nodeType === Node.TEXT_NODE) {
+  // A chip is atomic (`contenteditable="false"`): an offset that falls on
+  // its text means the edge of the chip, never a point inside it.
+  const chip =
+    pos.node.nodeType === Node.TEXT_NODE
+      ? pos.node.parentElement?.closest('[contenteditable="false"]')
+      : null;
+  if (chip && chip !== root && root.contains(chip)) {
+    const atChipStart =
+      pos.offset === 0 &&
+      plainTextLengthBefore(root, pos.node, 0) ===
+        plainTextLengthBefore(root, chip, 0);
+    if (atChipStart) range.setStartBefore(chip);
+    else range.setStartAfter(chip);
+    range.collapse(true);
+  } else if (pos.node.nodeType === Node.TEXT_NODE) {
     range.setStart(
       pos.node,
       Math.min(pos.offset, pos.node.textContent?.length ?? 0)
@@ -259,6 +306,13 @@ export interface RichChatInputProps {
   onCompositionEnd?: () => void;
   /** Called with non-text clipboard items (e.g. pasted images/files). */
   onPasteFiles?: (files: File[]) => void;
+  /**
+   * Attached files, by the label of their `[label]` token. Those tokens show
+   * as inline chips (a thumbnail for an image, an icon and name otherwise).
+   */
+  fileChips?: RichInputFileChips;
+  /** The remove button of a file chip was pressed. */
+  onRemoveFileChip?: (label: string) => void;
   disabled?: boolean;
   /** @deprecated Use `placeholders` for rotating copy. If set without `placeholders`, shown as a single static line when empty. */
   placeholder?: string;
@@ -285,6 +339,8 @@ export const RichChatInput = React.forwardRef<
     onCompositionStart,
     onCompositionEnd,
     onPasteFiles,
+    fileChips = NO_FILE_CHIPS,
+    onRemoveFileChip,
     disabled,
     placeholder,
     placeholders: placeholdersProp,
@@ -301,6 +357,12 @@ export const RichChatInput = React.forwardRef<
   const internalUpdate = useRef(false);
   const composingRef = useRef(false);
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // applyHtml is stable; it reads the current chips and their remove label.
+  const fileChipsRef = useRef(fileChips);
+  fileChipsRef.current = fileChips;
+  const removeFileLabel = t('chat.remove-file');
+  const removeFileLabelRef = useRef(removeFileLabel);
+  removeFileLabelRef.current = removeFileLabel;
 
   const setRootRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -321,7 +383,13 @@ export const RichChatInput = React.forwardRef<
       el.scrollTop = 0;
     }
     const html =
-      plain.length === 0 ? '' : segmentsToHtml(tokenizeRichPlainText(plain));
+      plain.length === 0
+        ? ''
+        : richInputHtml(
+            plain,
+            fileChipsRef.current,
+            removeFileLabelRef.current
+          );
     // A trailing newline needs a placeholder <br> after it, or its empty last
     // line (and the caret on it) does not render. readPlainText skips it.
     el.innerHTML = plain.endsWith('\n') ? `${html}<br />` : html || '<br />';
@@ -409,6 +477,25 @@ export const RichChatInput = React.forwardRef<
     resizeHeight();
   }, [value, applyHtml, resizeHeight]);
 
+  // A file attached or removed, or a thumbnail that arrived, changes how the
+  // same text renders. Rebuild it in place, keeping the caret where it was.
+  const renderedChipsRef = useRef(fileChips);
+  useEffect(() => {
+    if (renderedChipsRef.current === fileChips) return;
+    renderedChipsRef.current = fileChips;
+    const el = rootRef.current;
+    if (!el || composingRef.current) return;
+    const plain = getPlainTextFromRoot(el);
+    const sel = window.getSelection();
+    const focused =
+      document.activeElement === el &&
+      sel &&
+      sel.rangeCount > 0 &&
+      el.contains(sel.anchorNode);
+    applyHtml(plain, focused ? getCaretOffset(el) : undefined);
+    resizeHeight();
+  }, [applyHtml, fileChips, resizeHeight]);
+
   const handleInput = () => {
     const el = rootRef.current;
     if (!el || composingRef.current) return;
@@ -421,7 +508,7 @@ export const RichChatInput = React.forwardRef<
   };
 
   /**
-   * `#skill` / `@connector` chips are atomic (`contenteditable="false"`), so the
+   * `#skill` / `@connector` / `[file]` chips are atomic (`contenteditable="false"`), so the
    * caret can only sit immediately before or after one — never inside. Delete
    * the whole token in one keypress instead of falling through to the browser's
    * native "select the atomic node first" behavior, which can take two presses
@@ -436,12 +523,15 @@ export const RichChatInput = React.forwardRef<
       if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
 
       const caret = getCaretOffset(el);
-      const segments = tokenizeRichPlainText(value);
+      const segments = tokenizeWithFiles(value, fileChipsRef.current);
       let offset = 0;
       for (const seg of segments) {
         const start = offset;
         const end = offset + seg.text.length;
-        const isChip = seg.type === 'skill' || seg.type === 'connector';
+        const isChip =
+          seg.type === 'skill' ||
+          seg.type === 'connector' ||
+          seg.type === 'file';
         const hit =
           isChip &&
           ((e.key === 'Backspace' && end === caret) ||
@@ -573,12 +663,23 @@ export const RichChatInput = React.forwardRef<
           'scrollbar max-h-[200px] min-h-[40px] p-0',
           'relative break-words whitespace-pre-wrap',
           disabled && 'cursor-not-allowed opacity-60',
+          // A disabled draft keeps its files; only an enabled one removes them.
+          disabled && '[&_[data-rich-file-remove]]:!hidden',
           textClassName,
           className
         )}
         style={style}
         onMouseDown={(e) => {
           const t = e.target as HTMLElement | null;
+          const remove = t?.closest<HTMLElement>('[data-rich-file-remove]');
+          if (remove) {
+            // Keep the caret and focus where they are; only the chip goes.
+            e.preventDefault();
+            e.stopPropagation();
+            const label = remove.getAttribute('data-rich-file-remove');
+            if (label !== null && !disabled) onRemoveFileChip?.(label);
+            return;
+          }
           const a = t?.closest(
             'a[data-rich-url="1"]'
           ) as HTMLAnchorElement | null;
@@ -616,4 +717,52 @@ export function getRichInputSelection(el: HTMLElement | null): {
   );
   const end = plainTextLengthBefore(el, range.endContainer, range.endOffset);
   return { start, end };
+}
+
+/** Places the caret at a plain-text offset of the editor. */
+export function setRichInputCaret(el: HTMLElement | null, offset: number) {
+  if (!el) return;
+  setCaretOffset(el, offset);
+}
+
+/**
+ * Plain-text offset of the point under the pointer, for dropping files where
+ * they are released. Null when the point is not over the editor's text.
+ */
+export function getRichInputOffsetFromPoint(
+  el: HTMLElement | null,
+  clientX: number,
+  clientY: number
+): number | null {
+  if (!el) return null;
+  const doc = el.ownerDocument as Document & {
+    caretPositionFromPoint?: (
+      x: number,
+      y: number
+    ) => { offsetNode: Node; offset: number } | null;
+  };
+  let node: Node | null = null;
+  let offset = 0;
+  if (typeof doc.caretPositionFromPoint === 'function') {
+    const position = doc.caretPositionFromPoint(clientX, clientY);
+    if (position) {
+      node = position.offsetNode;
+      offset = position.offset;
+    }
+  } else if (typeof doc.caretRangeFromPoint === 'function') {
+    const range = doc.caretRangeFromPoint(clientX, clientY);
+    if (range) {
+      node = range.startContainer;
+      offset = range.startOffset;
+    }
+  }
+  if (!node || !el.contains(node)) return null;
+  // A point on a chip lands after it.
+  const chip = (
+    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
+  )?.closest('[contenteditable="false"]');
+  if (chip && chip !== el && el.contains(chip)) {
+    return plainTextLengthBefore(el, chip, 0) + (chip.textContent?.length ?? 0);
+  }
+  return plainTextLengthBefore(el, node, offset);
 }

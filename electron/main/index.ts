@@ -19,6 +19,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   protocol,
   screen,
@@ -69,6 +70,10 @@ import {
   WINDOW_CLOSE_RESPONSE_CHANNEL,
 } from '../../src/shared/windowClose';
 import { AppShellReadinessGate } from './appShellReadinessGate';
+import {
+  ATTACHMENT_PREVIEW_CHANNEL,
+  describeAttachment,
+} from './attachmentPreview';
 import {
   backendFileDownloadUrl,
   DOWNLOAD_BACKEND_FILE_CHANNEL,
@@ -2475,6 +2480,27 @@ function registerIpcHandlers() {
       } catch (error: any) {
         log.error('Failed to save pasted file:', error);
         return { success: false, error: error.message };
+      }
+    }
+  );
+
+  // Kind and a small thumbnail for the composer's inline attachment chips,
+  // under the same grants as revealing an attachment: a Space file, or a path
+  // the user picked, dropped or pasted.
+  ipcMain.handle(
+    ATTACHMENT_PREVIEW_CHANNEL,
+    async (event, filePath: unknown) => {
+      assertAppRendererSender(event);
+      try {
+        return await describeAttachment(
+          filePath,
+          activeLocalFileRoots(),
+          userSelectedLocalPaths,
+          nativeImage
+        );
+      } catch (error) {
+        log.warn('Attachment preview failed', error);
+        return { success: false };
       }
     }
   );
