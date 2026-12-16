@@ -503,27 +503,25 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       !(connectors.loading && connectors.items.length === 0);
 
     return (
-      <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-x border-y border-solid border-ds-hairline-default-default bg-ds-neutral-subtle-default">
-        <div
-          id={listId}
-          role="listbox"
-          aria-label={t('chat.input-add-context')}
-          className="scrollbar-always-visible flex max-h-[240px] flex-col gap-1 overflow-y-auto p-1"
-        >
-          {uploadRows.map(renderRow)}
-          {renderSection('skills', t('chat.input-attach-skills'), skillSection)}
-          {renderSection(
-            'connectors',
-            t('chat.input-attach-connectors'),
-            connectorSection,
-            connectorsLoading && !needle
-          )}
-          {noMatches && (
-            <div className="px-2 py-2 text-ds-text-meta text-ds-ink-muted-default">
-              {t('chat.input-context-no-matches', { query: query.trim() })}
-            </div>
-          )}
-        </div>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label={t('chat.input-add-context')}
+        className="scrollbar-always-visible flex max-h-[240px] flex-col gap-1 overflow-y-auto p-1"
+      >
+        {uploadRows.map(renderRow)}
+        {renderSection('skills', t('chat.input-attach-skills'), skillSection)}
+        {renderSection(
+          'connectors',
+          t('chat.input-attach-connectors'),
+          connectorSection,
+          connectorsLoading && !needle
+        )}
+        {noMatches && (
+          <div className="px-2 py-2 text-ds-text-meta text-ds-ink-muted-default">
+            {t('chat.input-context-no-matches', { query: query.trim() })}
+          </div>
+        )}
       </div>
     );
   }

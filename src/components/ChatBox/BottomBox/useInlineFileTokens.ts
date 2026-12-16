@@ -31,8 +31,8 @@ interface TextPoint {
 }
 
 function selectionInside(el: HTMLElement | null): boolean {
-  if (!el || el.ownerDocument.activeElement !== el) return false;
-  const sel = window.getSelection();
+  if (!el) return false;
+  const sel = el.ownerDocument.getSelection();
   return Boolean(sel && sel.rangeCount > 0 && el.contains(sel.anchorNode));
 }
 
@@ -49,9 +49,8 @@ interface UseInlineFileTokensOptions<T extends InlineFile> {
  * attached file shows as an inline `[name]` chip and removing a chip
  * detaches its file:
  *
- * - A newly attached file gets a token where it was dropped or pasted, else
- *   at the caret (or where the caret was before the file picker took focus),
- *   else at the end.
+ * - Drops append to the prompt. Paste and file selection use the current
+ *   or remembered caret, falling back to the end.
  * - A file detached elsewhere loses its tokens.
  * - When the user's own edit removes a file's last token (Backspace, a cut,
  *   typing over a selection), or its chip's remove button is pressed, the
@@ -71,10 +70,36 @@ export function useInlineFileTokens<T extends InlineFile>({
   const knownRef = useRef<Map<string, string>>(new Map());
   /** The text this hook or the user last produced; anything else is the owner's. */
   const ownValueRef = useRef<string | null>(null);
-  /** Where the next attached files go (drop point or paste caret). */
-  const insertAtRef = useRef<TextPoint | null>(null);
+  /** Drops follow the end of the draft, while pastes remember a text offset. */
+  const insertAtRef = useRef<TextPoint | 'end' | null>(null);
   /** The caret when the editor last lost focus, e.g. to the file picker. */
   const lastCaretRef = useRef<TextPoint | null>(null);
+
+  const caretAfterInsertRef = useRef<TextPoint | null>(null);
+
+  // RichChatInput has now rendered the controlled value and rebuilt its chips.
+  // Restore the caret in this commit, before another keystroke can arrive.
+  useEffect(() => {
+    const point = caretAfterInsertRef.current;
+    caretAfterInsertRef.current = null;
+    const editor = editorRef.current;
+    if (!editor || point?.value !== value) return;
+
+    const { activeElement, body } = editor.ownerDocument;
+    const trigger = editor
+      .closest('[data-bottom-box-input-surface]')
+      ?.querySelector('[data-context-panel-trigger]');
+    // The picker may leave focus on the document or the + button. Do not
+    // interrupt a user who has moved on to another field.
+    if (
+      activeElement !== editor &&
+      activeElement !== body &&
+      activeElement !== trigger
+    )
+      return;
+    editor.focus({ preventScroll: true });
+    setRichInputCaret(editor, point.offset);
+  }, [editorRef, value]);
 
   const emitValue = useCallback(
     (next: string) => {
@@ -116,19 +141,25 @@ export function useInlineFileTokens<T extends InlineFile>({
       files.map((file) => [file.filePath, fileTokenLabel(file.fileName)])
     );
 
-    let caretAfter: number | null = null;
+    const pending = insertAtRef.current;
+    if (pending === 'end' || missing.length > 0) insertAtRef.current = null;
     if (missing.length > 0) {
       const editor = editorRef.current;
-      const focused = selectionInside(editor);
-      const pending = insertAtRef.current;
-      insertAtRef.current = null;
-      let offset = next.length;
-      if (next === value && pending?.value === value) {
+      const focused =
+        editor &&
+        editor.ownerDocument.activeElement === editor &&
+        selectionInside(editor);
+      let offset: number;
+      if (pending === 'end') {
+        offset = next.length;
+      } else if (next === value && pending?.value === value) {
         offset = pending.offset;
       } else if (focused) {
         offset = getRichInputSelection(editor).end;
       } else if (next === value && lastCaretRef.current?.value === value) {
         offset = lastCaretRef.current.offset;
+      } else {
+        offset = next.length;
       }
       const inserted = insertFileTokens(
         next,
@@ -136,7 +167,11 @@ export function useInlineFileTokens<T extends InlineFile>({
         missing.map((file) => file.fileName)
       );
       next = inserted.text;
-      if (focused) caretAfter = inserted.caret;
+      // A restored draft may contain files too. Only an active edit should
+      // bring the caret back into the composer.
+      if (focused || !ownersText) {
+        caretAfterInsertRef.current = { value: next, offset: inserted.caret };
+      }
     }
 
     if (next === value) {
@@ -144,14 +179,6 @@ export function useInlineFileTokens<T extends InlineFile>({
       return;
     }
     emitValue(next);
-    if (caretAfter !== null) {
-      const caret = caretAfter;
-      requestAnimationFrame(() => {
-        if (selectionInside(editorRef.current)) {
-          setRichInputCaret(editorRef.current, caret);
-        }
-      });
-    }
   }, [editorRef, emitValue, files, onFilesChange, value]);
 
   /** The user's own edit; detaches files whose last token it removed. */
@@ -185,10 +212,9 @@ export function useInlineFileTokens<T extends InlineFile>({
     [emitValue, files, onFilesChange, value]
   );
 
-  /** Files about to arrive from a drop or paste go to this text offset. */
   const insertNextFilesAt = useCallback(
-    (offset: number | null) => {
-      insertAtRef.current = offset === null ? null : { offset, value: value };
+    (offset: number | 'end') => {
+      insertAtRef.current = offset === 'end' ? 'end' : { offset, value };
     },
     [value]
   );

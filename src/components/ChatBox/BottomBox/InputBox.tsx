@@ -26,11 +26,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { BoxHeaderDisplay } from './BoxHeader';
-import {
-  getRichInputOffsetFromPoint,
-  getRichInputSelection,
-  RichChatInput,
-} from './RichChatInput';
+import { getRichInputSelection, RichChatInput } from './RichChatInput';
 import type { BottomBoxHeaderContent } from './types';
 import { useInlineFileChips } from './useInlineFileChips';
 import { useInlineFileTokens } from './useInlineFileTokens';
@@ -327,17 +323,13 @@ export const Inputbox = ({
     try {
       const dropped = Array.from(e.dataTransfer?.files || []);
       if (dropped.length === 0) return;
-      // Dropped files land where they were released in the text.
-      inlineFiles.insertNextFilesAt(
-        getRichInputOffsetFromPoint(textareaRef.current, e.clientX, e.clientY)
-      );
-
       console.log('[Drag-Drop] Processing dropped files:', dropped.length);
 
       const result = await processDroppedFiles(dropped, files);
 
       if (result.success) {
-        console.log('[Drag-Drop] Setting files:', result.files);
+        // Resolve the end when the chips render, even if the user kept typing.
+        inlineFiles.insertNextFilesAt('end');
         onFilesChange?.(result.files);
         toast.success(
           t('chat.files-added', {

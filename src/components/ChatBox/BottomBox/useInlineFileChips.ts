@@ -18,7 +18,7 @@ import {
   isImageFileName,
   type InlineFile,
 } from '@/lib/inlineFileTokens';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InlineFileChipView } from './fileChipHtml';
 
 type AttachmentPreview =
@@ -27,41 +27,14 @@ type AttachmentPreview =
 
 type GetAttachmentPreview = (filePath: string) => Promise<AttachmentPreview>;
 
-type PreviewEntry =
-  | { status: 'pending' }
-  | { status: 'done'; kind?: 'file' | 'directory'; thumbnailUrl?: string };
-
-/**
- * Previews by file path, shared by every composer. Bounded, oldest first out:
- * a thumbnail is a ~10 KB data URL.
- */
-const previewCache = new Map<string, PreviewEntry>();
-const PREVIEW_CACHE_LIMIT = 200;
-
-function rememberPreview(filePath: string, entry: PreviewEntry) {
-  previewCache.delete(filePath);
-  previewCache.set(filePath, entry);
-  while (previewCache.size > PREVIEW_CACHE_LIMIT) {
-    const oldest = previewCache.keys().next().value;
-    if (oldest === undefined) break;
-    previewCache.delete(oldest);
-  }
-}
-
-/** Mounted composers, told when a preview arrives. */
-const previewListeners = new Set<() => void>();
-
-function settlePreview(filePath: string, entry: PreviewEntry) {
-  rememberPreview(filePath, entry);
-  previewListeners.forEach((listener) => listener());
-}
-
-function viewFor(file: InlineFile): InlineFileChipView {
-  const entry = previewCache.get(file.filePath);
-  const done = entry?.status === 'done' ? entry : undefined;
+function viewFor(
+  file: InlineFile,
+  preview?: AttachmentPreview
+): InlineFileChipView {
+  const done = preview?.success ? preview : undefined;
   if (done?.kind === 'directory') return { kind: 'folder' };
   if (!isImageFileName(file.fileName)) return { kind: 'file' };
-  return { kind: 'image', thumbnailUrl: done?.thumbnailUrl };
+  return { kind: 'image', thumbnailUrl: done?.thumbnail };
 }
 
 /**
@@ -79,36 +52,39 @@ export function useInlineFileChips(
   const host = useHost();
   const getAttachmentPreview: GetAttachmentPreview | undefined =
     host?.electronAPI?.getAttachmentPreview;
-  const [version, setVersion] = useState(0);
-  const pathsKey = files.map((file) => file.filePath).join('\n');
+  // A path can be overwritten between two attachments. Keep its request
+  // only while it stays attached to this composer.
+  const requests = useRef(new Map<string, Promise<AttachmentPreview>>());
+  const [previews, setPreviews] = useState(
+    () => new Map<string, AttachmentPreview>()
+  );
+  const pathsKey = files.map((file) => file.filePath).join('\0');
 
   useEffect(() => {
-    const listener = () => setVersion((v) => v + 1);
-    previewListeners.add(listener);
-    return () => {
-      previewListeners.delete(listener);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!getAttachmentPreview || !pathsKey) return;
-    for (const filePath of pathsKey.split('\n')) {
-      if (previewCache.has(filePath)) continue;
-      rememberPreview(filePath, { status: 'pending' });
-      getAttachmentPreview(filePath)
-        .then((result) =>
-          settlePreview(
-            filePath,
-            result.success
-              ? {
-                  status: 'done',
-                  kind: result.kind,
-                  thumbnailUrl: result.thumbnail,
-                }
-              : { status: 'done' }
-          )
-        )
-        .catch(() => settlePreview(filePath, { status: 'done' }));
+    const active = new Set(pathsKey ? pathsKey.split('\0') : []);
+    const pending = requests.current;
+    const removed = [...pending.keys()].filter((path) => !active.has(path));
+    if (removed.length) {
+      for (const path of removed) pending.delete(path);
+      setPreviews((previous) => {
+        const next = new Map(previous);
+        for (const path of removed) next.delete(path);
+        return next;
+      });
+    }
+    if (!getAttachmentPreview) return;
+    for (const path of active) {
+      if (pending.has(path)) continue;
+      const request = getAttachmentPreview(path);
+      pending.set(path, request);
+      request
+        .then((preview) => {
+          if (pending.get(path) !== request || !preview.success) return;
+          setPreviews((previous) => new Map(previous).set(path, preview));
+        })
+        .catch(() => {
+          // A failed preview keeps the generic file icon.
+        });
     }
   }, [getAttachmentPreview, pathsKey]);
 
@@ -122,11 +98,12 @@ export function useInlineFileChips(
       const [filePath, fileName] = line.split('\u0000');
       const label = fileTokenLabel(fileName);
       if (!chips.has(label)) {
-        chips.set(label, viewFor({ filePath, fileName }));
+        chips.set(
+          label,
+          viewFor({ filePath, fileName }, previews.get(filePath))
+        );
       }
     }
     return chips;
-    // `version` re-reads the cache after a preview arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [namesKey, version]);
+  }, [namesKey, previews]);
 }

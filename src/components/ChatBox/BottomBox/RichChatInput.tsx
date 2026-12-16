@@ -25,6 +25,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -359,10 +360,12 @@ export const RichChatInput = React.forwardRef<
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // applyHtml is stable; it reads the current chips and their remove label.
   const fileChipsRef = useRef(fileChips);
-  fileChipsRef.current = fileChips;
   const removeFileLabel = t('chat.remove-file');
   const removeFileLabelRef = useRef(removeFileLabel);
-  removeFileLabelRef.current = removeFileLabel;
+  useLayoutEffect(() => {
+    fileChipsRef.current = fileChips;
+    removeFileLabelRef.current = removeFileLabel;
+  }, [fileChips, removeFileLabel]);
 
   const setRootRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -723,46 +726,4 @@ export function getRichInputSelection(el: HTMLElement | null): {
 export function setRichInputCaret(el: HTMLElement | null, offset: number) {
   if (!el) return;
   setCaretOffset(el, offset);
-}
-
-/**
- * Plain-text offset of the point under the pointer, for dropping files where
- * they are released. Null when the point is not over the editor's text.
- */
-export function getRichInputOffsetFromPoint(
-  el: HTMLElement | null,
-  clientX: number,
-  clientY: number
-): number | null {
-  if (!el) return null;
-  const doc = el.ownerDocument as Document & {
-    caretPositionFromPoint?: (
-      x: number,
-      y: number
-    ) => { offsetNode: Node; offset: number } | null;
-  };
-  let node: Node | null = null;
-  let offset = 0;
-  if (typeof doc.caretPositionFromPoint === 'function') {
-    const position = doc.caretPositionFromPoint(clientX, clientY);
-    if (position) {
-      node = position.offsetNode;
-      offset = position.offset;
-    }
-  } else if (typeof doc.caretRangeFromPoint === 'function') {
-    const range = doc.caretRangeFromPoint(clientX, clientY);
-    if (range) {
-      node = range.startContainer;
-      offset = range.startOffset;
-    }
-  }
-  if (!node || !el.contains(node)) return null;
-  // A point on a chip lands after it.
-  const chip = (
-    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement
-  )?.closest('[contenteditable="false"]');
-  if (chip && chip !== el && el.contains(chip)) {
-    return plainTextLengthBefore(el, chip, 0) + (chip.textContent?.length ?? 0);
-  }
-  return plainTextLengthBefore(el, node, offset);
 }
