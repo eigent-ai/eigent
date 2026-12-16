@@ -14,6 +14,11 @@
 
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { type SessionModeType } from '@/types/constants';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -195,6 +200,8 @@ interface BottomBoxCommonProps {
    * page. It looks the same and opens its panels below, into the page.
    */
   layout?: 'docked' | 'inline';
+  /** Override the picker direction without moving the usage banner. */
+  contextPanelSide?: 'top' | 'bottom';
 
   // Loading states
   loading?: boolean;
@@ -237,6 +244,7 @@ export default function BottomBox({
   footerLeading,
   footerSpaceId,
   layout = 'docked',
+  contextPanelSide = layout === 'inline' ? 'bottom' : 'top',
   loading = false,
   noModelOverlay = false,
   modelKeyNeeded = false,
@@ -290,7 +298,7 @@ export default function BottomBox({
     });
   };
 
-  // "Add context" panel (files, skills, connectors) floating above BoxMain.
+  // "Add context" panel (files, skills, connectors) anchored to the composer.
   // The composer's text field is its search box: whatever is typed after the
   // panel opens (the text past `contextAnchor`) filters it, and choosing a row
   // replaces that search text with the row's token.
@@ -300,7 +308,6 @@ export default function BottomBox({
   const [contextAnchor, setContextAnchor] = useState('');
   const [contextActiveRowId, setContextActiveRowId] = useState<string>();
   const contextPanelRef = useRef<ContextPanelHandle>(null);
-  const contextPanelBoxRef = useRef<HTMLDivElement>(null);
   const contextListId = useId();
   const contextOpen = contextPanelEnabled && contextPanelOpen;
   const contextBase = inputValue.startsWith(contextAnchor)
@@ -338,25 +345,6 @@ export default function BottomBox({
     setContextPanelOpen(false);
     setContextActiveRowId(undefined);
   }, [contextPanelEnabled]);
-
-  // Close on outside click. The text field is the panel's search box and the
-  // "+" button owns its own toggle, so neither counts as outside.
-  useEffect(() => {
-    if (!contextOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        contextPanelBoxRef.current?.contains(target ?? null) ||
-        target?.closest('[data-context-panel-trigger], [data-text-input]')
-      ) {
-        return;
-      }
-      setContextPanelOpen(false);
-      setContextActiveRowId(undefined);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [contextOpen]);
 
   /** Adds the item's token in place of the search text, or removes it. */
   const pickContextItem = (item: ContextItem) => {
@@ -416,7 +404,9 @@ export default function BottomBox({
     : 'bg-ds-neutral-default-default';
 
   const showQueuedBox = enableQueuedBox && queuedMessages.length > 0;
-  const hasOverlay = !!usageLimitBanner || contextOpen;
+  const usageNotice = usageLimitBanner && (
+    <UsageLimitBanner {...usageLimitBanner} />
+  );
 
   const variantHeader = normalizedVariant.header;
   // Composer and approval question/details live inside their input surfaces.
@@ -478,10 +468,58 @@ export default function BottomBox({
         </QueueReveal>
       )}
 
-      {/* Floating utility overlays: never affect BoxMain layout. */}
-      {hasOverlay && (
+      {/* Portal the list out of clipped pages and above sticky Space tabs.
+          Downward panels start at the input edge and cover the footer. */}
+      {contextOpen ? (
+        <Popover
+          open
+          onOpenChange={(open) => {
+            if (!open) closeContextPanel();
+          }}
+        >
+          {contextPanelSide === 'bottom' ? (
+            <PopoverAnchor virtualRef={variantRegionRef} />
+          ) : (
+            <PopoverAnchor className="pointer-events-none absolute inset-0" />
+          )}
+          <PopoverContent
+            role="presentation"
+            side={contextPanelSide}
+            // Page pickers scroll in the space below the field instead of flipping.
+            avoidCollisions={contextPanelSide === 'top'}
+            // Leave the draggable window title bar clear in short windows.
+            collisionPadding={{ top: 48, right: 12, bottom: 12, left: 12 }}
+            hideWhenDetached
+            className="flex max-h-[var(--radix-popover-content-available-height)] flex-col gap-1 border-ds-hairline-default-default bg-ds-neutral-subtle-default motion-reduce:animate-none"
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onInteractOutside={(event) => {
+              // The editor filters this list and the + button toggles it.
+              if (
+                event.target instanceof Element &&
+                variantRegionRef.current?.contains(event.target) &&
+                event.target.closest(
+                  '[data-context-panel-trigger], [data-text-input]'
+                )
+              ) {
+                event.preventDefault();
+              }
+            }}
+          >
+            {usageNotice}
+            <ContextPanel
+              ref={contextPanelRef}
+              listId={contextListId}
+              query={contextQuery}
+              inputValue={inputValue}
+              uploadDisabled={contextUploadDisabled}
+              onUpload={uploadFromContextPanel}
+              onPickItem={pickContextItem}
+              onActiveRowChange={setContextActiveRowId}
+            />
+          </PopoverContent>
+        </Popover>
+      ) : usageNotice ? (
         <motion.div
-          key={contextOpen ? 'context-panel' : 'usage-limit'}
           data-bottom-box-overlay={inline ? 'below' : 'above'}
           className={cn(
             'pointer-events-auto absolute inset-x-0 z-[60] flex flex-col gap-1',
@@ -491,23 +529,9 @@ export default function BottomBox({
           animate={{ opacity: 1, y: 0 }}
           transition={enterTransition}
         >
-          {usageLimitBanner && <UsageLimitBanner {...usageLimitBanner} />}
-          {contextOpen && (
-            <div ref={contextPanelBoxRef}>
-              <ContextPanel
-                ref={contextPanelRef}
-                listId={contextListId}
-                query={contextQuery}
-                inputValue={inputValue}
-                uploadDisabled={contextUploadDisabled}
-                onUpload={uploadFromContextPanel}
-                onPickItem={pickContextItem}
-                onActiveRowChange={setContextActiveRowId}
-              />
-            </div>
-          )}
+          {usageNotice}
         </motion.div>
-      )}
+      ) : null}
 
       {/* BoxMain */}
       {/* Width always follows the column; only height animates, from a

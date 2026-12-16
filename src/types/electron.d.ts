@@ -80,6 +80,16 @@ interface ElectronAPI {
     fileName?: string;
     error?: string;
   }>;
+  /**
+   * Kind and a small thumbnail of a chat attachment, for the composer's inline
+   * chips. Only Space files and paths the user picked, dropped or pasted.
+   */
+  getAttachmentPreview?: (
+    filePath: string
+  ) => Promise<
+    | { success: true; kind: 'file' | 'directory'; thumbnail?: string }
+    | { success: false }
+  >;
   onAppCommand: (
     callback: (command: import('@/shared/appCommands').AppCommandId) => void
   ) => () => void;

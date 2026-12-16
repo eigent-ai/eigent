@@ -20,7 +20,14 @@ import {
   type ContextPanelHandle,
 } from '@/components/ChatBox/BottomBox/ContextPanel';
 import { useSkillsStore } from '@/store/skillsStore';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { createRef, useState } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -207,6 +214,71 @@ describe('BottomBox add-context panel', () => {
   const plus = () =>
     screen.getByRole('button', { name: 'Add files, skills, or connectors' });
   const field = () => screen.getByRole('textbox');
+
+  beforeEach(() => {
+    // jsdom has no layout. Give Radix a visible anchor for hideWhenDetached.
+    const width = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(1024);
+    const height = vi
+      .spyOn(Element.prototype, 'clientHeight', 'get')
+      .mockReturnValue(768);
+    const rect = vi
+      .spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(100, 300, 600, 120));
+    return () => {
+      width.mockRestore();
+      height.mockRestore();
+      rect.mockRestore();
+    };
+  });
+
+  it.each([
+    ['docked', undefined, 'top'],
+    ['inline', undefined, 'bottom'],
+    ['docked', 'bottom', 'bottom'],
+  ] as const)(
+    'opens outside the %s composer with side override %s on the %s side',
+    async (layout, contextPanelSide, side) => {
+      const { container } = render(
+        <div className="relative overflow-hidden">
+          <BottomBox
+            layout={layout}
+            contextPanelSide={contextPanelSide}
+            state="input"
+            sessionMode="single-agent"
+            inputProps={{}}
+          />
+        </div>
+      );
+      // Only the input region ends above the footer actions.
+      const input = container.querySelector<HTMLElement>(
+        '[data-bottom-box-variant-transition]'
+      )!;
+      vi.spyOn(input, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(100, 300, 600, 92)
+      );
+      fireEvent.click(plus());
+      const list = screen.getByRole('listbox');
+      expect(container).not.toContainElement(list);
+      await waitFor(() =>
+        expect(list.closest('[data-side]')).toHaveAttribute('data-side', side)
+      );
+      if (side === 'bottom') {
+        await waitFor(() =>
+          expect(
+            list.closest('[data-radix-popper-content-wrapper]')
+          ).toHaveStyle('--radix-popper-anchor-height: 92px')
+        );
+      }
+      expect(list).toBeVisible();
+      fireEvent.pointerDown(field());
+      fireEvent.focusIn(field());
+      expect(list).toBeInTheDocument();
+      fireEvent.focusIn(document.body);
+      expect(list).not.toBeInTheDocument();
+    }
+  );
 
   it('opens one floating panel and closes it again from the + button', () => {
     render(<Composer />);

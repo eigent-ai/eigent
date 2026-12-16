@@ -756,6 +756,7 @@ export default function Workspace({
       />
       <div data-workspace-bottom-box className="w-full">
         <BottomBox
+          contextPanelSide={variant === 'new-project' ? 'bottom' : 'top'}
           resourcePickersEnabled={!managedSelected}
           state="input"
           queuedMessages={[]}
