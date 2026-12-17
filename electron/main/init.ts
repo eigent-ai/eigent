@@ -854,7 +854,8 @@ export async function killProcessOnPort(port: number): Promise<boolean> {
 
 export async function findAvailablePort(
   startPort: number,
-  maxAttempts = 50
+  maxAttempts = 50,
+  { killExisting = true }: { killExisting?: boolean } = {}
 ): Promise<number> {
   const triedPorts = new Set<number>();
 
@@ -865,6 +866,9 @@ export async function findAvailablePort(
     const available = await checkPortAvailable(port);
     if (available) {
       return port;
+    }
+    if (!killExisting) {
+      return null;
     }
 
     const killed = await killProcessOnPort(port);
