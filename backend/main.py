@@ -298,8 +298,9 @@ async def startup_event():
             )
         # The desktop app keeps starting, so a leftover backend process
         # cannot lock the user out of the app. It leaves the other
-        # process's Tasks alone instead.
-        app_logger.warning(
+        # process's Tasks alone instead. Logged as info: an expected state,
+        # and the app's log filter drops every backend line with "warn".
+        app_logger.info(
             "Another Eigent process (pid %s) owns %s; skipping startup "
             "reconciliation until it exits",
             owner_pid,
