@@ -228,9 +228,9 @@ def _cors_options(extra_env: dict[str, str]) -> dict:
         "import json\n"
         "from fastapi.middleware.cors import CORSMiddleware\n"
         "from app import api\n"
-        "options = [m.kwargs for m in api.user_middleware"
-        " if m.cls is CORSMiddleware][0]\n"
-        "print(json.dumps({k: options[k] for k in"
+        "found = [m.kwargs for m in api.user_middleware"
+        " if m.cls is CORSMiddleware]\n"
+        "print(json.dumps(found and {k: found[0][k] for k in"
         " ('allow_origins', 'allow_credentials')}))\n"
     )
     result = subprocess.run(  # noqa: S603 - fixed argv
@@ -246,10 +246,9 @@ def _cors_options(extra_env: dict[str, str]) -> dict:
 
 
 def test_a_background_brain_allows_no_browser_origin():
-    assert _cors_options({CLI_BACKGROUND_ENV: "1"}) == {
-        "allow_origins": [],
-        "allow_credentials": False,
-    }
+    # No CORS middleware at all, so no Access-Control-* header is sent to
+    # any origin.
+    assert _cors_options({CLI_BACKGROUND_ENV: "1"}) == []
     # An origin named on purpose is still honoured.
     assert _cors_options(
         {

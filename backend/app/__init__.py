@@ -90,23 +90,24 @@ from app.auth.cli_background import (  # noqa: E402
 # ("null" must never be allowlisted; sandboxed and data: pages share it). Brain
 # routes rely on the Desktop capability (app/auth/local_control.py) instead.
 # An Eigent started by ``eigent brain start`` has no web page at all, only the
-# CLI, so no origin is allowed there unless EIGENT_CORS_ORIGINS names one.
-_default_origins = [] if cli_background_brain() else ["*"]
-api.add_middleware(
-    CORSMiddleware,
-    allow_origins=_allowed_origins or _default_origins,
-    allow_credentials=bool(_allowed_origins),
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=[
-        "X-Session-ID",
-        "Accept-Ranges",
-        "Content-Disposition",
-        "Content-Length",
-        "Content-Range",
-        "Last-Modified",
-    ],
-)
+# CLI, so it sends no CORS headers at all unless EIGENT_CORS_ORIGINS names an
+# origin.
+if _allowed_origins or not cli_background_brain():
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=_allowed_origins or ["*"],
+        allow_credentials=bool(_allowed_origins),
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=[
+            "X-Session-ID",
+            "Accept-Ranges",
+            "Content-Disposition",
+            "Content-Length",
+            "Content-Range",
+            "Last-Modified",
+        ],
+    )
 api.add_middleware(SecurityHeadersMiddleware)
 
 # Phase 2: Channel/Session header parsing (X-Channel, X-Session-ID, X-User-ID)
