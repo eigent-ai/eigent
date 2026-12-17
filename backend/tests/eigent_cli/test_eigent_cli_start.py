@@ -513,6 +513,10 @@ def test_start_waits_for_the_new_eigent_not_a_stale_address(
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
     monkeypatch.delenv("EIGENT_CLI_TOKEN", raising=False)
+    # The process ids below are made up; count them as running.
+    monkeypatch.setattr(
+        "eigent_cli.client.process_is_alive", lambda _pid: True
+    )
     # Left behind by an Eigent that was killed: same port, older start.
     _publish(tmp_path, pid=1, host="127.0.0.1", port=5151, started_at=1.0)
     monkeypatch.setattr(background, "pick_port", lambda port=None: 5151)
