@@ -104,6 +104,9 @@ def internal_request() -> Request:
             "state": {
                 "channel": "cli",
                 "hands": get_hands_for_channel("cli", None),
+                # No app confirms the workforce plan of a Task the Brain
+                # starts itself, so step_solve starts the plan on its own.
+                "auto_start_plan": True,
             },
         }
     )

@@ -594,3 +594,12 @@ def test_detach_does_not_wait_for_a_silent_stream(monkeypatch):
     _run(service._detach(stream()))
 
     assert closed == ["closed"]
+
+
+def test_brain_started_tasks_start_their_own_plan():
+    from app.dispatch.service import internal_request
+
+    request = internal_request()
+
+    assert request.state.auto_start_plan is True
+    assert request.state.channel == "cli"
