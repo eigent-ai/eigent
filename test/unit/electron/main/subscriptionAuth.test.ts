@@ -60,7 +60,6 @@ import {
 import { getUsableCodexCredential } from '../../../../electron/main/subscriptionAuth/credentialAccess';
 import {
   clearCodexCredential,
-  codexAccountIdFor,
   getCodexAccountStatus,
   getCodexAuthFilePath,
   loadCodexCredential,
@@ -169,9 +168,9 @@ describe('credentialStore', () => {
   });
 
   it('exposes a non-sensitive status view without token material', () => {
-    saveCodexCredential(email, sample);
+    const id = saveCodexCredential(email, sample);
     const view = getCodexAccountStatus(email);
-    const id = codexAccountIdFor({ account_label: 'user@example.com' });
+    expect(id).toMatch(/^[0-9a-f]{16}$/u);
     expect(view).toEqual({
       connected: true,
       status: 'connected',
@@ -371,6 +370,10 @@ describe('credentialStore with several logins', () => {
     const view = getCodexAccountStatus(email);
     expect(view.connected).toBe(true);
     expect(view.accounts).toHaveLength(1);
+    // Read twice, the login keeps its id, so it can be chosen by id.
+    expect(getCodexAccountStatus(email).active_account_id).toBe(
+      view.active_account_id
+    );
     expect(loadCodexCredential(email)?.access_token).toBe('legacy-token');
 
     // The next sign-in keeps the earlier login and saves both as v2.

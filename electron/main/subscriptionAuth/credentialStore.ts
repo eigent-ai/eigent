@@ -101,25 +101,26 @@ export function isConnectedCodexStatus(status: CodexAccountStatus): boolean {
   return status === 'connected' || status === 'connected_non_refreshable';
 }
 
+// The id a v1 file's single login gets, so it stays the same on every read.
+const LEGACY_ACCOUNT_ID = 'default';
+
 /**
- * The local id of a ChatGPT login. A workspace id alone is not enough, since
- * several people can share one Team workspace, so it is paired with the
- * person (email, else user id; v1 files saved no user id). Hashed so the id
- * carries no address.
+ * Whether two saved logins are the same ChatGPT login. A workspace id alone is
+ * not enough, since several people can share one Team workspace, so it is
+ * paired with the person (email, else user id; v1 files saved no user id).
  */
-export function codexAccountIdFor(meta: {
-  external_account_id?: string | null;
-  external_user_id?: string | null;
-  account_label?: string | null;
-}): string {
-  const workspace = meta.external_account_id ?? '';
-  const person = meta.account_label || meta.external_user_id || '';
-  if (!workspace && !person) return 'default';
-  return crypto
-    .createHash('sha256')
-    .update(`${workspace}\n${person.toLowerCase()}`)
-    .digest('hex')
-    .slice(0, 16);
+function isSameCodexLogin(a: MetaPayload, b: MetaPayload): boolean {
+  const person = (meta: MetaPayload) =>
+    (meta.account_label || meta.external_user_id || '').toLowerCase();
+  return (
+    (a.external_account_id ?? '') === (b.external_account_id ?? '') &&
+    person(a) === person(b)
+  );
+}
+
+// A new login's local id: random, so it carries nothing about the account.
+function newCodexAccountId(): string {
+  return crypto.randomBytes(8).toString('hex');
 }
 
 function readStore(email: string): OnDiskStore | null {
@@ -135,11 +136,10 @@ function readStore(email: string): OnDiskStore | null {
   if (parsed.v === LEGACY_FORMAT_VERSION) {
     const legacy = parsed as LegacyOnDiskRecord;
     if (!legacy.enc || !legacy.meta) return null;
-    const id = codexAccountIdFor(legacy.meta);
     return {
       v: FORMAT_VERSION,
-      active: id,
-      accounts: [{ id, enc: legacy.enc, meta: legacy.meta }],
+      active: LEGACY_ACCOUNT_ID,
+      accounts: [{ id: LEGACY_ACCOUNT_ID, enc: legacy.enc, meta: legacy.meta }],
     };
   }
   if (parsed.v !== FORMAT_VERSION) return null;
@@ -227,7 +227,6 @@ export function saveCodexCredential(
     last_error_message: credential.last_error_message ?? null,
     updated_at: credential.updated_at ?? null,
   };
-  const id = credential.account_id || codexAccountIdFor(meta);
   const enc = safeStorage
     .encryptString(JSON.stringify(secret))
     .toString('base64');
@@ -237,6 +236,11 @@ export function saveCodexCredential(
     active: null,
     accounts: [],
   };
+  const id =
+    credential.account_id ||
+    store.accounts.find((account) => isSameCodexLogin(account.meta, meta))
+      ?.id ||
+    newCodexAccountId();
   const record: AccountRecord = { id, enc, meta };
   const index = store.accounts.findIndex((account) => account.id === id);
   if (index >= 0) store.accounts[index] = record;
