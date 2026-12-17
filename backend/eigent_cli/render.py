@@ -40,6 +40,7 @@ _QUIET_EVENT_TYPES = {
 }
 
 _STATUS_WORDS = {
+    "queued": "Queued",
     "pending": "Waiting to start",
     "running": "Running",
     "waiting_for_user": "Waiting for you",

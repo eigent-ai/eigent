@@ -228,6 +228,24 @@ def test_status_and_resume_routes(token, monkeypatch):
     )
 
 
+def test_queued_tasks_route(token, monkeypatch):
+    listed = AsyncMock(return_value=[{"task_id": "q-1", "status": "queued"}])
+    monkeypatch.setattr(service, "list_queued_tasks", listed)
+    client = _client()
+
+    response = client.get(
+        "/v1/tasks",
+        params={"session": "proj-1"},
+        headers={CLI_TOKEN_HEADER: token},
+    )
+
+    assert response.json() == {
+        "tasks": [{"task_id": "q-1", "status": "queued"}]
+    }
+    listed.assert_awaited_once_with("proj-1")
+    assert client.get("/v1/tasks", params={"session": "p"}).status_code == 503
+
+
 def test_only_a_standalone_brain_can_be_asked_to_stop(token, monkeypatch):
     client = _client()
     headers = {CLI_TOKEN_HEADER: token}

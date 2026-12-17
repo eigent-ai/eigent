@@ -247,6 +247,19 @@ def status(ctx: Context) -> None:
         click.echo(f"  Session {row['project_id']}: {state}")
 
 
+def _queued_tasks(
+    client: BrainClient, project_id: str
+) -> list[dict[str, Any]]:
+    """Tasks queued behind the Session's running one: they have no Run yet."""
+
+    try:
+        body = client.get("/v1/tasks", params={"session": project_id}) or {}
+    except CliError:
+        # An Eigent without the list answers 404; its queue stays unlisted.
+        return []
+    return list(body.get("tasks") or [])
+
+
 @cli.command()
 @click.option(
     "--session",
@@ -284,6 +297,8 @@ def tasks(
                 params["status"] = list(wanted)
             body = client.get("/runs", params=params) or {}
             runs.extend(body.get("runs") or [])
+            if not statuses or "queued" in statuses:
+                runs.extend(_queued_tasks(client, pid))
     runs.sort(key=lambda run: run.get("updated_at") or 0, reverse=True)
     runs = runs[:limit]
     if ctx.as_json:

@@ -446,6 +446,27 @@ async def get_task(task_id: str) -> dict[str, Any]:
     }
 
 
+async def list_queued_tasks(project_id: str) -> list[dict[str, Any]]:
+    """Tasks waiting in a Session's queue, oldest first. They have no Run yet."""
+
+    journal = _journal()
+    queued = await asyncio.to_thread(
+        journal.list_follow_up_requests, project_id=project_id
+    )
+    return [
+        {
+            "task_id": item.request_id,
+            "run_id": item.request_id,
+            "project_id": item.project_id,
+            "status": "queued",
+            "queued": True,
+            "created_at": item.created_at,
+            "updated_at": item.updated_at,
+        }
+        for item in queued
+    ]
+
+
 def _original_prompt(journal: SQLiteRunJournal, run_id: str) -> str:
     events = journal.list_events(
         run_id, limit=20, event_type_prefix="user.message"

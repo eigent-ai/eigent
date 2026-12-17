@@ -92,6 +92,13 @@ async def create_task(
         raise _http_error(exc) from exc
 
 
+@router.get("/v1/tasks", name="queued tasks")
+async def list_queued_tasks(session: str) -> dict[str, Any]:
+    """Tasks queued behind a Session's running Task, which have no Run yet."""
+
+    return {"tasks": await service.list_queued_tasks(session)}
+
+
 @router.get("/v1/tasks/{task_id}", name="task status")
 async def get_task(task_id: str) -> dict[str, Any]:
     try:
