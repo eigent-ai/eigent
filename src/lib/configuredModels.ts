@@ -49,7 +49,38 @@ export type { ModelKeyStorage };
 export type ConfiguredModelChoice =
   | { id: string; group: 'eigent'; name: string; cloudModel: CloudModel }
   | { id: string; group: string; name: string; record: ConfiguredProvider }
-  | { id: 'codex'; group: 'codex-subscription'; name: string };
+  | {
+      id: string;
+      group: 'codex-subscription';
+      name: string;
+      /** The Codex model slug, e.g. gpt-5.5. */
+      codexModel: string;
+    };
+
+/** The option id of a Codex model in the model pickers. */
+export function codexChoiceId(slug: string) {
+  return `codex:${slug}`;
+}
+
+/**
+ * The Codex models a picker offers: the signed-in account's list, plus the
+ * saved model when that list does not have it (not fetched yet, or retired),
+ * so a saved choice never disappears from view.
+ */
+export function codexModelChoices(
+  codexModels: readonly { slug: string; display_name?: string | null }[],
+  codexModelType: string
+): { slug: string; name: string }[] {
+  const choices = codexModels.map((model) => ({
+    slug: model.slug,
+    name: model.display_name?.trim() || modelDisplayName(model.slug),
+  }));
+  const saved = codexModelType.trim();
+  if (saved && !choices.some((choice) => choice.slug === saved)) {
+    choices.push({ slug: saved, name: modelDisplayName(saved) });
+  }
+  return choices;
+}
 
 export function selectableConfiguredModels({
   records,
@@ -58,6 +89,7 @@ export function selectableConfiguredModels({
   cloudAvailable,
   codexConnected,
   codexModelType,
+  codexModels = [],
   planKey,
 }: {
   records: ConfiguredProvider[];
@@ -66,6 +98,8 @@ export function selectableConfiguredModels({
   cloudAvailable: boolean;
   codexConnected: boolean;
   codexModelType: string;
+  /** The signed-in Codex account's models; empty until they are fetched. */
+  codexModels?: readonly { slug: string; display_name?: string | null }[];
   planKey?: string | null;
 }): ConfiguredModelChoice[] {
   const validRecords = records.filter(getProviderValid);
@@ -91,13 +125,12 @@ export function selectableConfiguredModels({
       record,
     })),
     ...(codexConnected
-      ? [
-          {
-            id: 'codex' as const,
-            group: 'codex-subscription' as const,
-            name: modelDisplayName(codexModelType),
-          },
-        ]
+      ? codexModelChoices(codexModels, codexModelType).map((choice) => ({
+          id: codexChoiceId(choice.slug),
+          group: 'codex-subscription' as const,
+          name: choice.name,
+          codexModel: choice.slug,
+        }))
       : []),
   ];
 }

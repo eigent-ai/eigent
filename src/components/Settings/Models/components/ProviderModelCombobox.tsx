@@ -188,7 +188,7 @@ export function ProviderModelCombobox({
                         const [, modelName] = splitPrefix(m.id);
                         return (
                           <SelectItem key={m.id} value={m.id}>
-                            {modelName}
+                            {m.label ?? modelName}
                           </SelectItem>
                         );
                       })}

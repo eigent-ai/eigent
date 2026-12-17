@@ -36,6 +36,8 @@ type RawModel = {
 
 export type ProviderModelInfo = {
   id: string;
+  /** Display name. Pickers show the id (without its prefix) when absent. */
+  label?: string;
   contextLength?: number;
   maxCompletionTokens?: number;
 };

@@ -351,27 +351,31 @@ interface ElectronAPI {
   }>;
   restartApp: () => Promise<void>;
   readGlobalEnv: (key: string) => Promise<{ value: string | null }>;
-  codexSubscriptionStatus: (email: string) => Promise<{
-    connected: boolean;
-    status:
-      | 'connected'
-      | 'connected_non_refreshable'
-      | 'expired'
-      | 'revoked'
-      | 'plan_unavailable'
-      | 'quota_exceeded'
-      | 'error'
-      | 'not_connected';
-    account_label?: string | null;
-    expires_at?: string | null;
-    last_error_code?: string | null;
-  }>;
+  codexSubscriptionStatus: (
+    email: string
+  ) => Promise<import('@/types/codexSubscription').CodexSubscriptionStatus>;
+  /** Opens the ChatGPT sign-in. `add_account` asks for a fresh sign-in page. */
   codexSubscriptionLogin: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    options?: { add_account?: boolean }
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  /** Removes one saved login, or every login without an account id. */
   codexSubscriptionDisconnect: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionSetActive: (
+    email: string,
+    accountId: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionModels: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexModelsResult>;
+  codexSubscriptionUsage: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexUsageResult>;
   getProjectFolderPath: (
     email: string,
     projectId: string,

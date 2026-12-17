@@ -29,7 +29,9 @@ import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { DS_FOCUS_RING } from '@/components/ui/semanticProps';
 import { useConfiguredModels } from '@/hooks/useConfiguredModels';
+import { codexUsageSummary } from '@/lib/codexUsage';
 import {
+  codexChoiceId,
   configurationHint,
   providerCategory,
   providerDefinition,
@@ -49,6 +51,10 @@ import {
 } from '@/shared/modelProviderImages';
 import { useAuthStore } from '@/store/authStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
+import {
+  codexUsageKey,
+  useCodexSubscriptionStore,
+} from '@/store/codexSubscriptionStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
 import { openSettings } from '@/store/settingsStore';
 import { useSpaceStore } from '@/store/spaceStore';
@@ -56,7 +62,7 @@ import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { ThinkingEffort, type ThinkingEffortType } from '@/types/constants';
 import { Check } from 'lucide-react';
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
-import { useId, useLayoutEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export interface ModelAndThinkingEffortSelectProps {
@@ -254,6 +260,33 @@ export function ModelAndThinkingEffortSelect({
     useState<HTMLDivElement | null>(null);
   const [modelSubmenuAlignOffset, setModelSubmenuAlignOffset] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const fetchCodexUsage = useCodexSubscriptionStore(
+    (state) => state.fetchUsage
+  );
+  const codexUsage = useCodexSubscriptionStore((state) =>
+    auth.email && inventory.codexActiveAccountId
+      ? state.usageByAccount[
+          codexUsageKey(auth.email, inventory.codexActiveAccountId)
+        ]?.usage
+      : undefined
+  );
+  // The Codex group shows the plan usage of the account runs use. It is read
+  // when the menu opens, and again once a minute has passed.
+  useEffect(() => {
+    if (
+      menuOpen &&
+      auth.email &&
+      inventory.codexConnected &&
+      inventory.codexActiveAccountId
+    )
+      void fetchCodexUsage(auth.email, inventory.codexActiveAccountId);
+  }, [
+    menuOpen,
+    auth.email,
+    inventory.codexConnected,
+    inventory.codexActiveAccountId,
+    fetchCodexUsage,
+  ]);
   const planKey = useUsageNoticeStore((state) => state.subscription?.plan_key);
   const getCloudName = useCloudModelStore((state) => state.getModelDisplayName);
   const effectiveCloudId = useCloudModelStore((state) =>
@@ -334,7 +367,7 @@ export function ModelAndThinkingEffortSelect({
     : selection.modelType === 'cloud'
       ? `cloud:${selection.cloud_model_type}`
       : selection.modelType === 'codex_subscription'
-        ? 'codex'
+        ? codexChoiceId(selection.codex_model_type ?? '')
         : `provider:${selection.provider_id}`;
   const selectedRecord = inventory.records.find(
     (record) => record.id === selection.provider_id
@@ -343,7 +376,9 @@ export function ModelAndThinkingEffortSelect({
     selection.modelType === 'cloud'
       ? getCloudName(selection.cloud_model_type ?? '')
       : selection.modelType === 'codex_subscription'
-        ? modelDisplayName(selection.codex_model_type)
+        ? (inventory.codexModels.find(
+            (model) => model.slug === selection.codex_model_type
+          )?.display_name ?? modelDisplayName(selection.codex_model_type))
         : selectedRecord
           ? [
               configuredModelName(
@@ -388,7 +423,7 @@ export function ModelAndThinkingEffortSelect({
             }
           : {
               modelType: 'codex_subscription',
-              codex_model_type: auth.codex_model_type,
+              codex_model_type: option.codexModel,
             },
   }));
   // A pick changes this Session and its Space's later new Sessions. Only
@@ -522,7 +557,7 @@ export function ModelAndThinkingEffortSelect({
                     {groupIndex > 0 && <DropdownMenuSeparator />}
                     <DropdownMenuGroup aria-label={groupName}>
                       <DropdownMenuLabel className="truncate px-2 py-1.5 font-normal text-ds-ink-muted-default">
-                        <span className="flex items-center gap-ds-6 text-ds-text-meta font-medium">
+                        <span className="flex w-full items-center gap-ds-6 text-ds-text-meta font-medium">
                           {providerImage && (
                             <img
                               src={providerImage}
@@ -536,7 +571,13 @@ export function ModelAndThinkingEffortSelect({
                               )}
                             />
                           )}
-                          {groupName}
+                          <span className="min-w-0 truncate">{groupName}</span>
+                          {group === 'codex-subscription' &&
+                            codexUsageSummary(codexUsage, t) && (
+                              <span className="ml-auto shrink-0 font-normal">
+                                {codexUsageSummary(codexUsage, t)}
+                              </span>
+                            )}
                         </span>
                       </DropdownMenuLabel>
                       {options
