@@ -293,6 +293,14 @@ def _existing_session(
     project_id: str, *, session_mode: str | None, model_type: str | None
 ) -> DispatchSession:
     session = load_session(project_id)
+    if session is None and not _journal().list_runs(
+        project_id=project_id, limit=1
+    ):
+        raise DispatchError(
+            404,
+            "session_not_found",
+            f"No Session {project_id!r} was found.",
+        )
     if session is None:
         raise DispatchError(
             409,
@@ -369,6 +377,19 @@ def _request_id_reused(request_id: str) -> DispatchError:
     )
 
 
+def _recorded_prompt(journal: SQLiteRunJournal, run_id: str) -> str | None:
+    """The prompt a started Task recorded, or None if it has none yet."""
+
+    events = journal.list_events(
+        run_id, limit=1, event_type_prefix="user.message"
+    )
+    for event in events:
+        content = event.payload.get("content")
+        if isinstance(content, str):
+            return content
+    return None
+
+
 async def _repeated_start(
     run_id: str,
     *,
@@ -385,6 +406,11 @@ async def _repeated_start(
     journal = _journal()
     run = await asyncio.to_thread(journal.get_run, run_id)
     if run is not None:
+        first_prompt = await asyncio.to_thread(
+            _recorded_prompt, journal, run_id
+        )
+        if first_prompt is not None and first_prompt.strip() != prompt.strip():
+            raise _request_id_reused(run_id)
         owner_project, status = run.project_id, "started"
     else:
         queued = await asyncio.to_thread(journal.get_follow_up_request, run_id)

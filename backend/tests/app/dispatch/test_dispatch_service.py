@@ -43,6 +43,7 @@ from app.dispatch.settings import (
     space_id_for_folder,
 )
 from app.model.chat import Chat
+from app.run_journal.models import RunEventDraft
 from app.run_journal.runtime import run_journal_scope
 from app.run_journal.store import SQLiteRunJournal
 from app.utils.workspace_paths import sanitize_identity
@@ -309,9 +310,21 @@ def test_no_model_is_a_refusal_that_says_what_to_set(journal, admitted, space):
     assert not sessions_dir().exists() or not list(sessions_dir().iterdir())
 
 
+def test_an_unknown_session_is_reported_as_not_found(journal, model, admitted):
+    with pytest.raises(DispatchError) as exc_info:
+        _run(start_task(_request(), prompt="hi", project_id="no-such"))
+
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.code == "session_not_found"
+    assert admitted == []
+
+
 def test_a_session_started_elsewhere_cannot_be_continued(
     journal, model, admitted
 ):
+    journal.ensure_run(
+        run_id="desktop-run", project_id="desktop-proj", status="completed"
+    )
     with pytest.raises(DispatchError) as exc_info:
         _run(start_task(_request(), prompt="hi", project_id="desktop-proj"))
 
@@ -570,6 +583,44 @@ def test_a_request_id_cannot_start_a_different_task(
     assert other_session.value.code == "request_id_reused"
     assert other_folder.value.code == "request_id_reused"
     assert len(admitted_runs) == 1
+
+
+def test_a_request_id_cannot_start_a_task_with_other_text(
+    journal, model, monkeypatch, space
+):
+    async def admit_and_record(chat: Chat, request) -> None:
+        # The real admission records the prompt as the Task's first message.
+        journal.ensure_run(
+            run_id=chat.run_id, project_id=chat.project_id, status="running"
+        )
+        journal.append_event(
+            chat.run_id,
+            RunEventDraft(
+                event_id=f"user-message:{chat.run_id}",
+                event_type="user.message",
+                payload={"content": chat.question},
+            ),
+        )
+
+    monkeypatch.setattr(service, "_admit", admit_and_record)
+
+    def start(prompt: str):
+        return _run(
+            start_task(
+                _request(),
+                prompt=prompt,
+                space_root_path=str(space),
+                session_mode="single-agent",
+                request_id="cli-1",
+            )
+        )
+
+    first = start("Write three lines")
+
+    assert start("  Write three lines\n") == first
+    with pytest.raises(DispatchError) as changed:
+        start("Write four lines")
+    assert changed.value.code == "request_id_reused"
 
 
 def test_a_repeated_queued_start_neither_queues_nor_admits_again(
