@@ -62,14 +62,38 @@ class _LaunchOutcome(enum.Enum):
     CANCELLED = "cancelled"
 
 
+# Browsers this process launched and handed out. Closed when the Brain stops,
+# so "eigent brain stop" leaves no Chrome behind holding its port.
+_launched_browsers: list[subprocess.Popen] = []
+_launched_browsers_lock = threading.Lock()
+
+
 def cancel_browser_launches() -> None:
     """Stop browser launches in progress and refuse new ones.
 
     Called when the Brain shuts down. A browser launched by a launch that is
-    stopped this way is terminated; browsers that are already up are left
-    alone.
+    stopped this way is terminated; browsers that are already up are closed
+    by ``close_launched_browsers``.
     """
     _shutdown_requested.set()
+
+
+def close_launched_browsers() -> None:
+    """Close every browser this process launched that is still running.
+
+    Only browsers started here are closed: a Chrome the user or the desktop
+    app started is never touched.
+    """
+    with _launched_browsers_lock:
+        launched = list(_launched_browsers)
+        _launched_browsers.clear()
+    for proc in launched:
+        if proc.poll() is None:
+            logger.info(
+                "[BROWSER LAUNCHER] Closing browser launched by this "
+                f"Eigent (PID={proc.pid})"
+            )
+            _terminate(proc)
 
 
 def is_local_cdp_host(host: str | None) -> bool:
@@ -546,6 +570,8 @@ def _ensure_browser_on_port(port: int) -> _LaunchOutcome:
             return _LaunchOutcome.CANCELLED
         if _is_cdp_available(port):
             logger.info(f"[BROWSER LAUNCHER] CDP ready on port {port}")
+            with _launched_browsers_lock:
+                _launched_browsers.append(proc)
             return _LaunchOutcome.READY
         exit_code = proc.poll()
         if exit_code is not None:
@@ -584,6 +610,11 @@ def ensure_cdp_browser_available(port: int = DEFAULT_CDP_PORT) -> bool:
     return _ensure_browser_on_port(port) is _LaunchOutcome.READY
 
 
+def launches_browser() -> bool:
+    """Whether this Eigent may start Chrome itself when a Task needs one."""
+    return not _auto_launch_disabled()
+
+
 def _auto_launch_disabled() -> bool:
     return os.environ.get("EIGENT_BRAIN_LAUNCH_BROWSER", "true").lower() in (
         "false",
@@ -594,6 +625,8 @@ def _auto_launch_disabled() -> bool:
 
 def ensure_cdp_browser_endpoint(
     preferred_port: int = DEFAULT_CDP_PORT,
+    *,
+    launch: bool = True,
 ) -> str | None:
     """
     Ensure a managed CDP browser exists and return its endpoint.
@@ -603,8 +636,10 @@ def ensure_cdp_browser_endpoint(
     Playwright. Only an occupied port moves the search on: when the browser
     itself cannot start, every other port would fail the same way, so this
     returns None at once.
+
+    With ``launch=False`` it only looks for a browser that is already up.
     """
-    auto_launch = not _auto_launch_disabled()
+    auto_launch = launch and not _auto_launch_disabled()
     for port in _candidate_ports(preferred_port):
         if _shutdown_requested.is_set():
             return None

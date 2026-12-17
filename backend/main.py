@@ -378,11 +378,17 @@ async def shutdown_event_handler():
 
 async def cleanup_resources():
     r"""Cleanup all resources on shutdown"""
-    from app.utils.browser_launcher import cancel_browser_launches
+    from app.utils.browser_launcher import (
+        cancel_browser_launches,
+        close_launched_browsers,
+    )
 
     # A browser launch runs in a worker thread that the process waits for
     # on exit; stop it before anything else so it launches nothing more.
     cancel_browser_launches()
+    # Close the Chrome this Eigent opened (a background Eigent opens its
+    # own), so it does not keep running and holding its port.
+    close_launched_browsers()
     from app.auth.cli_access import shutdown_cli_access
 
     shutdown_cli_access()

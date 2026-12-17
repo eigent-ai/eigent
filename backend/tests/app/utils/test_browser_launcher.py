@@ -320,3 +320,36 @@ def test_with_auto_launch_off_an_existing_browser_is_still_found(
 
     assert endpoint == "http://127.0.0.1:9230"
     assert launcher.launches == []
+
+
+@pytest.mark.unit
+def test_looking_for_a_browser_launches_none(launcher):
+    launcher.behaviour = "ready"
+
+    assert (
+        browser_launcher.ensure_cdp_browser_endpoint(9222, launch=False)
+        is None
+    )
+    assert launcher.launches == []
+
+
+@pytest.mark.unit
+def test_stopping_closes_only_the_browsers_this_eigent_launched(
+    launcher, monkeypatch
+):
+    monkeypatch.setattr(browser_launcher, "_launched_browsers", [])
+    launcher.behaviour = "ready"
+    launcher.cdp_ports = {9230}  # a Chrome someone else started
+
+    assert (
+        browser_launcher.ensure_cdp_browser_endpoint(9222)
+        == "http://127.0.0.1:9222"
+    )
+    (ours,) = launcher.browsers
+
+    browser_launcher.close_launched_browsers()
+
+    assert ours.terminated
+    assert browser_launcher._launched_browsers == []
+    # Nothing else was started or stopped.
+    assert launcher.launches == [9222]
