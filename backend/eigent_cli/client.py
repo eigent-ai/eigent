@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,14 +69,64 @@ class Connection:
     token: str | None
 
 
+def process_is_alive(pid: int) -> bool:
+    """Whether a process with this id exists. Never signals the process."""
+
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # os.kill(pid, 0) would terminate the process on Windows.
+        import ctypes
+        from ctypes import wintypes
+
+        process_query_limited_information = 0x1000
+        error_access_denied = 5
+        still_active = 259
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        handle = kernel32.OpenProcess(
+            process_query_limited_information, False, pid
+        )
+        if not handle:
+            return ctypes.get_last_error() == error_access_denied
+        try:
+            exit_code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(
+                handle, ctypes.byref(exit_code)
+            ):
+                return True
+            return exit_code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        # EPERM: it exists but belongs to another user.
+        return True
+    return True
+
+
 def _read_brain_info() -> dict[str, Any] | None:
+    """The address the running Eigent published, if that Eigent still runs.
+
+    A process that was killed (the app's backend on Windows, a crash) cannot
+    remove its file, so a file whose process is gone counts as absent.
+    """
+
     try:
         info = json.loads(
             (cli_dir() / "brain.json").read_text(encoding="utf-8")
         )
     except (OSError, ValueError):
         return None
-    return info if isinstance(info, dict) else None
+    if not isinstance(info, dict):
+        return None
+    pid = info.get("pid")
+    if isinstance(pid, int) and not process_is_alive(pid):
+        return None
+    return info
 
 
 def _read_token_file() -> str | None:

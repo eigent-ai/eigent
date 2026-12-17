@@ -16,6 +16,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,7 @@ from eigent_cli.client import (
     CliError,
     Connection,
     parse_sse,
+    process_is_alive,
     resolve_connection,
 )
 from eigent_cli.main import Context, run
@@ -182,6 +186,48 @@ def test_connection_explains_how_to_turn_cli_access_on(tmp_path, monkeypatch):
 
     assert exc_info.value.exit_code == 7
     assert "EIGENT_CLI_ACCESS=1" in exc_info.value.message
+
+
+def test_connection_ignores_an_address_whose_process_is_gone(
+    tmp_path, monkeypatch
+):
+    # The app's backend is killed on quit (taskkill on Windows), so it cannot
+    # remove its brain.json. A file left by a dead process means no Eigent.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
+    cli_dir = tmp_path / ".eigent" / "cli"
+    cli_dir.mkdir(parents=True)
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    (cli_dir / "brain.json").write_text(
+        json.dumps({"host": "127.0.0.1", "port": 5001, "pid": dead.pid}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(CliError) as exc_info:
+        resolve_connection()
+
+    assert exc_info.value.exit_code == 7
+    assert "EIGENT_CLI_ACCESS=1" in exc_info.value.message
+
+
+def test_connection_keeps_an_address_whose_process_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
+    cli_dir = tmp_path / ".eigent" / "cli"
+    cli_dir.mkdir(parents=True)
+    (cli_dir / "brain.json").write_text(
+        json.dumps({"host": "127.0.0.1", "port": 5007, "pid": os.getpid()}),
+        encoding="utf-8",
+    )
+
+    assert resolve_connection().base_url == "http://127.0.0.1:5007"
+
+
+def test_process_is_alive():
+    assert process_is_alive(os.getpid())
+    assert not process_is_alive(0)
+    assert not process_is_alive(-1)
 
 
 def test_requests_identify_the_cli(brain):
@@ -549,3 +595,23 @@ def test_usage_errors_exit_2(brain):
     code, _ = _run(brain, "answer", "run-1")
 
     assert code == 2
+
+
+def test_output_is_utf8_when_piped():
+    # Windows picks the ANSI code page for piped output; force UTF-8.
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    script = (
+        "import sys, click\n"
+        "from eigent_cli import main as m\n"
+        "m._use_utf8_output()\n"
+        "click.echo('任务 ✓')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        env=env,
+        cwd=Path(__file__).resolve().parents[2],
+        check=True,
+    )
+
+    assert result.stdout.decode("utf-8").strip() == "任务 ✓"

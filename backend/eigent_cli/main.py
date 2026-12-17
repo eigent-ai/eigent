@@ -616,7 +616,27 @@ def run(argv: list[str] | None = None, obj: Context | None = None) -> int:
     return result if isinstance(result, int) else 0
 
 
+def _use_utf8_output() -> None:
+    """Write UTF-8 even when Windows would pick a legacy code page.
+
+    Output piped to a file or another program on Windows uses the ANSI code
+    page (cp1252 and others), which mangles or rejects non-ASCII text such as
+    Task titles in Chinese.
+    """
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        encoding = (getattr(stream, "encoding", "") or "").lower()
+        if reconfigure is None or encoding.replace("-", "") == "utf8":
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
+    _use_utf8_output()
     sys.exit(run(argv))
 
 
