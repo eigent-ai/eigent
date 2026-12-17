@@ -13,6 +13,7 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import json
+import logging
 import subprocess
 import threading
 import time
@@ -323,14 +324,18 @@ def test_with_auto_launch_off_an_existing_browser_is_still_found(
 
 
 @pytest.mark.unit
-def test_looking_for_a_browser_launches_none(launcher):
+def test_looking_for_a_browser_launches_none(launcher, caplog):
     launcher.behaviour = "ready"
 
-    assert (
-        browser_launcher.ensure_cdp_browser_endpoint(9222, launch=False)
-        is None
-    )
+    with caplog.at_level(logging.INFO, logger="browser_launcher"):
+        assert (
+            browser_launcher.ensure_cdp_browser_endpoint(9222, launch=False)
+            is None
+        )
+
     assert launcher.launches == []
+    # No browser open yet is normal for a Task that does not browse.
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 @pytest.mark.unit

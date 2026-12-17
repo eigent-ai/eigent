@@ -667,6 +667,14 @@ def ensure_cdp_browser_endpoint(
             continue
         return None
 
+    if not launch:
+        # Not a failure: the caller opens a browser later if a Task needs one.
+        logger.info(
+            "[BROWSER LAUNCHER] No browser is open yet on ports %s-%s",
+            preferred_port,
+            FALLBACK_CDP_PORT_END,
+        )
+        return None
     logger.error(
         "[BROWSER LAUNCHER] No available CDP browser port in %s-%s",
         preferred_port,
