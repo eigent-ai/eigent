@@ -217,6 +217,44 @@ def test_new_session_resolves_everything_the_renderer_would_send(
     ).read_text(encoding="utf-8")
 
 
+def test_a_direct_workforce_run_starts_its_own_plan(
+    journal, model, space, monkeypatch
+):
+    from starlette.requests import Request
+
+    from app.controller import chat_controller
+
+    seen = []
+
+    async def fake_post(chat, request):
+        seen.append((chat.session_mode, request.state.auto_start_plan))
+        return SimpleNamespace(body_iterator=None)
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(chat_controller, "post", fake_post)
+    monkeypatch.setattr(service, "_retire_idle_consumer", nothing)
+    monkeypatch.setattr(service, "_detach", nothing)
+    monkeypatch.setattr(service.DISPATCHER, "track", lambda project_id: None)
+    # What the HTTP route hands over for `eigent run --mode workforce`.
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/v1/tasks", "headers": []}
+    )
+
+    result = _run(
+        start_task(
+            request,
+            prompt="Plan a trip",
+            space_root_path=str(space),
+            session_mode="workforce",
+        )
+    )
+
+    assert result["status"] == "started"
+    assert seen == [("workforce", True)]
+
+
 @pytest.mark.parametrize(
     ("kwargs", "code"),
     [

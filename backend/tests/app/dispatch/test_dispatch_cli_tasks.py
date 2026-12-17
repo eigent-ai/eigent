@@ -18,9 +18,13 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from starlette.requests import Request
 
+from app.controller import chat_controller
+from app.dispatch import service
 from app.dispatch.service import internal_request, list_queued_tasks
 from app.run_journal.runtime import run_journal_scope
 from app.run_journal.store import SQLiteRunJournal
@@ -54,8 +58,54 @@ def test_queued_tasks_of_a_session_are_listed(journal):
     assert asyncio.run(list_queued_tasks("proj-3")) == []
 
 
-def test_brain_started_tasks_start_their_own_plan():
-    request = internal_request()
+@pytest.fixture
+def chat_route(monkeypatch):
+    """Record the request /chat admission gets, instead of running it."""
 
+    seen: list[Request] = []
+
+    async def fake_post(chat, request):
+        seen.append(request)
+        return SimpleNamespace(body_iterator=None)
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(chat_controller, "post", fake_post)
+    monkeypatch.setattr(service, "_retire_idle_consumer", nothing)
+    monkeypatch.setattr(service, "_detach", nothing)
+    monkeypatch.setattr(service.DISPATCHER, "track", lambda project_id: None)
+    return seen
+
+
+def cli_http_request() -> Request:
+    """The request of a direct ``eigent run``, as the HTTP route gets it."""
+
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/tasks",
+            "headers": [],
+            "query_string": b"",
+            "client": ("127.0.0.1", 50000),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "make_request",
+    [cli_http_request, internal_request],
+    ids=["direct run", "queued task"],
+)
+def test_brain_started_tasks_start_their_own_plan(chat_route, make_request):
+    asyncio.run(
+        service._admit(SimpleNamespace(project_id="proj-1"), make_request())
+    )
+
+    (request,) = chat_route
     assert request.state.auto_start_plan is True
-    assert request.state.channel == "cli"
+
+
+def test_queued_tasks_are_admitted_on_the_cli_channel():
+    assert internal_request().state.channel == "cli"

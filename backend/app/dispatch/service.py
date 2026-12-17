@@ -104,9 +104,6 @@ def internal_request() -> Request:
             "state": {
                 "channel": "cli",
                 "hands": get_hands_for_channel("cli", None),
-                # No app confirms the workforce plan of a Task the Brain
-                # starts itself, so step_solve starts the plan on its own.
-                "auto_start_plan": True,
             },
         }
     )
@@ -212,6 +209,10 @@ async def _admit(chat: Chat, request: Request) -> None:
     # Imported late: the controller imports most of the Brain.
     from app.controller.chat_controller import post as admit_chat
 
+    # No app confirms the workforce plan of a Task the Brain starts, so
+    # step_solve starts the plan on its own. This holds for a direct
+    # ``eigent run`` as much as for a queued Task.
+    request.state.auto_start_plan = True
     await _retire_idle_consumer(chat.project_id)
     try:
         response = await admit_chat(chat, request)
