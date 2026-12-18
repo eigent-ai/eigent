@@ -13,7 +13,7 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 """``eigent install-path`` and ``eigent completion``.
 
-The CLI runs as ``python -m eigent_cli`` on the backend's Python. A launcher
+The CLI uses the backend Python interpreter in isolated mode. A launcher
 in ``~/.eigent/bin`` makes that one word, ``eigent``. The desktop app writes
 the launcher on every start; this command writes the same one for an install
 with no app, and puts its folder on PATH. Nothing here runs unless the user
@@ -56,9 +56,9 @@ def posix_launcher(python: str, backend: str) -> str:
             "#!/bin/sh",
             "# Written by eigent install-path. The Eigent app rewrites it on "
             "every start.",
-            f"EIGENT_CLI_BACKEND={_shell_quote(backend)}",
-            'export PYTHONPATH="$EIGENT_CLI_BACKEND${PYTHONPATH:+:$PYTHONPATH}"',
-            f'exec {_shell_quote(python)} -m eigent_cli "$@"',
+            f"exec {_shell_quote(python)} -I "
+            f"{_shell_quote(posixpath.join(backend, 'eigent_cli', '__main__.py'))}"
+            ' "$@"',
             "",
         ]
     )
@@ -73,9 +73,8 @@ def windows_launcher(python: str, backend: str) -> str:
             "@echo off",
             "rem Written by eigent install-path. The Eigent app rewrites it "
             "on every start.",
-            "setlocal",
-            f'set "PYTHONPATH={escape(backend)};%PYTHONPATH%"',
-            f'"{escape(python)}" -m eigent_cli %*',
+            "setlocal DisableDelayedExpansion",
+            f'"{escape(python)}" -I "{escape(backend)}\\eigent_cli\\__main__.py" %*',
             "exit /b %ERRORLEVEL%",
             "",
         ]
@@ -207,6 +206,14 @@ def install_path(ctx: Context) -> None:
 
     launcher = launcher_path()
     wrote = not launcher.exists()
+    if not wrote and launcher.is_file() and not launcher.is_symlink():
+        # Upgrade our old source launcher without replacing other commands.
+        with launcher.open("rb") as stream:
+            header = stream.read(512)
+        wrote = (
+            b"Written by eigent install-path." in header
+            and b"PYTHONPATH" in header
+        )
     if wrote:
         launcher = write_launcher()
     folder = str(launcher.parent)

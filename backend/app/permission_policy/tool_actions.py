@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from app.permission_policy.models import ActionDescriptor
+from app.permission_policy.protected import is_protected_path
 from app.run_policy import ToolSafetyClass
 from app.workspace_config import canonical_json
 
@@ -379,7 +380,9 @@ def _looks_like_filesystem_path(value: str) -> bool:
         return False
     normalized = text.replace("\\", "/")
     lowered_name = Path(normalized).name.lower()
-    if _is_control_plane_filename(lowered_name):
+    if (
+        lowered_name.startswith(".") and not any(c.isspace() for c in text)
+    ) or _is_control_plane_filename(lowered_name):
         return True
     if lowered_name in _AUTO_EXECUTED_WORKSPACE_FILENAMES:
         return True
@@ -430,6 +433,11 @@ def _filesystem_path_values(arguments: dict[str, Any]) -> tuple[str, ...]:
         _normalized_argument_key(key) for key in (*_COMMAND_KEYS, *_URL_KEYS)
     }
     for key, value in _argument_string_leaves(arguments):
+        if (
+            value.lower().startswith("file:")
+            and key not in _NON_PATH_VALUE_KEYS
+        ):
+            values.append(value)
         if key in _NON_PATH_VALUE_KEYS or key in command_keys:
             continue
         if _looks_like_filesystem_key(key) or _looks_like_filesystem_path(
@@ -773,6 +781,22 @@ def _external_tool_obvious_risk_tags(
     return frozenset(tags)
 
 
+def _protected_command_target(
+    words: tuple[str, ...], root: Path | None
+) -> bool:
+    directory = root
+    for segment in _expanded_shell_words(words):
+        for word in segment:
+            operand = word.split("=", 1)[-1].strip("()<>;'\"")
+            if operand and is_protected_path(operand, directory):
+                return True
+        if len(segment) > 1 and segment[0] in {"cd", "pushd"}:
+            directory = (directory or Path.cwd()) / Path(
+                os.path.expandvars(segment[-1])
+            ).expanduser()
+    return False
+
+
 def _risk_tags(
     *,
     tool_name: str,
@@ -780,6 +804,10 @@ def _risk_tags(
     arguments: dict[str, Any],
     workspace_root: str | Path | None,
 ) -> tuple[str, ...]:
+    paths = _filesystem_path_values(arguments)
+    tags: set[str] = set()
+    if any(is_protected_path(path, workspace_root) for path in paths):
+        tags.add("protected_resource")
     if operation not in {
         "filesystem.write",
         "filesystem.delete",
@@ -788,20 +816,23 @@ def _risk_tags(
         "connector.write",
         "skill.script.execute",
     }:
-        return ()
+        return tuple(tags)
     root = (
         Path(workspace_root).expanduser().resolve(strict=False)
         if workspace_root is not None
         else None
     )
-    tags: set[str] = set()
-    for raw_path in _filesystem_path_values(arguments):
-        expanded = Path(os.path.expandvars(raw_path)).expanduser()
-        candidate = (
-            expanded.resolve(strict=False)
-            if expanded.is_absolute() or root is None
-            else (root / expanded).resolve(strict=False)
-        )
+    for raw_path in paths:
+        try:
+            expanded = Path(os.path.expandvars(raw_path)).expanduser()
+            candidate = (
+                expanded.resolve(strict=False)
+                if expanded.is_absolute() or root is None
+                else (root / expanded).resolve(strict=False)
+            )
+        except (OSError, RuntimeError, ValueError):
+            tags.add("protected_resource")
+            continue
         parts = {part.lower() for part in candidate.parts}
         if root is None or not candidate.is_relative_to(root):
             tags.add("new_filesystem_root")
@@ -836,6 +867,11 @@ def _risk_tags(
         _command_word_sequences(arguments) if command_text else ()
     )
     if command_text:
+        if any(
+            _protected_command_target(words, root)
+            for words in command_sequences
+        ):
+            tags.add("protected_resource")
         if any(
             _is_control_plane_sequence(words) for words in command_sequences
         ):

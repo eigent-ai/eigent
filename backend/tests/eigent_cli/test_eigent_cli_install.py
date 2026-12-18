@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -84,8 +85,11 @@ def test_posix_launcher_runs_this_cli_on_this_python(home):
     assert target == home / ".eigent" / "bin" / "eigent"
     content = target.read_text(encoding="utf-8")
     assert content.startswith("#!/bin/sh\n")
-    assert f"EIGENT_CLI_BACKEND='{BACKEND}'" in content
-    assert f"exec '{sys.executable}' -m eigent_cli \"$@\"" in content
+    assert "PYTHONPATH" not in content
+    assert (
+        f"exec '{sys.executable}' -I '{BACKEND}/eigent_cli/__main__.py' \"$@\""
+        in content
+    )
     assert not list(target.parent.glob("*.tmp"))
 
 
@@ -95,8 +99,12 @@ def test_windows_launcher_passes_arguments_and_the_exit_code(home):
     assert target.name == "eigent.cmd"
     lines = target.read_bytes().decode("utf-8").split("\r\n")
     assert lines[0] == "@echo off"
-    assert f'set "PYTHONPATH={BACKEND};%PYTHONPATH%"' in lines
-    assert f'"{sys.executable}" -m eigent_cli %*' in lines
+    assert "setlocal DisableDelayedExpansion" in lines
+    assert "PYTHONPATH" not in "\n".join(lines)
+    assert (
+        rf'"{sys.executable}" -I "{BACKEND}\eigent_cli\__main__.py" %*'
+        in lines
+    )
     assert "exit /b %ERRORLEVEL%" in lines
 
 
@@ -104,11 +112,64 @@ def test_launchers_quote_awkward_paths():
     posix = install.posix_launcher(
         "/home/o'neil/python", "/opt/Eigent's/backend"
     )
-    assert "exec '/home/o'\\''neil/python' -m eigent_cli" in posix
-    assert "EIGENT_CLI_BACKEND='/opt/Eigent'\\''s/backend'" in posix
+    assert "exec '/home/o'\\''neil/python' -I" in posix
+    assert "'/opt/Eigent'\\''s/backend/eigent_cli/__main__.py'" in posix
 
     windows = install.windows_launcher(r"C:\100%me\python.exe", r"C:\b")
-    assert r'"C:\100%%me\python.exe" -m eigent_cli %*' in windows
+    assert (
+        r'"C:\100%%me\python.exe" -I "C:\b\eigent_cli\__main__.py" %*'
+        in windows
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX launcher")
+def test_launcher_isolates_imports_but_preserves_working_directory(home):
+    backend = home / "Eigent's backend"
+    package = backend / "eigent_cli"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "__main__.py").write_bytes(
+        (Path(BACKEND) / "eigent_cli" / "__main__.py").read_bytes()
+    )
+    (package / "main.py").write_text(
+        "import json, sys, os\n"
+        "def main():\n"
+        "    print(json.dumps([sys.flags.isolated, os.getcwd(), sys.argv[1:], sys.path]))\n"
+    )
+    workspace = home / "workspace"
+    workspace.mkdir()
+    extra = home / "extra"
+    extra.mkdir()
+    target = home / "eigent"
+    target.write_text(install.posix_launcher(sys.executable, str(backend)))
+    target.chmod(0o700)
+    result = subprocess.run(
+        [target, "run", "hello world"],
+        env={**os.environ, "PYTHONPATH": str(extra)},
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    isolated, cwd, args, paths = json.loads(result.stdout)
+    assert isolated == 1
+    assert Path(cwd).samefile(workspace)
+    assert args == ["run", "hello world"]
+    assert str(extra) not in paths and "" not in paths and cwd not in paths
+
+
+def test_install_path_updates_legacy_source_launcher(linux):
+    launcher = install.launcher_path()
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text(
+        "#!/bin/sh\n# Written by eigent install-path.\nexport PYTHONPATH=x\n"
+    )
+
+    assert _run("install-path") == 0
+
+    assert " -I " in launcher.read_text()
+    assert "PYTHONPATH" not in launcher.read_text()
 
 
 # -------------------------------------------------------- Windows PATH

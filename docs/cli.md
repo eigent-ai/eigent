@@ -64,19 +64,55 @@ CLI access is off by default. Turn on **Command line access** in
 `EIGENT_CLI_ACCESS=1` to `~/.eigent/.env`; you can also set it there or in
 your environment.)
 
+![Command line access in Settings with the restart reminder](assets/cli-access.png)
+
 ```bash
 eigent status                 # Is Eigent up, which Sessions need you
 eigent tasks                  # Active Tasks
 eigent follow TASK_ID         # Timeline until the Task ends
 eigent answer TASK_ID "use the docs folder"
-eigent approve TASK_ID --scope once
-eigent deny TASK_ID
+eigent approve TASK_ID        # Review an eligible file write
+eigent deny TASK_ID           # Reject a pending action
 eigent stop TASK_ID
 ```
 
-Anything that can read `~/.eigent/cli/token` as your user can approve or stop
-your Tasks, including an agent with a terminal. Leave CLI access off when you
-do not use it.
+Other programs running under your OS account can use the same CLI access.
+Leave it off when you do not need it. Restarting Eigent rotates the token.
+To limit a terminal to monitoring, set `EIGENT_CLI_SCOPES=read` in
+`~/.eigent/.env` and restart Eigent. See the
+[scope reference](../backend/README.md#command-line-client-eigent) for other options.
+
+## Permissions and protected files
+
+Each new CLI Task uses the permission mode you selected in Desktop for the
+same folder. Eigent checks the saved Space binding, folder identity and
+account that set the mode. **Full access** lets the agent perform ordinary
+actions without asking. **Read only**, **Ask me first** and **Approve
+for me** use the same rules as in Desktop. A change applies to the next
+Task. Continuing an interrupted Task preserves its original mode.
+
+For a new folder, or if Eigent cannot identify a unique matching Space, it
+asks for approval by default. A matching Read only restriction takes
+precedence. CLI Sessions keep their own history and never copy a Desktop
+account's credentials or saved approval rules.
+
+All modes apply the same protected list. File tools skip protected results in
+searches and refuse direct access, including through symlinks. CLI attachments
+and explicit shell targets are checked too. The
+[default list](../backend/app/permission_policy/protected.py) includes
+
+- Eigent settings, local credentials, CLI state, Space bindings and the Task journal
+- environment files such as `.env` and `.env.local`, SSH and GPG directories,
+  private key files, shell histories and common password stores
+- cloud, Kubernetes, Git, Docker and package registry credentials
+
+Example templates such as `.env.example` in a project remain readable.
+Agent terminals filter inherited API keys, tokens, passwords and authentication
+handles. Explicitly authorized Workspace Bundle secrets remain available to
+their designated processes. These checks cover known locations and tool
+arguments. A native process running under your OS account can still access
+other data as that account. Use a separate OS account or isolated environment
+for untrusted code.
 
 ## With no app open
 
@@ -108,9 +144,17 @@ eigent brain stop                                    # Stop the background Eigen
 ```
 
 - A new Session uses one agent. Pass `--mode workforce` for a team of agents.
-- The same folder is always the same Space, so "allow for this Space"
-  approvals carry over between runs.
-- Sessions started this way are not listed in the app.
+- A background instance enables CLI access for its lifetime. Use
+  `eigent brain stop` when finished.
+- Command-line Sessions stay local and are absent from the Desktop Session
+  list. Their Task events and artifacts are excluded from account sync.
+  Running a Task can still send data to its configured model and tools.
+- Queued Tasks pause while CLI dispatch is disabled or when the provider,
+  model or endpoint changes. Run `eigent tasks --session SESSION_ID` to
+  see the reason. Restore the original settings to continue or use
+  `eigent stop TASK_ID --queued` to cancel. For older Tasks without saved
+  model settings, resend the same message and attachments in the same
+  Session with `--request-id TASK_ID` to confirm the current settings.
 - Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
   uses it (with CLI access on) instead of starting a second one.
 
@@ -135,20 +179,24 @@ then its events, unchanged.
 | 6         | Task interrupted (resume with `eigent resume`) |
 | 7         | Cannot reach or sign in to Eigent              |
 
-When no one is at the terminal, a Task that needs an answer or an approval
-makes `run` exit with code 3 and print the request. Your script decides:
+When a Task needs input, `run` exits with code 3 in scripts. Review
+`pending_interactions` in `eigent --json show TASK_ID` before responding.
+Check the proposed action and target. Use the interaction ID and, for
+approvals and denials, the action digest from the same request.
 
 ```bash
-eigent --json run "Run the test suite" --space . > out.jsonl
-if [ $? -eq 3 ]; then
-  TASK=$(head -n 1 out.jsonl | python -c 'import json,sys; print(json.load(sys.stdin)["task_id"])')
-  eigent approve "$TASK" --scope run
-  eigent follow "$TASK"
-fi
+eigent --json show TASK_ID
+eigent answer TASK_ID "use the docs folder" --interaction QUESTION_ID
+eigent approve TASK_ID --interaction APPROVAL_ID --action-digest DIGEST
+eigent follow TASK_ID
 ```
 
-There is no flag that approves everything. What a Task may do without asking
-is the Space's permission setting.
+The terminal can approve one routine file write inside the workspace when
+`cli_can_approve` is true. Other approvals and persistent grants require
+Desktop review. For a CLI-only Session, deny the action or stop the Task
+if that review is unavailable. A pending request never grants permission
+by itself. A conflicting recorded decision exits with code 1. Inspect the
+current Task before retrying.
 
 ## Files it keeps
 
@@ -156,7 +204,7 @@ is the Space's permission setting.
 | -------------------------- | ----------------------------------------------- |
 | `~/.eigent/bin/eigent`     | The launcher                                    |
 | `~/.eigent/.env`           | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
-| `~/.eigent/cli/token`      | Token for the Eigent on this machine            |
+| `~/.eigent/cli/token`      | Fresh token for this instance of Eigent         |
 | `~/.eigent/cli/brain.json` | Where the Eigent on this machine listens        |
 | `~/.eigent/cli/brain.log`  | Log of a background Eigent                      |
 

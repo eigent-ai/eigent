@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import uuid
@@ -60,6 +61,15 @@ START_TIMEOUT_SECONDS = 180.0
 # the same request id, so Eigent starts the Task at most once.
 START_TRIES = 3
 SESSION_MODES = ("single-agent", "workforce")
+DESKTOP_APPROVAL_REQUIRED = (
+    "This action needs Desktop approval. If the Task isn't available in "
+    "the app, you can wait, deny the action or stop the Task."
+)
+ANSWER_TYPES = {"question", "choice"}
+DESKTOP_REVIEW_REQUIRED = (
+    "This request needs Desktop review. If the Task isn't available "
+    "in the app, you can wait or stop the Task."
+)
 
 ClientFactory = Callable[[], BrainClient]
 
@@ -88,9 +98,8 @@ pass_context = click.make_pass_decorator(Context)
 @click.option(
     "--url",
     envvar="EIGENT_BRAIN_URL",
-    help="Eigent address, e.g. http://127.0.0.1:5001. Defaults to the one "
-    "Eigent publishes in "
-    "~/.eigent/cli/brain.json.",
+    help="Require the local address published in ~/.eigent/cli/brain.json, "
+    "e.g. http://127.0.0.1:5001.",
 )
 @click.option(
     "--json",
@@ -125,11 +134,12 @@ def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
 # ---------------------------------------------------------------- helpers
 
 
-def _pending_interactions(
-    client: BrainClient, run_id: str
+def _interactions(
+    client: BrainClient, run_id: str, *, include_closed: bool = False
 ) -> list[dict[str, Any]]:
     body = client.get(
-        f"/runs/{run_id}/interactions", params={"status": "pending"}
+        f"/runs/{run_id}/interactions",
+        params={"status": "all" if include_closed else "pending"},
     )
     items = body.get("interactions") if isinstance(body, dict) else None
     return [item for item in items or [] if isinstance(item, dict)]
@@ -145,11 +155,12 @@ def _pick_interaction(
         for item in items:
             if item.get("interaction_id") == interaction_id:
                 return item
-        raise CliError(f"No pending request {interaction_id!r} on this Task.")
+        raise CliError(f"No request {interaction_id!r} on this Task.")
     wanted = [
         item
         for item in items
-        if (item.get("interaction_type") == "approval") == approval
+        if item.get("interaction_type")
+        in ({"approval"} if approval else ANSWER_TYPES)
     ]
     kind = "approval" if approval else "question"
     if not wanted:
@@ -163,18 +174,70 @@ def _pick_interaction(
     return wanted[0]
 
 
+def _confirm_request(
+    interaction: dict[str, Any],
+    interaction_id: str | None,
+    decision: dict[str, Any],
+    action_digest: str | None = None,
+) -> None:
+    """Bind a decision to the reviewed request, or offer a fresh review."""
+
+    approval = interaction.get("interaction_type") == "approval"
+    if approval:
+        if (
+            decision.get("decision") == "approved"
+            and interaction.get("status") in {"requested", "presented"}
+            and interaction.get("cli_can_approve") is not True
+        ):
+            raise CliError(DESKTOP_APPROVAL_REQUIRED)
+        current = interaction.get("action_digest")
+        if not current or (
+            action_digest is not None and action_digest != current
+        ):
+            raise CliError("The action changed. Review this Task again.")
+    if interaction_id and (not approval or action_digest):
+        return
+    if not _attached_to_terminal():
+        required = "--interaction ID"
+        if approval:
+            required += " and --action-digest DIGEST"
+        raise CliError(
+            "Review the request with eigent --json show TASK_ID "
+            f"and supply {required}."
+        )
+    review = {
+        key: interaction.get(key)
+        for key in ("interaction_id", "request", "options", "action_digest")
+        if interaction.get(key)
+    }
+    click.echo(json.dumps(review, indent=2), err=True)
+    prompt = (
+        "Approve this workspace file write once?"
+        if decision.get("decision") == "approved"
+        else f"Submit {json.dumps(decision)} for this request?"
+    )
+    click.confirm(
+        prompt,
+        default=False,
+        abort=True,
+        err=True,
+    )
+
+
 def _decide(
     client: BrainClient,
     run_id: str,
     interaction: dict[str, Any],
     decision: dict[str, Any],
 ) -> dict[str, Any]:
+    # An explicit retry may find a committed decision. Report it without
+    # posting again or switching to another pending request on this Task.
+    if interaction.get("status") not in {"requested", "presented"}:
+        return interaction
     body: dict[str, Any] = {
         "decision_request_id": f"cli-{uuid.uuid4()}",
         "decision": decision,
         "expected_version": int(interaction.get("version") or 0),
-        "actor_type": "user",
-        "source": "desktop",
     }
     if interaction.get("interaction_type") == "approval":
         body["action_digest"] = interaction.get("action_digest")
@@ -185,15 +248,40 @@ def _decide(
     )
 
 
-def _report_decision(ctx: Context, receipt: Any, verb: str) -> None:
+def _report_decision(
+    ctx: Context,
+    receipt: dict[str, Any],
+    interaction: dict[str, Any],
+    decision: dict[str, Any],
+    verb: str,
+) -> None:
     if ctx.as_json:
         ctx.emit(receipt)
-        return
-    status = receipt.get("status") if isinstance(receipt, dict) else None
-    if status == "resolved":
+    if not isinstance(receipt, dict) or (
+        receipt.get("interaction_id") != interaction["interaction_id"]
+    ):
+        raise CliError("Could not verify which request was resolved.")
+    status = receipt.get("status")
+    if status != "resolved":
+        raise CliError(f"The request is {status or 'unconfirmed'}.")
+    actual = receipt.get("response")
+    if not isinstance(actual, dict):
+        raise CliError("Could not verify the recorded decision.")
+    if "decision" in decision:
+        if receipt.get("action_digest") != interaction["action_digest"]:
+            raise CliError(
+                "The recorded action differs from the one reviewed."
+            )
+        outcome = actual.get("decision")
+        scope = actual.get("scope", "once")
+        if outcome != decision["decision"] or scope != decision["scope"]:
+            raise CliError(
+                f"Decision conflict. Recorded {outcome!r} with scope {scope!r}."
+            )
+    elif actual != decision:
+        raise CliError("A different answer was recorded.")
+    if not ctx.as_json:
         click.echo(f"{verb}.")
-    else:
-        click.echo(f"{verb}. The request is now {status or 'unknown'}.")
 
 
 def _is_console(stream: Any) -> bool:
@@ -318,6 +406,8 @@ def tasks(
             f"{status_word(run.get('status')):<17} "
             f"{format_time(run.get('updated_at'))}"
         )
+        if run.get("paused_reason"):
+            click.echo(f"  Paused. {run['paused_reason']}")
 
 
 @cli.command()
@@ -329,7 +419,7 @@ def show(ctx: Context, task_id: str) -> None:
     with ctx.client() as client:
         run = client.get(f"/runs/{task_id}")
         pending = (
-            _pending_interactions(client, task_id)
+            _interactions(client, task_id)
             if run.get("status") == "waiting_for_user"
             else []
         )
@@ -349,7 +439,25 @@ def show(ctx: Context, task_id: str) -> None:
     click.echo(f"Started   {format_time(run.get('created_at'))}")
     click.echo(f"Updated   {format_time(run.get('updated_at'))}")
     for item in pending:
-        click.echo(f"  {interaction_summary(item)}")
+        _show_request(item)
+
+
+def _show_request(item: dict[str, Any], *, err: bool = False) -> None:
+    click.echo(f"  {interaction_summary(item)}", err=err)
+    if item.get("interaction_type") == "approval":
+        if item.get("cli_can_approve") is True:
+            request = item.get("request") or {}
+            action = request.get("action") or {}
+            targets = action.get("target_resources")
+            if isinstance(targets, list) and len(targets) == 1:
+                click.echo(
+                    f"  Workspace file: {json.dumps(targets[0])}", err=err
+                )
+        click.echo(f"  Action digest: {item.get('action_digest')}", err=err)
+        if item.get("cli_can_approve") is not True:
+            click.echo(f"  {DESKTOP_APPROVAL_REQUIRED}", err=err)
+    elif item.get("interaction_type") not in ANSWER_TYPES:
+        click.echo(f"  {DESKTOP_REVIEW_REQUIRED}", err=err)
 
 
 def _exit_for_run(
@@ -372,7 +480,7 @@ def _exit_for_run(
 
 
 def _waiting_exit(ctx: Context, client: BrainClient, task_id: str) -> bool:
-    pending = _pending_interactions(client, task_id)
+    pending = _interactions(client, task_id)
     if not pending:
         return False
     if ctx.as_json:
@@ -380,10 +488,10 @@ def _waiting_exit(ctx: Context, client: BrainClient, task_id: str) -> bool:
     else:
         click.echo("Waiting for you:", err=True)
         for item in pending:
-            click.echo(f"  {interaction_summary(item)}", err=True)
+            _show_request(item, err=True)
         click.echo(
-            f'Answer with: eigent answer {task_id} "..." or '
-            f"eigent approve {task_id}",
+            "Use --interaction ID with your decision. Include "
+            "--action-digest DIGEST when you approve or deny an action.",
             err=True,
         )
     return True
@@ -419,6 +527,7 @@ def follow(
     """
 
     with ctx.client() as client:
+        _wait_until_started(ctx, client, task_id)
         _follow_task(
             ctx,
             client,
@@ -519,7 +628,7 @@ def _follow_task(
 @click.option(
     "--interaction",
     "interaction_id",
-    help="Which question, when the Task has more than one.",
+    help="Question ID from eigent show. Required in scripts.",
 )
 @pass_context
 def answer(
@@ -535,7 +644,9 @@ def answer(
         raise click.UsageError("Give either an answer TEXT or --option.")
     with ctx.client() as client:
         interaction = _pick_interaction(
-            _pending_interactions(client, task_id),
+            _interactions(
+                client, task_id, include_closed=bool(interaction_id)
+            ),
             interaction_id=interaction_id,
             approval=False,
         )
@@ -544,9 +655,12 @@ def answer(
                 "That request is an approval. Use eigent approve or "
                 "eigent deny."
             )
+        if interaction.get("interaction_type") not in ANSWER_TYPES:
+            raise CliError(DESKTOP_REVIEW_REQUIRED)
         decision = {"option_id": option_id} if option_id else {"reply": text}
+        _confirm_request(interaction, interaction_id, decision)
         receipt = _decide(client, task_id, interaction, decision)
-    _report_decision(ctx, receipt, "Answer sent")
+    _report_decision(ctx, receipt, interaction, decision, "Answer sent")
 
 
 def _approval_command(approved: bool):
@@ -555,25 +669,33 @@ def _approval_command(approved: bool):
     @click.argument("task_id")
     @click.option(
         "--scope",
-        type=click.Choice(["once", "run", "space"]),
+        metavar="once",
         default="once",
         show_default=True,
-        help="once: this action only. run: the rest of this Task. "
-        "space: future Tasks in this Space too. Only scopes the request "
-        "offers are accepted.",
+        help="Command line decisions apply to this action only.",
     )
     @click.option(
         "--interaction",
         "interaction_id",
-        help="Which approval, when the Task has more than one.",
+        help="Approval ID from eigent show. Required in scripts.",
+    )
+    @click.option(
+        "--action-digest",
+        help="Reviewed action digest from eigent show. Required in scripts.",
     )
     @pass_context
     def command(
-        ctx: Context, task_id: str, scope: str, interaction_id: str | None
+        ctx: Context,
+        task_id: str,
+        scope: str,
+        interaction_id: str | None,
+        action_digest: str | None,
     ) -> None:
         with ctx.client() as client:
             interaction = _pick_interaction(
-                _pending_interactions(client, task_id),
+                _interactions(
+                    client, task_id, include_closed=bool(interaction_id)
+                ),
                 interaction_id=interaction_id,
                 approval=True,
             )
@@ -582,25 +704,36 @@ def _approval_command(approved: bool):
                     "That request is a question. Use eigent answer."
                 )
             request = interaction.get("request") or {}
-            offered = request.get("allowed_scopes") or ["once"]
+            offered = request.get("allowed_scopes", ["once"])
+            if scope != "once":
+                raise CliError(
+                    f"Scope {scope!r} is not offered on the command line. "
+                    "Use --scope once."
+                )
             if scope not in offered:
                 raise CliError(
                     f"Scope {scope!r} is not offered for this approval. "
                     f"Offered: {', '.join(map(str, offered))}."
                 )
-            receipt = _decide(
-                client,
-                task_id,
-                interaction,
-                {
-                    "decision": "approved" if approved else "rejected",
-                    "scope": scope,
-                },
+            decision = {
+                "decision": "approved" if approved else "rejected",
+                "scope": scope,
+            }
+            _confirm_request(
+                interaction, interaction_id, decision, action_digest
             )
-        _report_decision(ctx, receipt, "Approved" if approved else "Denied")
+            receipt = _decide(client, task_id, interaction, decision)
+        _report_decision(
+            ctx,
+            receipt,
+            interaction,
+            decision,
+            "Approved" if approved else "Denied",
+        )
 
     command.__doc__ = (
-        "Approve the action a Task is waiting on."
+        "Approve one routine file write inside the workspace. "
+        "Other actions need Desktop approval."
         if approved
         else "Deny the action a Task is waiting on."
     )
@@ -613,11 +746,21 @@ deny = _approval_command(False)
 
 @cli.command()
 @click.argument("task_id")
+@click.option(
+    "--queued", is_flag=True, help="Cancel a pending Task before it starts."
+)
 @pass_context
-def stop(ctx: Context, task_id: str) -> None:
-    """Stop a running Task."""
+def stop(ctx: Context, task_id: str, queued: bool) -> None:
+    """Stop a running or queued Task."""
 
     with ctx.client() as client:
+        if queued:
+            result = client.post(f"/v1/tasks/{task_id}/cancel")
+            if ctx.as_json:
+                ctx.emit(result)
+            else:
+                click.echo("Queued Task cancelled.")
+            return
         run = client.get(f"/runs/{task_id}")
         if run.get("status") in TERMINAL_STATUS_EXIT:
             message = f"Task already {status_word(run['status']).lower()}."
@@ -651,11 +794,8 @@ def _client_for_start(ctx: Context, *, start: bool) -> BrainClient:
 
     if ctx.client_factory is not None:
         return ctx.client()
-    try:
-        connection = resolve_connection(ctx.url)
-    except CliError:
-        connection = None
-    if connection is not None and background.is_reachable(connection):
+    connection = background.find_running(ctx.url)
+    if connection is not None:
         return BrainClient(connection)
     if not start or ctx.url:
         raise CliError(
@@ -705,13 +845,21 @@ def _report_started(ctx: Context, result: dict[str, Any]) -> None:
         )
 
 
-def _wait_until_started(client: BrainClient, task_id: str) -> None:
+def _wait_until_started(
+    ctx: Context, client: BrainClient, task_id: str
+) -> None:
     """Block while a Task is still queued behind another one."""
 
     while True:
         task = client.get(f"/v1/tasks/{task_id}")
         if not task.get("queued"):
             return
+        if task.get("paused_reason"):
+            if ctx.as_json:
+                ctx.emit({"control": "task_paused", **task})
+            raise CliError(
+                f"Task is paused. {task['paused_reason']}", EXIT_WAITING
+            )
         if task.get("status") != "queued":
             reason = task.get("terminal_reason")
             raise CliError(
@@ -750,7 +898,7 @@ def _start_and_follow(
         return
     task_id = str(result["task_id"])
     if result.get("status") == "queued":
-        _wait_until_started(client, task_id)
+        _wait_until_started(ctx, client, task_id)
     _follow_task(
         ctx,
         client,
@@ -1054,6 +1202,11 @@ def run(argv: list[str] | None = None, obj: Context | None = None) -> int:
     """Run one command and return its exit code."""
 
     try:
+        if os.environ.get("EIGENT_AGENT_PROCESS") == "1":
+            raise CliError(
+                "Open a separate terminal to control Eigent.",
+                EXIT_UNREACHABLE,
+            )
         result = cli.main(
             args=argv, prog_name="eigent", standalone_mode=False, obj=obj
         )

@@ -56,9 +56,7 @@ export function posixLauncher(pythonPath: string, backendPath: string): string {
   return [
     '#!/bin/sh',
     '# Written by the Eigent app on every start. Do not edit: changes are lost.',
-    `EIGENT_CLI_BACKEND=${shellQuote(backendPath)}`,
-    'export PYTHONPATH="$EIGENT_CLI_BACKEND${PYTHONPATH:+:$PYTHONPATH}"',
-    `exec ${shellQuote(pythonPath)} -m eigent_cli "$@"`,
+    `exec ${shellQuote(pythonPath)} -I ${shellQuote(path.posix.join(backendPath, 'eigent_cli', '__main__.py'))} "$@"`,
     '',
   ].join('\n');
 }
@@ -73,9 +71,8 @@ export function windowsLauncher(
   return [
     '@echo off',
     'rem Written by the Eigent app on every start. Do not edit: changes are lost.',
-    'setlocal',
-    `set "PYTHONPATH=${escape(backendPath)};%PYTHONPATH%"`,
-    `"${escape(pythonPath)}" -m eigent_cli %*`,
+    'setlocal DisableDelayedExpansion',
+    `"${escape(pythonPath)}" -I "${escape(backendPath)}\\eigent_cli\\__main__.py" %*`,
     'exit /b %ERRORLEVEL%',
     '',
   ].join('\r\n');
@@ -89,7 +86,9 @@ export function writeCliLauncher(options: CliLauncherOptions): string | null {
   const platform = options.platform ?? process.platform;
   const binDir = options.binDir ?? cliLauncherDir();
   if (
-    !fs.existsSync(path.join(options.backendPath, 'eigent_cli')) ||
+    !fs.existsSync(
+      path.join(options.backendPath, 'eigent_cli', '__main__.py')
+    ) ||
     !fs.existsSync(options.pythonPath)
   ) {
     return null;

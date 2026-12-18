@@ -39,13 +39,29 @@ open. In the app, CLI access is off by default. Turn it on with
 **Command line access** in Settings > General, or by setting
 `EIGENT_CLI_ACCESS=1` (in your environment or in `~/.eigent/.env`), and
 restart Eigent. An Eigent started by the CLI itself always has it on.
-Eigent then writes:
 
-- `~/.eigent/cli/token`: the token the CLI sends. It works only on Task routes
-  and only from this machine. Anything that can read this file as your user
-  can approve or stop your Tasks, so leave CLI access off when you do not use
-  it.
-- `~/.eigent/cli/brain.json`: the address the CLI connects to.
+The CLI verifies the published local instance before each authenticated
+request. `~/.eigent/cli/brain.json` stores discovery metadata and
+`~/.eigent/cli/token` holds a fresh token for this process. A supplied
+`--url`, `EIGENT_BRAIN_URL` or `EIGENT_CLI_TOKEN` must match the running
+instance. Requests use numeric loopback addresses and ignore proxy settings.
+
+You can restrict the operations available to programs running under your
+OS account. Set `EIGENT_CLI_SCOPES` to a comma-separated list and restart.
+An unset list enables all five grants when command line access is on.
+An unknown scope disables CLI access for that startup.
+
+| Scope      | Operations                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `read`     | Inspect Tasks, queues, events and pending requests                                        |
+| `dispatch` | Start, queue and resume CLI Tasks                                                         |
+| `decide`   | Answer questions, select options, deny actions and approve individual routine file writes |
+| `cancel`   | Stop a Task or cancel a queued CLI Task                                                   |
+| `shutdown` | Stop the CLI-started instance                                                             |
+
+Use `read` alone for monitoring or `read,dispatch` to start and follow Tasks.
+Many commands read the current Task before submitting changes. Keep
+`shutdown` for a background instance you need to stop from the CLI.
 
 ```bash
 uv run python -m eigent_cli status            # Is Eigent up, which Sessions need you
@@ -89,28 +105,30 @@ uv run python -m eigent_cli brain stop
   | `EIGENT_MODEL_API_KEY`  | `sk-...`                    | Optional when `EIGENT_MODEL_API_URL` set |
   | `EIGENT_MODEL_API_URL`  | `http://localhost:11434/v1` | Only for compatible or local endpoints   |
 
-- **Space.** `--space DIR` is the folder the Task works in. The same folder is
-  always the same Space, so approvals given "for this Space" carry over.
+- **Space.** `--space DIR` sets the working folder. New Tasks use the
+  [Desktop permission mode and protected list](../docs/cli.md#permissions-and-protected-files)
+  for a verified folder. The default is to request approval.
 
 - **Session.** A new Session is created on the first `run`; its ID is printed.
   `--session ID` and `send` continue it. While a Task is running, the next
-  message waits in a durable queue and starts when that Task ends.
+  message waits in a durable queue. Dispatch pauses when access is off or
+  the configured model destination changes. Use `stop TASK_ID --queued` to
+  cancel a pending Task. CLI Sessions stay out of account sync.
 
 - **Mode.** A new Session uses one agent unless you pass `--mode workforce`.
 
-- **Approvals.** What a Task may do without asking is the Space's permission
-  profile; the default is to ask. With no one at the terminal, `run` exits `3`
-  and prints the request, and a script can call `approve`, `deny` or `answer`.
+- **Approvals.** Scripts must pass the reviewed `--interaction` ID to
+  `answer`, `approve` and `deny`. Both approval commands also require the
+  corresponding `--action-digest`. See the [script examples](../docs/cli.md#scripts).
+  Higher-impact actions require Desktop review when the policy asks.
 
 - **One Eigent per data folder.** A background Eigent refuses to start when
   another one is already using `~/.eigent/run-journal.sqlite3`. Sessions
   started from the command line are not listed in the app.
 
-- **Only the CLI.** An Eigent started by `brain start` (or by `run` when none
-  is running) answers only requests from this machine that carry the CLI
-  token, on every route. `GET /health` is the one exception, so the CLI can see
-  whether Eigent is up. It allows no browser origin unless
-  `EIGENT_CORS_ORIGINS` names one.
+- **Background access.** An instance started by the CLI accepts only
+  authorized local CLI operations and a basic health probe. It defaults
+  to no browser origins.
 
 RemoteHands config file example:
 

@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ import pytest
 
 from eigent_cli import brain as background, main as cli_main
 from eigent_cli.client import BrainClient, CliError, Connection
+from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 from eigent_cli.main import Context, run
 
 TOKEN = "t" * 43
@@ -73,6 +75,16 @@ class FakeBrain:
         self.shutdowns = 0
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if CHALLENGE_HEADER in request.headers:
+            assert request.url.path == "/health"
+            assert "X-Eigent-CLI-Token" not in request.headers
+            proof = instance_proof(
+                TOKEN,
+                request.headers[CHALLENGE_HEADER],
+                os.getpid(),
+                request.url.port,
+            )
+            return httpx.Response(200, headers={PROOF_HEADER: proof})
         self.requests.append(request)
         path = request.url.path
         if path == "/health":
@@ -101,7 +113,12 @@ class FakeBrain:
                 },
             )
         if path == "/v1/tasks/task-1":
-            return httpx.Response(200, json=self.task_states.pop(0))
+            state = (
+                self.task_states.pop(0)
+                if self.task_states
+                else {"queued": False}
+            )
+            return httpx.Response(200, json=state)
         if path == "/v1/tasks/task-1/resume":
             self.resumed.append(json.loads(request.content))
             self.run_status = "completed"
@@ -158,7 +175,7 @@ def no_sleep(monkeypatch):
 
 def _client(brain: FakeBrain) -> BrainClient:
     return BrainClient(
-        Connection(base_url=URL, token=TOKEN),
+        Connection(base_url=URL, token=TOKEN, pid=os.getpid()),
         transport=httpx.MockTransport(brain.handler),
     )
 
@@ -196,6 +213,21 @@ def test_run_exit_code_is_how_the_task_ended(brain, tmp_path):
     brain.streams = [_sse("run_event", _event(1, "run.failed"))]
 
     assert _run(brain, "run", "x", "--space", str(tmp_path)) == 1
+
+
+def test_follow_explains_a_paused_task_without_polling(brain, capsys):
+    brain.task_states = [
+        {
+            "queued": True,
+            "status": "queued",
+            "paused_reason": "Restore settings.",
+        }
+    ]
+    assert _run(brain, "follow", "task-1", as_json=True) == 3
+    out, err = capsys.readouterr()
+    assert json.loads(out)["control"] == "task_paused"
+    assert "Restore settings." in err
+    assert not brain.stream_cursors
 
 
 def test_run_json_prints_the_task_then_its_events_unchanged(
@@ -442,7 +474,9 @@ def test_brain_start_leaves_a_running_eigent_alone(monkeypatch, capsys):
     monkeypatch.setattr(
         background,
         "find_running",
-        lambda url=None: Connection(base_url=URL, token=TOKEN),
+        lambda url=None: Connection(
+            base_url=URL, token=TOKEN, pid=os.getpid()
+        ),
     )
     monkeypatch.setattr(
         background,
@@ -460,7 +494,7 @@ def test_brain_start_starts_one_when_nothing_runs(monkeypatch, capsys):
 
     def start(port: int | None = None) -> Connection:
         ports.append(port)
-        return Connection(base_url=URL, token=TOKEN)
+        return Connection(base_url=URL, token=TOKEN, pid=os.getpid())
 
     monkeypatch.setattr(background, "start_background", start)
     monkeypatch.delenv("EIGENT_BRAIN_PORT", raising=False)
@@ -471,7 +505,7 @@ def test_brain_start_starts_one_when_nothing_runs(monkeypatch, capsys):
 
 
 def test_brain_stop_asks_eigent_to_stop_and_waits(brain, monkeypatch, capsys):
-    connection = Connection(base_url=URL, token=TOKEN)
+    connection = Connection(base_url=URL, token=TOKEN, pid=os.getpid())
     monkeypatch.setattr(
         background, "find_running", lambda url=None: connection
     )
@@ -495,12 +529,14 @@ def test_brain_stop_with_nothing_running_is_not_an_error(monkeypatch, capsys):
 
 
 def test_brain_stop_cannot_stop_the_desktop_app(brain, monkeypatch, capsys):
-    connection = Connection(base_url=URL, token=TOKEN)
+    connection = Connection(base_url=URL, token=TOKEN, pid=os.getpid())
     monkeypatch.setattr(
         background, "find_running", lambda url=None: connection
     )
 
     def refuse(request: httpx.Request) -> httpx.Response:
+        if CHALLENGE_HEADER in request.headers:
+            return brain.handler(request)
         return httpx.Response(
             409,
             json={
@@ -536,7 +572,7 @@ def test_run_starts_eigent_when_nothing_is_running(
 
     def start(port: int | None = None) -> Connection:
         started.append(True)
-        return Connection(base_url=URL, token=TOKEN)
+        return Connection(base_url=URL, token=TOKEN, pid=os.getpid())
 
     monkeypatch.setattr(background, "start_background", start)
     monkeypatch.setattr(cli_main, "BrainClient", lambda conn: _client(brain))
@@ -616,7 +652,7 @@ def test_start_waits_for_the_new_eigent_not_a_stale_address(
 
     connection = background.start_background()
 
-    assert connection == Connection(base_url=URL, token=TOKEN)
+    assert connection == Connection(base_url=URL, token=TOKEN, pid=999)
     assert polls["count"] == 3
     assert checks == [URL]
 
@@ -666,10 +702,17 @@ def test_default_port_avoids_the_desktop_apps_range(monkeypatch):
 def test_spawn_marks_the_eigent_it_starts_as_cli_only(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("EIGENT_CLI_BACKGROUND", raising=False)
+    for key in (
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "EIGENT_CLI_TOKEN",
+        "EIGENT_BRAIN_HOST",
+    ):
+        monkeypatch.setenv(key, "inherited")
     launched: dict[str, Any] = {}
 
     def popen(argv, **options):
-        launched.update(options)
+        launched.update(options, argv=argv)
         return _Process()
 
     monkeypatch.setattr(background.subprocess, "Popen", popen)
@@ -678,3 +721,9 @@ def test_spawn_marks_the_eigent_it_starts_as_cli_only(monkeypatch, tmp_path):
     assert launched["env"]["EIGENT_CLI_ACCESS"] == "1"
     assert launched["env"]["EIGENT_CLI_BACKGROUND"] == "1"
     assert launched["env"]["EIGENT_BRAIN_PORT"] == "5151"
+    assert launched["env"]["EIGENT_BRAIN_HOST"] == "127.0.0.1"
+    assert "-E" in launched["argv"] and "-s" in launched["argv"]
+    assert (
+        not {"PYTHONHOME", "PYTHONPATH", "EIGENT_CLI_TOKEN"}
+        & launched["env"].keys()
+    )

@@ -36,6 +36,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
+from app.auth.cli_access import cli_scope_enabled
 from app.permission_policy import literal_resource_pattern
 from app.run_journal import (
     CommittedRunEvent,
@@ -73,13 +74,7 @@ from app.workspace_git.content import ContentRepositoryError
 from app.workspace_runtime.entry_guard import guard_legacy_execution_entry
 from app.workspace_runtime.runtime import get_default_execution_service
 
-router = APIRouter(
-    dependencies=[
-        # Run routes are the only control routes the eigent CLI may use.
-        Depends(allow_cli_token),
-        Depends(require_local_control_principal),
-    ]
-)
+router = APIRouter(dependencies=[Depends(require_local_control_principal)])
 
 
 def _request_principal(request: Request) -> Any:
@@ -465,6 +460,7 @@ def _resolved_model_for_attempt(
 
 
 @router.get("/runs")
+@allow_cli_token("read")
 async def list_project_runs(
     project_id: str = Query(min_length=1),
     status: Annotated[list[str] | None, Query()] = None,
@@ -562,6 +558,7 @@ async def active_local_execution():
 
 
 @router.get("/runs/attention")
+@allow_cli_token("read")
 async def project_attention():
     """Which Sessions have active work, across every Space.
 
@@ -578,6 +575,7 @@ async def project_attention():
 
 
 @router.get("/runs/{run_id}")
+@allow_cli_token("read")
 async def get_run(
     run_id: str,
     include_browser_evidence: Annotated[bool, Query()] = False,
@@ -663,10 +661,47 @@ def _interaction_receipt(journal, interaction):
     return receipt
 
 
+def _cli_can_approve(request: dict[str, Any]) -> bool:
+    """Use only the permission service's persisted action descriptor."""
+    action = request.get("action")
+    if not isinstance(action, dict):
+        return False
+    # The policy builder tags paths outside the workspace, including when
+    # the workspace root is unknown. Older unclassified requests stay gated.
+    if (
+        action.get("operation") != "filesystem.write"
+        or action.get("risk_tags") != []
+    ):
+        return False
+    targets = action.get("target_resources")
+    arguments = action.get("normalized_arguments")
+    if (
+        not isinstance(targets, list)
+        or len(targets) != 1
+        or not isinstance(targets[0], str)
+        or not targets[0].strip()
+        or not isinstance(arguments, dict)
+    ):
+        return False
+    # A target can also be a URL or an opaque identity. Require the exact
+    # path argument of a known file operation, even after display redaction.
+    tool = action.get("tool_name")
+    if not isinstance(tool, str):
+        return False
+    path_key = {
+        "write_to_file": "filename",
+        "write_file": "path",
+        "edit_file": "file_path",
+    }.get(tool)
+    return path_key is not None and arguments.get(path_key) == targets[0]
+
+
 @router.get("/runs/{run_id}/interactions")
+@allow_cli_token("read")
 async def list_run_interactions(
     run_id: str,
     status: str = Query(default="pending"),
+    principal: Annotated[Any, Depends(_request_principal)] = None,
 ):
     await _load_run_or_404(run_id)
     if status not in {"pending", "all"}:
@@ -685,20 +720,33 @@ async def list_run_interactions(
             journal.list_human_interaction_options,
             interaction.interaction_id,
         )
+        item = await asyncio.to_thread(
+            _interaction_receipt, journal, interaction
+        )
+        if (
+            getattr(principal, "kind", None) == "cli"
+            and interaction.interaction_type == "approval"
+        ):
+            scopes = item["request"].get("allowed_scopes", ["once"])
+            item["request"]["allowed_scopes"] = (
+                ["once"]
+                if isinstance(scopes, list) and "once" in scopes
+                else []
+            )
+            item["cli_can_approve"] = (
+                cli_scope_enabled("decide")
+                and interaction.status in {"requested", "presented"}
+                and bool(item["request"]["allowed_scopes"])
+                and _cli_can_approve(interaction.request)
+            )
         items.append(
-            {
-                **(
-                    await asyncio.to_thread(
-                        _interaction_receipt, journal, interaction
-                    )
-                ),
-                "options": [asdict(option) for option in options],
-            }
+            {**item, "options": [asdict(option) for option in options]}
         )
     return {"run_id": run_id, "interactions": items}
 
 
 @router.post("/runs/{run_id}/interactions/{interaction_id}/decisions")
+@allow_cli_token("decide")
 async def decide_run_interaction(
     run_id: str,
     interaction_id: str,
@@ -707,15 +755,18 @@ async def decide_run_interaction(
 ):
     from app.service.task import commit_and_deliver, get_task_lock_if_exists
 
-    if getattr(principal, "kind", None) == "cli":
-        # The decision source column only knows desktop, remote_control,
-        # recovery and expiry. A terminal on this machine is local, so keep
-        # source=desktop and name the CLI as the actor. The CLI cannot claim
-        # another source or actor.
+    is_cli = getattr(principal, "kind", None) == "cli"
+    if is_cli:
+        # A local program is not proof of a person at the keyboard.
+        if body.decision.get("scope", "once") != "once":
+            raise HTTPException(
+                status_code=403,
+                detail="Command line decisions apply to this action only.",
+            )
         body = body.model_copy(
             update={
                 "source": "desktop",
-                "actor_type": "user",
+                "actor_type": "system",
                 "actor_id": "cli",
             }
         )
@@ -778,6 +829,22 @@ async def decide_run_interaction(
                     "action_digest is required for approval decisions"
                 )
             approval_decision = str(body.decision.get("decision") or "")
+            if (
+                is_cli
+                and approval_decision == "approved"
+                and not _cli_can_approve(interaction.request)
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail=(
+                        "This action requires Desktop approval. You can "
+                        "deny it or stop the Task from the command line."
+                    ),
+                )
+            # The journal also includes decision details in the event. Keep
+            # its actor, scope and action metadata under server control.
+            if is_cli and body.decision.keys() - {"decision", "scope"}:
+                raise ValueError("Unexpected approval decision fields")
             decision_scope = str(body.decision.get("scope") or "once")
             action = interaction.request.get("action")
             action = action if isinstance(action, dict) else {}
@@ -859,6 +926,20 @@ async def decide_run_interaction(
             )
             assert result is not None
         else:
+            if is_cli and interaction.interaction_type not in {
+                "question",
+                "choice",
+            }:
+                raise HTTPException(
+                    status_code=403,
+                    detail="This request requires Desktop review.",
+                )
+            if is_cli and (
+                len(body.decision) != 1
+                or body.decision.keys() - {"reply", "option_id"}
+                or not isinstance(next(iter(body.decision.values())), str)
+            ):
+                raise ValueError("Provide one text reply or option ID")
             result, decision_applied, _ = await commit_and_deliver(
                 answer_waiter,
                 journal.resolve_human_interaction,
@@ -885,12 +966,15 @@ async def decide_run_interaction(
                     get_default_workforce_git_service().resolve_merge_conflict,
                     interaction_id,
                 )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise _control_error(exc) from exc
     return await asyncio.to_thread(_interaction_receipt, journal, result)
 
 
 @router.get("/runs/{run_id}/events")
+@allow_cli_token("read")
 async def get_run_events(
     run_id: str,
     after_sequence: int = Query(default=0, ge=0),
@@ -921,6 +1005,7 @@ async def get_run_events(
 
 
 @router.get("/runs/{run_id}/stream")
+@allow_cli_token("read")
 async def stream_run_events(
     run_id: str,
     after_sequence: int = Query(default=0, ge=0),
@@ -1069,6 +1154,7 @@ async def _stop_through_live_session(
 
 
 @router.post("/runs/{run_id}/cancel")
+@allow_cli_token("cancel")
 async def cancel_run(
     run_id: str,
     body: CancelRunBody,

@@ -280,7 +280,7 @@
   "proxy-restart-hint": "Riavvio necessario per applicare le modifiche del proxy.",
   "cli-section": "Riga di comando",
   "cli-access": "Accesso da riga di comando",
-  "cli-access-description": "Consente al comando eigent in un terminale su questo computer di seguire, rispondere, approvare e fermare le tue attività. Qualsiasi programma eseguito con il tuo utente potrà fare lo stesso.",
+  "cli-access-description": "Qualsiasi programma eseguito con il tuo account può usare eigent per avviare, mettere in coda, visualizzare e fermare le attività, rispondere alle domande e autorizzare singole scritture su file. Se Eigent verifica che la cartella appartiene a uno Spazio, si applicano i permessi di quello Spazio.",
   "cli-access-restart-hint": "Riavvio necessario per applicare l'accesso da riga di comando.",
   "cli-access-save-failed": "Impossibile modificare l'accesso da riga di comando.",
   "cloud-not-available-in-local-proxy": "La versione cloud non è disponibile in modalità proxy locale",

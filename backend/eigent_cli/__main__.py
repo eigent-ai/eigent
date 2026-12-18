@@ -12,6 +12,14 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+# Installed launchers use an absolute entry point in isolated mode. Only
+# add this interpreter's bundled package root, preserving the user's cwd.
+if not __package__:
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from eigent_cli.main import main
 
 if __name__ == "__main__":

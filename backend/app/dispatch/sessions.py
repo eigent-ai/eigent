@@ -24,17 +24,20 @@ for Sessions that have one; every other Session is left to the renderer.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app.auth.cli_access import write_private
+
 logger = logging.getLogger("dispatch.sessions")
 
 RECORD_VERSION = 1
+CLI_SESSION_PREFIX = "cli-"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
@@ -60,6 +63,51 @@ class DispatchSession:
 
 def sessions_dir() -> Path:
     return Path.home() / ".eigent" / "dispatch" / "sessions"
+
+
+def legacy_session_ids() -> set[str] | None:
+    """Old Session IDs were bare UUIDs. Even an unreadable record is private."""
+
+    try:
+        return {
+            path.stem
+            for path in sessions_dir().iterdir()
+            if path.suffix == ".json"
+            and not path.stem.startswith(CLI_SESSION_PREFIX)
+        }
+    except FileNotFoundError:
+        return set()
+    except OSError:
+        logger.warning("Cannot identify older command-line Sessions")
+        return None
+
+
+def _queue_pin_path(project_id: str, request_id: str) -> Path:
+    key = hashlib.sha256(f"{project_id}\0{request_id}".encode()).hexdigest()
+    return sessions_dir().parent / "queue" / key
+
+
+def pin_destination(project_id: str, request_id: str, digest: str) -> None:
+    write_private(_queue_pin_path(project_id, request_id), digest)
+
+
+def pinned_destination(project_id: str, request_id: str) -> str | None:
+    try:
+        return _queue_pin_path(project_id, request_id).read_text(
+            encoding="utf-8"
+        )
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError):
+        # An unreadable pin must not qualify as a pre-pin Task.
+        return ""
+
+
+def forget_destination(project_id: str, request_id: str) -> None:
+    try:
+        _queue_pin_path(project_id, request_id).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not remove the queued Task destination")
 
 
 def _path(project_id: str) -> Path:
@@ -94,14 +142,11 @@ def load_session(project_id: str) -> DispatchSession | None:
 
 def save_session(session: DispatchSession) -> DispatchSession:
     path = _path(session.project_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
     if not session.created_at:
         session = DispatchSession(
             **{**asdict(session), "created_at": time.time()}
         )
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(asdict(session), indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    write_private(path, json.dumps(asdict(session), indent=2))
     return session
 
 

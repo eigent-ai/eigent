@@ -15,15 +15,19 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
 import sys
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 
 CLI_TOKEN_HEADER = "X-Eigent-CLI-Token"
 BRAIN_URL_ENV = "EIGENT_BRAIN_URL"
@@ -69,6 +73,10 @@ class CliError(Exception):
         self.temporary = temporary
 
 
+class NoRunningEigent(CliError):
+    """No published instance and no explicit address or token to honor."""
+
+
 def cli_dir() -> Path:
     return Path.home() / ".eigent" / "cli"
 
@@ -76,7 +84,30 @@ def cli_dir() -> Path:
 @dataclass(frozen=True)
 class Connection:
     base_url: str
-    token: str | None
+    pid: int
+    token: str = field(repr=False)
+
+    def probe(self, timeout: float = 3.0) -> httpx.Request:
+        return httpx.Request(
+            "GET",
+            f"{self.base_url}/health",
+            headers={CHALLENGE_HEADER: secrets.token_hex(32)},
+            extensions={"timeout": httpx.Timeout(timeout).as_dict()},
+        )
+
+    def verify(self, reply: httpx.Response) -> None:
+        challenge = reply.request.headers[CHALLENGE_HEADER]
+        expected = instance_proof(
+            self.token, challenge, self.pid, reply.request.url.port or 80
+        )
+        proof = reply.headers.get(PROOF_HEADER, "")
+        if reply.status_code != 200 or not hmac.compare_digest(
+            proof.encode(), expected.encode()
+        ):
+            raise CliError(
+                "Cannot verify the running local Eigent. Restart Eigent and try again.",
+                EXIT_UNREACHABLE,
+            )
 
 
 def process_is_alive(pid: int) -> bool:
@@ -134,7 +165,11 @@ def _read_brain_info() -> dict[str, Any] | None:
     if not isinstance(info, dict):
         return None
     pid = info.get("pid")
-    if isinstance(pid, int) and not process_is_alive(pid):
+    if (
+        type(pid) is not int
+        or not 0 < pid <= 0x7FFFFFFF
+        or not process_is_alive(pid)
+    ):
         return None
     return info
 
@@ -142,33 +177,80 @@ def _read_brain_info() -> dict[str, Any] | None:
 def _read_token_file() -> str | None:
     try:
         token = (cli_dir() / "token").read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeError):
         return None
     return token or None
 
 
 def resolve_connection(url: str | None = None) -> Connection:
-    """Use --url or EIGENT_BRAIN_URL, else the address the Brain published."""
+    """An explicit address can only select the published local instance."""
 
-    base_url = url or os.environ.get(BRAIN_URL_ENV)
-    if not base_url:
-        info = _read_brain_info()
-        port = info.get("port") if info else None
-        if not isinstance(port, int):
+    requested = url or os.environ.get(BRAIN_URL_ENV)
+    expected = os.environ.get(CLI_TOKEN_ENV)
+    info = _read_brain_info()
+    if info is None:
+        if requested or expected:
             raise CliError(
-                "No running Eigent with CLI access was found. Start one "
-                "with: eigent brain start. To use the app instead: "
-                + ENABLE_HINT,
+                "No local Eigent with CLI access was found. Remove --url, "
+                "EIGENT_BRAIN_URL and EIGENT_CLI_TOKEN before starting one.",
                 EXIT_UNREACHABLE,
             )
-        host = str(info.get("host") or "127.0.0.1")
-        if host in {"0.0.0.0", "::", ""}:  # nosec B104 -- never a bind address
-            host = "127.0.0.1"
-        if ":" in host and not host.startswith("["):
-            host = f"[{host}]"
-        base_url = f"http://{host}:{port}"
-    token = os.environ.get(CLI_TOKEN_ENV) or _read_token_file()
-    return Connection(base_url=base_url.rstrip("/"), token=token)
+        raise NoRunningEigent(
+            "No running Eigent with CLI access was found. Start one "
+            "with: eigent brain start. To use the app instead: " + ENABLE_HINT,
+            EXIT_UNREACHABLE,
+        )
+    host = info.get("host")
+    port = info.get("port")
+    # Connect to a numeric loopback address even on a wildcard listener.
+    if host in ("127.0.0.1", "localhost", "0.0.0.0"):  # nosec B104
+        host = "127.0.0.1"
+    elif host in ("::1", "::"):
+        host = "[::1]"
+    else:
+        raise CliError("Eigent must be running locally.", EXIT_UNREACHABLE)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise CliError("Invalid local Eigent port.", EXIT_UNREACHABLE)
+    base_url = f"http://{host}:{port}"
+    if requested and requested not in (base_url, base_url + "/"):
+        raise CliError(
+            "The address must match the running local Eigent. "
+            "Remove --url or EIGENT_BRAIN_URL to use its published address.",
+            EXIT_UNREACHABLE,
+        )
+    token = _read_token_file()
+    if not token:
+        raise CliError(
+            "No CLI token was found. To get one, " + ENABLE_HINT,
+            EXIT_UNREACHABLE,
+        )
+    if expected and not hmac.compare_digest(expected.encode(), token.encode()):
+        raise CliError(
+            "EIGENT_CLI_TOKEN does not match the running local Eigent. "
+            "Unset it to use the current CLI token.",
+            EXIT_UNREACHABLE,
+        )
+    return Connection(base_url=base_url, pid=info["pid"], token=token)
+
+
+class _InstanceAuth(httpx.Auth):
+    """Verify the process before each request, including reconnects."""
+
+    def __init__(self, connection: Connection):
+        self.connection = connection
+
+    def auth_flow(
+        self, request: httpx.Request
+    ) -> Generator[httpx.Request, httpx.Response, None]:
+        target = httpx.URL(self.connection.base_url)
+        if request.url.copy_with(
+            path="/", query=None, fragment=None
+        ) != target.copy_with(path="/"):
+            raise CliError("Unexpected Eigent address.", EXIT_UNREACHABLE)
+        reply = yield self.connection.probe()
+        self.connection.verify(reply)
+        request.headers[CLI_TOKEN_HEADER] = self.connection.token
+        yield request
 
 
 def _detail_message(response: httpx.Response) -> tuple[str | None, str]:
@@ -192,13 +274,12 @@ class BrainClient:
         transport: httpx.BaseTransport | None = None,
         timeout: float = 30.0,
     ):
-        headers = {"X-Channel": "cli"}
-        if connection.token:
-            headers[CLI_TOKEN_HEADER] = connection.token
         self.base_url = connection.base_url
         self._http = httpx.Client(
             base_url=connection.base_url,
-            headers=headers,
+            headers={"X-Channel": "cli"},
+            auth=_InstanceAuth(connection),
+            trust_env=False,
             timeout=timeout,
             transport=transport,
         )
@@ -234,13 +315,8 @@ class BrainClient:
             "local_control_auth_unconfigured",
             "local_control_capability_unconfigured",
         }:
-            hint = (
-                ""
-                if self._http.headers.get(CLI_TOKEN_HEADER)
-                else " No CLI token was found. To get one, " + ENABLE_HINT
-            )
             raise CliError(
-                f"Eigent refused the request: {message.rstrip('.')}.{hint}",
+                f"Eigent refused the request: {message.rstrip('.')}.",
                 EXIT_UNREACHABLE,
             )
         raise CliError(

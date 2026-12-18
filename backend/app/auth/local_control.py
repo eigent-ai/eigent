@@ -5,7 +5,9 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from fastapi import HTTPException, Request
 
@@ -13,7 +15,12 @@ from app.auth.brain_auth import (
     get_brain_auth_context,
     get_brain_auth_provider,
 )
-from app.auth.cli_access import CLI_TOKEN_HEADER, current_cli_token
+from app.auth.cli_access import (
+    CLI_SCOPES,
+    CLI_TOKEN_HEADER,
+    cli_scope_enabled,
+    current_cli_token,
+)
 from app.auth.interface import NoneAuth
 
 LOCAL_CONTROL_CAPABILITY_ENV = "EIGENT_LOCAL_CONTROL_CAPABILITY"
@@ -122,9 +129,18 @@ async def require_local_control_principal(
     Routes that declared ``allow_cli_token`` also accept the CLI token.
     """
 
-    if getattr(request.state, "cli_token_allowed", False):
+    endpoint = request.scope.get("endpoint")
+    if cli_operation_allowed(endpoint):
         principal = _authorize_cli_token(request)
         if principal is not None:
+            if not cli_scope_enabled(endpoint.__eigent_cli_scope__):
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "cli_scope_required",
+                        "message": "This command is disabled by EIGENT_CLI_SCOPES.",
+                    },
+                )
             return principal
 
     principal = _authorize_desktop_renderer(request)
@@ -185,7 +201,7 @@ def _authorize_cli_token(request: Request) -> LocalControlPrincipal | None:
                 "message": "CLI access only accepts loopback clients.",
             },
         )
-    if not hmac.compare_digest(presented, expected):
+    if not hmac.compare_digest(presented.encode(), expected.encode()):
         raise HTTPException(
             status_code=401,
             detail={
@@ -198,16 +214,23 @@ def _authorize_cli_token(request: Request) -> LocalControlPrincipal | None:
     return principal
 
 
-def allow_cli_token(request: Request) -> None:
-    """Let ``require_local_control_principal`` accept the CLI token here.
+_Endpoint = TypeVar("_Endpoint", bound=Callable)
 
-    Declare it before ``require_local_control_principal`` in a router's
-    dependencies. Only Run routes do: other control routes (permission
-    profiles, Bundles, memory, Chat) keep requiring the renderer capability
-    or Brain auth.
-    """
 
-    request.state.cli_token_allowed = True
+def allow_cli_token(scope: str) -> Callable[[_Endpoint], _Endpoint]:
+    """Assign a single operation to a supported command-line grant."""
+    if scope not in CLI_SCOPES:
+        raise ValueError("Unknown command line access scope")
+
+    def decorate(endpoint: _Endpoint) -> _Endpoint:
+        endpoint.__eigent_cli_scope__ = scope  # type: ignore[attr-defined]
+        return endpoint
+
+    return decorate
+
+
+def cli_operation_allowed(endpoint: object) -> bool:
+    return getattr(endpoint, "__eigent_cli_scope__", None) in CLI_SCOPES
 
 
 async def require_local_control_if_configured(request: Request) -> None:

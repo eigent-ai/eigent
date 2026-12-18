@@ -287,7 +287,7 @@
   "proxy-restart-hint": "需要重启应用以应用代理更改。",
   "cli-section": "命令行",
   "cli-access": "命令行访问",
-  "cli-access-description": "允许此电脑终端中的 eigent 命令查看、回答、批准和停止你的任务。以你的身份运行的任何程序也将可以这样做。",
+  "cli-access-description": "任何以你的身份运行的程序都可以通过 eigent 启动任务、将任务加入队列、查看或停止任务、回答问题，并逐次批准文件写入。Eigent 确认文件夹所属的空间后，会应用该空间的权限。",
   "cli-access-restart-hint": "需要重启应用以应用命令行访问设置。",
   "cli-access-save-failed": "无法更改命令行访问设置。",
 

@@ -20,11 +20,13 @@ The model comes from Brain settings, in the process environment or
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.component.environment import env
+from app.model.model_platform import canonical_model_platform
 
 MODEL_PLATFORM_ENV = "EIGENT_MODEL_PLATFORM"
 MODEL_TYPE_ENV = "EIGENT_MODEL_TYPE"
@@ -57,6 +59,16 @@ class DispatchModel:
     model_type: str
     api_key: str
     api_url: str | None
+
+    @property
+    def destination(self) -> str:
+        """Bind queued work to a destination without persisting a URL or key."""
+        target = (
+            canonical_model_platform(self.model_platform),
+            self.model_type,
+            self.api_url,
+        )
+        return hashlib.sha256(json.dumps(target).encode()).hexdigest()
 
 
 def _setting(name: str) -> str:

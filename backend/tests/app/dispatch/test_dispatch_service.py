@@ -33,6 +33,8 @@ from app.dispatch.sessions import (
     DispatchSession,
     is_safe_id,
     load_session,
+    pin_destination,
+    pinned_destination,
     save_session,
     sessions_dir,
 )
@@ -65,6 +67,7 @@ def home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def model(monkeypatch):
+    monkeypatch.setattr(service, "current_cli_token", lambda: "enabled")
     for name, value in MODEL_ENV.items():
         monkeypatch.setenv(name, value)
 
@@ -181,6 +184,20 @@ def test_session_records_round_trip_and_refuse_unsafe_ids(home):
     assert not (sessions_dir().parent / "escape.json").exists()
 
 
+@pytest.mark.parametrize(
+    "level", [".eigent", ".eigent/dispatch", ".eigent/dispatch/queue"]
+)
+def test_queue_state_never_published_via_symlink(home, level):
+    target = home / "unrelated"
+    target.mkdir()
+    link = Path.home() / level
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(OSError):
+        pin_destination("proj-1", "queued", "fixture")
+    assert not list(target.iterdir())
+
+
 # ----------------------------------------------------------- start_task
 
 
@@ -198,6 +215,7 @@ def test_new_session_resolves_everything_the_renderer_would_send(
 
     assert result["status"] == "started"
     assert result["task_id"] == result["run_id"]
+    assert result["project_id"].startswith("cli-")
     assert result["events"] == f"/runs/{result['run_id']}/stream"
     (chat,) = admitted
     assert chat.question == "List the files"
@@ -228,6 +246,7 @@ def test_a_direct_workforce_run_starts_its_own_plan(
     seen = []
 
     async def fake_post(chat, request):
+        assert "authorization" not in request.headers
         seen.append((chat.session_mode, request.state.auto_start_plan))
         return SimpleNamespace(body_iterator=None)
 
@@ -240,7 +259,12 @@ def test_a_direct_workforce_run_starts_its_own_plan(
     monkeypatch.setattr(service.DISPATCHER, "track", lambda project_id: None)
     # What the HTTP route hands over for `eigent run --mode workforce`.
     request = Request(
-        {"type": "http", "method": "POST", "path": "/v1/tasks", "headers": []}
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/tasks",
+            "headers": [(b"authorization", b"Bearer fixture")],
+        }
     )
 
     result = _run(
@@ -700,12 +724,173 @@ def test_only_an_interrupted_task_can_be_resumed(
 
 
 def _queue(journal, request_id: str, project_id: str, content: str) -> None:
+    if load_session(project_id):
+        pin_destination(
+            project_id, request_id, resolve_dispatch_model().destination
+        )
     journal.put_follow_up_request(
         request_id=request_id,
         project_id=project_id,
         content=content,
         source="local",
     )
+
+
+@pytest.mark.parametrize(
+    "change", ["disabled", "scope", "provider", "endpoint", "model", "missing"]
+)
+def test_queue_pauses_until_access_and_destination_are_restored(
+    journal, model, monkeypatch, admitted, space, change
+):
+    _started_session(space)
+    monkeypatch.setattr(service, "internal_request", _request)
+    with monkeypatch.context() as busy:
+        busy.setattr(
+            journal,
+            "get_active_project_run",
+            lambda _: SimpleNamespace(run_id="busy"),
+        )
+        _run(
+            start_task(
+                _request(),
+                prompt="later",
+                project_id="proj-1",
+                request_id="queued",
+            )
+        )
+    assert (
+        pinned_destination("proj-1", "queued")
+        == resolve_dispatch_model().destination
+    )
+    with monkeypatch.context() as changed:
+        if change == "disabled":
+            changed.setattr(service, "current_cli_token", lambda: None)
+        elif change == "scope":
+            changed.setattr(service, "cli_scope_enabled", lambda _: False)
+        elif change == "provider":
+            changed.setenv("EIGENT_MODEL_PLATFORM", "other")
+        elif change == "endpoint":
+            changed.setenv(
+                "EIGENT_MODEL_API_URL", "https://other.example.test/v1"
+            )
+        elif change == "model":
+            changed.setenv("EIGENT_MODEL_TYPE", "other")
+        else:
+            changed.delenv("EIGENT_MODEL_API_KEY")
+        _run(FollowUpDispatcher().run_once())
+        assert admitted == []
+        assert journal.get_follow_up_request("queued").status == "pending"
+        assert _run(get_task("queued"))["paused_reason"]
+        assert _run(service.list_queued_tasks("proj-1"))[0]["paused_reason"]
+        with pytest.raises(DispatchError) as conflict:
+            _run(
+                start_task(
+                    _request(),
+                    prompt="later",
+                    project_id="proj-1",
+                    request_id="queued",
+                )
+            )
+        assert conflict.value.code == "queued_task_paused"
+        if change == "endpoint":
+            with pytest.raises(DispatchError) as later:
+                _run(
+                    start_task(_request(), prompt="next", project_id="proj-1")
+                )
+            assert later.value.code == "queued_task_paused"
+            assert "Restore" in later.value.message
+            assert (
+                len(journal.list_follow_up_requests(project_id="proj-1")) == 1
+            )
+    _run(FollowUpDispatcher().run_once())
+    assert [c.run_id for c in admitted] == ["queued"]
+    assert pinned_destination("proj-1", "queued") is None
+
+
+def test_old_queue_requires_explicit_identical_resend(
+    journal, model, monkeypatch, admitted, space
+):
+    _started_session(space)
+    monkeypatch.setattr(service, "internal_request", _request)
+    journal.put_follow_up_request(
+        request_id="old",
+        project_id="proj-1",
+        content="later",
+        attachment_paths=["file.txt"],
+    )
+    _run(FollowUpDispatcher().run_once())
+    assert admitted == []
+    assert "Resend" in _run(get_task("old"))["paused_reason"]
+
+    def retry(files):
+        return _run(
+            start_task(
+                _request(),
+                prompt="later",
+                project_id="proj-1",
+                request_id="old",
+                attachments=files,
+            )
+        )
+
+    with pytest.raises(DispatchError) as mismatch:
+        retry(["other.txt"])
+    assert mismatch.value.code == "request_id_reused"
+    assert pinned_destination("proj-1", "old") is None
+    assert retry(["file.txt"])["status"] == "queued"
+    _run(FollowUpDispatcher().run_once())
+    assert [c.run_id for c in admitted] == ["old"]
+
+
+def test_protected_paths_are_checked_again_when_dispatched(
+    journal, model, monkeypatch, admitted, space
+):
+    token = Path.home() / ".eigent" / "cli" / "token"
+    token.parent.mkdir(parents=True)
+    token.write_text("fixture")
+    with pytest.raises(DispatchError):
+        _run(
+            start_task(
+                _request(),
+                prompt="first",
+                space_root_path=str(token.parent),
+                session_mode="single-agent",
+            )
+        )
+    _started_session(space)
+    with pytest.raises(DispatchError) as protected:
+        _run(
+            start_task(
+                _request(),
+                prompt="second",
+                project_id="proj-1",
+                attachments=[str(token)],
+            )
+        )
+    assert protected.value.code == "protected_attachment"
+    assert not journal.list_follow_up_requests(project_id="proj-1")
+    attachment = space / "notes.txt"
+    attachment.write_text("notes")
+    with monkeypatch.context() as busy:
+        busy.setattr(
+            journal,
+            "get_active_project_run",
+            lambda _: SimpleNamespace(run_id="busy"),
+        )
+        _run(
+            start_task(
+                _request(),
+                prompt="third",
+                project_id="proj-1",
+                request_id="queued",
+                attachments=[str(attachment)],
+            )
+        )
+    attachment.unlink()
+    attachment.symlink_to(token)
+    _run(FollowUpDispatcher().run_once())
+    assert journal.get_follow_up_request("queued").status == "cancelled"
+    assert admitted == []
 
 
 def test_dispatcher_admits_the_next_queued_task_of_its_own_sessions(
@@ -912,3 +1097,108 @@ def test_detach_does_not_wait_for_a_silent_stream(monkeypatch):
     _run(service._detach(stream()))
 
     assert closed == ["closed"]
+
+
+def test_cancel_paused_task_is_idempotent_and_local_only(
+    journal, model, monkeypatch, space, admitted
+):
+    _started_session(space)
+    _queue(journal, "pending", "proj-1", "later")
+    _queue(journal, "desktop", "other-project", "private")
+    monkeypatch.setenv("EIGENT_MODEL_API_URL", "https://other.example.test/v1")
+    for _ in range(2):
+        assert (
+            _run(service.cancel_queued_task("pending"))["status"]
+            == "cancelled"
+        )
+    assert pinned_destination("proj-1", "pending") is None
+    assert journal.get_follow_up_request("pending").status == "cancelled"
+    with pytest.raises(DispatchError, match="No such queued Task"):
+        _run(service.cancel_queued_task("desktop"))
+    assert journal.get_follow_up_request("desktop").status == "pending"
+    assert admitted == []
+
+
+def test_cancel_during_admission_waits_for_the_first_attempt(
+    journal, model, monkeypatch, space
+):
+    _started_session(space)
+    _queue(journal, "pending", "proj-1", "later")
+    _queue(journal, "other", "proj-1", "last")
+    monkeypatch.setattr(service, "internal_request", _request)
+
+    async def exercise():
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def admit(chat, request):
+            journal.ensure_run(
+                run_id=chat.run_id,
+                project_id=chat.project_id,
+                status="pending",
+            )
+            entered.set()
+            await release.wait()
+            journal.create_run_attempt(
+                chat.run_id, request_id=chat.run_id, reason="initial_execution"
+            )
+
+        monkeypatch.setattr(service, "_admit", admit)
+        dispatch = asyncio.create_task(FollowUpDispatcher().run_once())
+        await asyncio.wait_for(entered.wait(), timeout=3)
+        try:
+            cancel = asyncio.create_task(service.cancel_queued_task("pending"))
+            # A different queued Task can still be cancelled immediately.
+            other = await asyncio.wait_for(
+                service.cancel_queued_task("other"), timeout=3
+            )
+            assert other["status"] == "cancelled"
+            assert not cancel.done()
+            assert (await get_task("pending"))["status"] == "queued"
+        finally:
+            release.set()
+            await dispatch
+        with pytest.raises(DispatchError) as conflict:
+            await cancel
+        assert conflict.value.code == "task_already_started"
+        assert journal.get_follow_up_request("pending").status == "admitted"
+
+    _run(exercise())
+
+
+@pytest.mark.parametrize("status", ["pending", "interrupted"])
+def test_cancel_before_admission_closes_placeholder_and_skips_stale_snapshot(
+    journal, model, monkeypatch, admitted, space, status
+):
+    _started_session(space)
+    _queue(journal, "pending", "proj-1", "later")
+    row = journal.get_follow_up_request("pending")
+    journal.ensure_run(run_id="pending", project_id="proj-1", status=status)
+    assert _run(get_task("pending"))["status"] == "queued"
+    for _ in range(2):
+        assert (
+            _run(service.cancel_queued_task("pending"))["status"]
+            == "cancelled"
+        )
+    assert journal.get_run("pending").status == "cancelled"
+    assert _run(get_task("pending"))["status"] == "cancelled"
+    # A dispatcher may have already checked the model before cancellation.
+    monkeypatch.setattr(
+        service, "_queued_model", lambda *_: (resolve_dispatch_model(), None)
+    )
+    monkeypatch.setattr(service, "internal_request", _request)
+    _run(
+        FollowUpDispatcher()._admit_queued(
+            journal, load_session("proj-1"), row
+        )
+    )
+    assert not admitted
+    with pytest.raises(DispatchError) as conflict:
+        _run(
+            start_task(
+                _request(),
+                project_id="proj-1",
+                request_id="pending",
+                prompt="later",
+            )
+        )
+    assert conflict.value.code == "task_not_started"
