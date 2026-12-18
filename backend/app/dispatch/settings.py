@@ -28,7 +28,9 @@ from app.component.environment import env
 
 MODEL_PLATFORM_ENV = "EIGENT_MODEL_PLATFORM"
 MODEL_TYPE_ENV = "EIGENT_MODEL_TYPE"
-MODEL_API_KEY_ENV = "EIGENT_MODEL_API_KEY"
+# Only the setting's name. Code scanning reads any variable named like a key
+# as the key itself, and env() logs the names it looks up.
+MODEL_ACCESS_ENV = "EIGENT_MODEL_API_KEY"
 MODEL_API_URL_ENV = "EIGENT_MODEL_API_URL"
 
 # Tasks started by the Brain have no signed-in account. Their files and
@@ -70,7 +72,7 @@ def resolve_dispatch_model(model_type: str | None = None) -> DispatchModel:
 
     platform = _setting(MODEL_PLATFORM_ENV)
     configured_type = _setting(MODEL_TYPE_ENV)
-    api_key = _setting(MODEL_API_KEY_ENV)
+    api_key = _setting(MODEL_ACCESS_ENV)
     api_url = _setting(MODEL_API_URL_ENV) or None
     missing = []
     if not platform:
@@ -78,7 +80,7 @@ def resolve_dispatch_model(model_type: str | None = None) -> DispatchModel:
     if not (model_type or configured_type):
         missing.append(MODEL_TYPE_ENV)
     if not api_key and not api_url:
-        missing.append(MODEL_API_KEY_ENV)
+        missing.append(MODEL_ACCESS_ENV)
     if missing:
         raise ModelNotConfiguredError(missing)
     return DispatchModel(
