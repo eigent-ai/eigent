@@ -87,6 +87,26 @@ def test_directory_search_never_opens_protected_candidates(
     assert opened == [visible] * 3
 
 
+def test_search_skips_links_whose_names_look_like_variables(
+    toolkit, tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh/id_rsa").write_text("-----BEGIN OPENSSH PRIVATE KEY-----")
+    monkeypatch.setenv("HOME", str(home))
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/notes$HOME.md").symlink_to(home / ".ssh/id_rsa")
+
+    result = json.loads(toolkit.search_files("PRIVATE", file_pattern="*.md"))
+    assert result["matches"] == []
+    assert toolkit.grep_files("PRIVATE", ".", output_mode="count") == {
+        "files_with_matches": 0,
+        "matches": 0,
+    }
+    assert str(home / ".ssh/id_rsa") not in toolkit.glob_files("**/*.md")
+    assert "protected" in toolkit.read_file("docs/notes$HOME.md")
+
+
 def test_search_signatures_and_descriptions_match_camel(toolkit, tmp_path):
     def schemas(instance):
         return {

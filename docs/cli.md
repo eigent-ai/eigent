@@ -102,11 +102,20 @@ and explicit shell targets are checked too. The
 [default list](../backend/app/permission_policy/protected.py) includes
 
 - Eigent settings, local credentials, CLI state, Space bindings and the Task journal
-- environment files such as `.env` and `.env.local`, SSH and GPG directories,
-  private key files, shell histories and common password stores
+- environment files such as `.env`, `.env.local` and `.env.production`, SSH
+  and GPG directories, private keys, shell histories, browser cookie and
+  password stores, and common password stores
 - cloud, Kubernetes, Git, Docker and package registry credentials
 
-Example templates such as `.env.example` in a project remain readable.
+Templates and shared defaults such as `.env.example`, `.env.development` and
+`.env.test` remain readable. A `.pem` or `.key` file is protected when it
+holds a private key, so certificates and Keynote files stay readable. Project
+files keep the same rules when a Task works in a copy under `~/.eigent`.
+
+In a shell command, Eigent checks the words that name files: paths,
+redirection targets, files that exist in the folder and credential file names
+such as `id_rsa`. Search patterns, edit text, package names, branch names and
+URLs are not file targets.
 Agent terminals filter inherited API keys, tokens, passwords and authentication
 handles. Explicitly authorized Workspace Bundle secrets remain available to
 their designated processes. These checks cover known locations and tool

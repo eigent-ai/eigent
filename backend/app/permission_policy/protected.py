@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -53,15 +54,54 @@ _PRIVATE_NAMES = {
     "id_ed25519",
     "id_ecdsa",
     "id_dsa",
-    "login data",
-    "cookies",
-    "web data",
-    "logins.json",
-    "cookies.sqlite",
     ".bash_history",
     ".zsh_history",
     ".python_history",
 }
+# Names a project and a shell use as ordinary words too. They are protected
+# only where they are actually found, never as a bare word in a command.
+_COMMON_PRIVATE_NAMES = frozenset({".env", ".envrc", ".envrc.local"})
+# Browser stores have generic names ("Cookies"), so a project folder of the
+# same name stays ordinary. They count inside a browser or app profile.
+_BROWSER_STORE_NAMES = frozenset(
+    {"login data", "cookies", "web data", "logins.json", "cookies.sqlite"}
+)
+_BROWSER_PROFILE_PARTS = frozenset(
+    {
+        "default",
+        "guest profile",
+        "system profile",
+        "user data",
+        "profiles",
+        "application support",
+        "appdata",
+        ".config",
+        ".mozilla",
+        "browser_profiles",
+        "partitions",
+    }
+)
+# Committed defaults and templates. Local and deployment files stay private.
+_SHARED_ENV_SUFFIXES = frozenset(
+    {
+        "example",
+        "sample",
+        "template",
+        "dist",
+        "defaults",
+        "schema",
+        "development",
+        "test",
+    }
+)
+# Certificates, bundles and Keynote decks share these suffixes with private
+# keys, so an existing file counts only when it holds a private key.
+_KEY_OR_CERTIFICATE_SUFFIXES = (".pem", ".key")
+_PRIVATE_KEY_MARKER = re.compile(rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+_PRIVATE_KEY_SCAN_BYTES = 1 << 20
+# Eigent's own files sit directly in ~/.eigent or in its per-account folder.
+# Task working copies live deeper and keep their project files ordinary.
+_EIGENT_SETTINGS_DEPTH = 2
 _PRIVATE_LOCATIONS = {
     (".docker", "config.json"),
     (".config", "gcloud"),
@@ -102,37 +142,74 @@ def is_protected_environment_key(name: str) -> bool:
     } or bool(_SECRET_ENV.search(key))
 
 
-def _private_location(value: str) -> bool:
-    parts = tuple(
+def _path_parts(value: str) -> tuple[str, ...]:
+    return tuple(
         part.casefold().rstrip(" .").partition(":")[0]
         for part in value.replace("\\", "/").split("/")
         if part and part != "."
     )
+
+
+def is_distinctive_private_name(value: str) -> bool:
+    """A credential file name that is unlikely to be an ordinary word."""
+
+    parts = _path_parts(value)
+    return bool(parts) and (
+        parts[-1] in _PRIVATE_NAMES and parts[-1] not in _COMMON_PRIVATE_NAMES
+    )
+
+
+def _browser_store(parts: tuple[str, ...]) -> bool:
+    if parts[-1] not in _BROWSER_STORE_NAMES:
+        return False
+    return any(
+        part in _BROWSER_PROFILE_PARTS
+        or part.startswith("profile ")
+        or ".default" in part
+        for part in parts[:-1]
+    )
+
+
+def _eigent_settings(parts: tuple[str, ...]) -> bool:
+    name = parts[-1]
+    for index, part in enumerate(parts[:-1]):
+        if part != ".eigent":
+            continue
+        inside = parts[index + 1 :]
+        if any(
+            item.startswith("mcp-remote-")
+            for item in inside[:_EIGENT_SETTINGS_DEPTH]
+        ):
+            return True
+        if len(inside) > _EIGENT_SETTINGS_DEPTH:
+            continue
+        if (
+            name
+            in {
+                "desktop-instance-id",
+                "codex-auth.json",
+                "mcp.json",
+                "cdp-browsers.json",
+            }
+            or name.startswith(".env.")
+            or name.startswith(("run-journal.", "policy.sqlite3"))
+        ):
+            return True
+    return False
+
+
+def _private_location(value: str) -> bool:
+    parts = _path_parts(value)
     if not parts:
         return False
     name = parts[-1]
     if _PRIVATE_DIRS.intersection(parts) or name in _PRIVATE_NAMES:
         return True
-    if name.startswith(".env.") and name not in {
-        ".env.example",
-        ".env.sample",
-        ".env.template",
-    }:
+    if name.startswith(".env.") and name[5:] not in _SHARED_ENV_SUFFIXES:
         return True
-    if name.endswith((".pem", ".key", ".p12", ".pfx", ".kdbx", ".ppk")):
+    if name.endswith((".p12", ".pfx", ".kdbx", ".ppk")):
         return True
-    if ".eigent" in parts and (
-        name
-        in {
-            "desktop-instance-id",
-            "codex-auth.json",
-            "mcp.json",
-            "cdp-browsers.json",
-        }
-        or name.startswith(".env.")
-        or any(part.startswith("mcp-remote-") for part in parts)
-        or name.startswith(("run-journal.", "policy.sqlite3"))
-    ):
+    if _browser_store(parts) or _eigent_settings(parts):
         return True
     return any(
         parts[index : index + size] in _PRIVATE_LOCATIONS
@@ -141,10 +218,46 @@ def _private_location(value: str) -> bool:
     )
 
 
+def _holds_private_key(path: Path) -> bool:
+    """Whether an existing key or certificate file holds a private key."""
+
+    try:
+        info = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISREG(info.st_mode):
+        return False
+    try:
+        with path.open("rb") as stream:
+            head = stream.read(_PRIVATE_KEY_SCAN_BYTES)
+    except OSError:
+        return True
+    return bool(_PRIVATE_KEY_MARKER.search(head))
+
+
+def _spellings(raw: str) -> tuple[Path, ...]:
+    """The path as written and as a shell would expand it.
+
+    A name found on disk can contain ``$NAME`` or start with ``~``. Checking
+    only the expanded form would miss the file that is actually opened.
+    """
+
+    spellings = [Path(raw)]
+    expanded = os.path.expandvars(raw)
+    try:
+        spellings.append(Path(expanded).expanduser())
+    except RuntimeError:
+        # An unknown ``~user`` stays literal, as in a shell.
+        spellings.append(Path(expanded))
+    return tuple(dict.fromkeys(spellings))
+
+
 def is_protected_path(
     path: str | os.PathLike[str], workspace_root: str | Path | None = None
 ) -> bool:
-    """Check both the named target and its canonical destination."""
+    """Check the named target, its expansion and their destinations."""
     try:
         raw = os.fspath(path).strip()
         if raw.lower().startswith("file:"):
@@ -154,11 +267,28 @@ def is_protected_path(
                 raw = raw[1:]
         if "\0" in raw or _private_location(raw):
             return True
-        candidate = Path(os.path.expandvars(raw)).expanduser()
-        if workspace_root is not None and not candidate.is_absolute():
-            candidate = Path(workspace_root).expanduser() / candidate
-        return _private_location(str(candidate)) or _private_location(
-            str(candidate.resolve(strict=False))
+        base = (
+            Path(workspace_root).expanduser()
+            if workspace_root is not None
+            else None
         )
+        for candidate in _spellings(raw):
+            if base is not None and not candidate.is_absolute():
+                candidate = base / candidate
+            resolved = candidate.resolve(strict=False)
+            if _private_location(str(candidate)) or _private_location(
+                str(resolved)
+            ):
+                return True
+            if (
+                candidate.name.casefold().endswith(
+                    _KEY_OR_CERTIFICATE_SUFFIXES
+                )
+                or resolved.name.casefold().endswith(
+                    _KEY_OR_CERTIFICATE_SUFFIXES
+                )
+            ) and _holds_private_key(resolved):
+                return True
+        return False
     except (OSError, RuntimeError, ValueError):
         return True
