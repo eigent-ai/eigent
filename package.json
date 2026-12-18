@@ -1,6 +1,6 @@
 {
   "name": "eigent",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "main": "dist-electron/main/index.js",
   "description": "Eigent",
   "author": "Eigent.AI",
