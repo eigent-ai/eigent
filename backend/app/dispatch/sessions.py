@@ -16,7 +16,8 @@
 A Session started from Desktop is described by the renderer on every request.
 One started through ``/v1/tasks`` has no renderer, so the Brain keeps what it
 needs to start the next Task in it, including after a restart: the Space, its
-folder and the Session mode. No credentials are stored here.
+folder, the Session mode and where its model comes from. No credentials are
+stored here.
 
 The record also marks ownership. The Brain dispatches queued follow-ups only
 for Sessions that have one; every other Session is left to the renderer.
@@ -29,7 +30,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 logger = logging.getLogger("dispatch.sessions")
@@ -52,10 +53,16 @@ class DispatchSession:
     session_mode: str
     email: str
     model_type: str | None = None
+    # "account" (the signed-in Eigent account's models) or "own" (the
+    # Brain's model settings). Records from before accounts have none: own.
+    model_source: str | None = None
     language: str = "en"
     timezone: str | None = None
     created_at: float = 0.0
     version: int = RECORD_VERSION
+
+    def with_model_type(self, model_type: str) -> DispatchSession:
+        return replace(self, model_type=model_type)
 
 
 def sessions_dir() -> Path:

@@ -45,6 +45,14 @@ TERMINAL_STATUS_EXIT = {
     "timed_out": EXIT_DEADLINE,
 }
 
+# Refusals about the Eigent account a Task would run on. The sign-in ones
+# exit like other sign-in problems.
+ACCOUNT_SIGN_IN_CODES = {
+    "account_sign_in_required",
+    "account_sign_in_expired",
+    "account_server_unreachable",
+}
+
 ENABLE_HINT = (
     "turn on Command line access in the app's Settings > General (or set "
     "EIGENT_CLI_ACCESS=1 in your environment or in ~/.eigent/.env) and "
@@ -163,6 +171,8 @@ class BrainClient:
         if response.status_code < 400:
             return
         code, message = _detail_message(response)
+        if code in ACCOUNT_SIGN_IN_CODES:
+            raise CliError(message, EXIT_UNREACHABLE)
         if code == "cli_access_disabled":
             raise CliError(
                 "CLI access is turned off in this Eigent. To use it, "
