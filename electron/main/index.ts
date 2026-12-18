@@ -974,7 +974,11 @@ let profileInitPromise: Promise<void>;
 // 2. WebView: partition 'persist:user_login' in app userData → will import cookies from tool_controller via session API
 // 3. tool_controller: ~/.eigent/browser_profiles/profile_user_login → source of truth for login cookies
 // 4. CDP browser: uses separate profile (doesn't share with main app)
-profileInitPromise = findAvailablePort(browser_port).then(async (port) => {
+// Never end the process holding a CDP port: it can be the Chrome of an Eigent
+// running in the background (`eigent brain start`). Take the next free port.
+profileInitPromise = findAvailablePort(browser_port, 50, {
+  killExisting: false,
+}).then(async (port) => {
   browser_port = port;
   app.commandLine.appendSwitch('remote-debugging-port', port + '');
 

@@ -292,6 +292,50 @@ def test_tasks_lists_active_tasks_across_sessions(brain, capsys):
     ]
 
 
+def test_tasks_in_a_session_lists_its_queued_tasks(brain, capsys):
+    answer = brain.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/tasks":
+            brain.requests.append(request)
+            return httpx.Response(
+                200,
+                json={
+                    "tasks": [
+                        {
+                            "task_id": "queued-1",
+                            "run_id": "queued-1",
+                            "project_id": "proj-1",
+                            "status": "queued",
+                            "updated_at": 1_700_000_200.0,
+                        }
+                    ]
+                },
+            )
+        return answer(request)
+
+    brain.handler = handler
+
+    code, _ = _run(brain, "tasks", "--session", "proj-1")
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "queued-1" in out and "Queued" in out
+    assert "run-1" in out
+    queued_request = next(
+        r for r in brain.requests if r.url.path == "/v1/tasks"
+    )
+    assert queued_request.url.params["session"] == "proj-1"
+
+
+def test_tasks_still_lists_runs_when_the_queue_cannot_be_read(brain, capsys):
+    # FakeBrain answers 404 for /v1/tasks, like an Eigent without the list.
+    code, _ = _run(brain, "tasks", "--session", "proj-1")
+
+    assert code == 0
+    assert "run-1" in capsys.readouterr().out
+
+
 def test_show_prints_pending_requests(brain, capsys):
     brain.run_status = "waiting_for_user"
     brain.interactions = [
