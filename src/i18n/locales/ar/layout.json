@@ -1795,5 +1795,6 @@
   "enter-model-key-again": "أدخل مفتاح نموذجك مرة أخرى للمتابعة. تُحفظ المفاتيح الآن على هذا الجهاز فقط.",
   "enter-model-key-cta": "إدخال المفتاح",
   "workspace-version-unavailable": "سجل الإصدارات غير متاح",
-  "workspace-version-unavailable-nested": "سجل الإصدارات غير متاح لهذه المساحة لأن مجلدها يقع داخل مستودع Git آخر."
+  "workspace-version-unavailable-nested": "سجل الإصدارات غير متاح لهذه المساحة لأن مجلدها يقع داخل مستودع Git آخر.",
+  "log-in-to-your-account": "سجّل الدخول إلى حسابك"
 }

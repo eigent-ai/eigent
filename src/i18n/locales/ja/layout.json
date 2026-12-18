@@ -38,7 +38,7 @@
   "invitation-code-optional": "招待コード（任意）",
   "signing-up": "サインアップ中...",
   "privacy-policy": "プライバシーポリシー",
-  "logging-in": "ログイン中...",
+  "logging-in": "ログイン中…",
   "log-in": "ログイン",
   "enter-your-invite-code": "招待コードを入力",
   "continue-with-google-sign-up": "Googleでサインアップ",
@@ -1680,5 +1680,6 @@
   "enter-model-key-again": "続行するには、モデルのキーをもう一度入力してください。キーは現在このデバイスにのみ保存されます。",
   "enter-model-key-cta": "キーを入力",
   "workspace-version-unavailable": "バージョン履歴は利用できません",
-  "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。"
+  "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。",
+  "log-in-to-your-account": "アカウントにログイン"
 }

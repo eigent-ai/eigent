@@ -38,7 +38,7 @@
   "invitation-code-optional": "초대 코드 (선택 사항)",
   "signing-up": "가입 중...",
   "privacy-policy": "개인정보 처리방침",
-  "logging-in": "로그인 중...",
+  "logging-in": "로그인 중…",
   "log-in": "로그인",
   "enter-your-invite-code": "초대 코드를 입력하세요",
   "continue-with-google-sign-up": "Google로 가입하기",
@@ -1680,5 +1680,6 @@
   "enter-model-key-again": "계속하려면 모델의 키를 다시 입력하세요. 이제 키는 이 기기에만 저장됩니다.",
   "enter-model-key-cta": "키 입력",
   "workspace-version-unavailable": "버전 기록을 사용할 수 없음",
-  "workspace-version-unavailable-nested": "이 스페이스의 폴더가 다른 Git 저장소 안에 있어 버전 기록을 사용할 수 없습니다."
+  "workspace-version-unavailable-nested": "이 스페이스의 폴더가 다른 Git 저장소 안에 있어 버전 기록을 사용할 수 없습니다.",
+  "log-in-to-your-account": "계정에 로그인하세요"
 }

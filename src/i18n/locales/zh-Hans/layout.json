@@ -40,7 +40,7 @@
   "invitation-code-optional": "邀请码 (可选)",
   "signing-up": "注册中...",
   "privacy-policy": "隐私政策",
-  "logging-in": "登录中...",
+  "logging-in": "登录中…",
   "log-in": "登录",
   "enter-your-invite-code": "输入您的邀请码",
   "continue-with-google-sign-up": "使用 Google 注册",
@@ -1680,5 +1680,6 @@
   "spaces-switch-failed": "切换 Space 失败",
   "space-emoji-load-failed": "无法加载表情。请检查网络连接。",
   "workspace-version-unavailable": "版本历史不可用",
-  "workspace-version-unavailable-nested": "此 Space 的文件夹位于另一个 Git 仓库中，因此无法使用版本历史。"
+  "workspace-version-unavailable-nested": "此 Space 的文件夹位于另一个 Git 仓库中，因此无法使用版本历史。",
+  "log-in-to-your-account": "登录你的账号"
 }
