@@ -111,6 +111,7 @@ from app.utils.browser_launcher import (
     ensure_cdp_browser_endpoint,
     has_eigent_embedded_browser_target,
     is_cdp_url_available,
+    launches_browser,
     normalize_cdp_url,
 )
 from app.utils.cdp_browser_state import (
@@ -1036,7 +1037,13 @@ async def _prepare_browser_for_request(
         return True
 
     try:
-        endpoint = await asyncio.to_thread(ensure_cdp_browser_endpoint, port)
+        # Use a browser that is already up. Otherwise Chrome opens at the
+        # Task's first browser action (HybridBrowserToolkit), so a Task that
+        # never browses opens no window, and the toolkit gets the port
+        # Chrome really took instead of the one asked for here.
+        endpoint = await asyncio.to_thread(
+            ensure_cdp_browser_endpoint, port, launch=False
+        )
     except Exception as e:
         chat_logger.warning(
             "Could not ensure CDP browser for web mode",
@@ -1054,6 +1061,13 @@ async def _prepare_browser_for_request(
             request.state.browser_available = True
             request.state.cdp_url = endpoint
             request.state.browser_port = selected_port
+        return True
+
+    if launches_browser():
+        if request is not None:
+            request.state.browser_available = True
+            request.state.cdp_url = None
+            request.state.browser_port = port
         return True
 
     chat_logger.warning(
