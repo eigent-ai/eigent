@@ -30,6 +30,7 @@ from typing import Any
 from fastapi import HTTPException
 from starlette.requests import Request
 
+from app.dispatch.account import AccountModelError
 from app.dispatch.sessions import (
     DispatchSession,
     delete_session,
@@ -39,9 +40,11 @@ from app.dispatch.sessions import (
 )
 from app.dispatch.settings import (
     LOCAL_OWNER_EMAIL,
+    MODEL_SOURCE_ACCOUNT,
     DispatchModel,
     ModelNotConfiguredError,
-    resolve_dispatch_model,
+    choose_model_source,
+    resolve_session_model,
     resolve_space_folder,
     space_id_for_folder,
 )
@@ -131,6 +134,7 @@ def _build_chat(
         model_type=model.model_type,
         api_key=model.api_key,
         api_url=model.api_url,
+        extra_params=model.extra_params,
         language=session.language,
         timezone=session.timezone,
         # Same as Desktop: what a Task may actually do is decided by the
@@ -263,6 +267,7 @@ def _validate_new_session(
         session_mode=session_mode,
         email=LOCAL_OWNER_EMAIL,
         model_type=(model_type or None),
+        model_source=choose_model_source(),
         language=language or "en",
         timezone=timezone,
     )
@@ -295,11 +300,30 @@ def _existing_session(
     return session
 
 
-def _resolve_model(session: DispatchSession) -> DispatchModel:
+async def _resolve_model(session: DispatchSession) -> DispatchModel:
+    """The Session's model. For the account this asks the Eigent server."""
+
     try:
-        return resolve_dispatch_model(session.model_type)
+        return await asyncio.to_thread(
+            resolve_session_model,
+            session.model_source,
+            session.model_type,
+            new_session=not session.created_at,
+        )
     except ModelNotConfiguredError as exc:
         raise DispatchError(409, "model_not_configured", str(exc)) from exc
+    except AccountModelError as exc:
+        raise DispatchError(exc.status_code, exc.code, exc.message) from exc
+
+
+def _with_model(
+    session: DispatchSession, model: DispatchModel
+) -> DispatchSession:
+    """Keep the account model a new Session starts on for its later Tasks."""
+
+    if model.source != MODEL_SOURCE_ACCOUNT or not model.model_id:
+        return session
+    return session.with_model_type(model.model_id)
 
 
 def _task_response(
@@ -375,7 +399,7 @@ async def start_task(
         session = _existing_session(
             project_id, session_mode=session_mode, model_type=model_type
         )
-    model = _resolve_model(session)
+    model = await _resolve_model(session)
     await guard_legacy_execution_entry(journal, project_id=session.project_id)
 
     if not is_new_session:
@@ -387,7 +411,9 @@ async def start_task(
                 session, run_id=run_id, prompt=prompt, attachments=attachments
             )
     else:
-        session = await asyncio.to_thread(save_session, session)
+        session = await asyncio.to_thread(
+            save_session, _with_model(session, model)
+        )
 
     chat = _build_chat(
         session,
@@ -478,7 +504,7 @@ async def resume_task(
             f"Only an interrupted Task can be resumed; this one is "
             f"{run.status}.",
         )
-    model = _resolve_model(session)
+    model = await _resolve_model(session)
     await guard_legacy_execution_entry(
         journal, project_id=session.project_id, run_id=task_id
     )
@@ -597,7 +623,7 @@ class FollowUpDispatcher:
         self, journal: SQLiteRunJournal, session: DispatchSession, row: Any
     ) -> None:
         try:
-            model = _resolve_model(session)
+            model = await _resolve_model(session)
             chat = _build_chat(
                 session,
                 run_id=row.request_id,
