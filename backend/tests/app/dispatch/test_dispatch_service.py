@@ -43,6 +43,7 @@ from app.dispatch.settings import (
     space_id_for_folder,
 )
 from app.model.chat import Chat
+from app.run_journal.models import RunEventDraft
 from app.run_journal.runtime import run_journal_scope
 from app.run_journal.store import SQLiteRunJournal
 from app.utils.workspace_paths import sanitize_identity
@@ -309,9 +310,21 @@ def test_no_model_is_a_refusal_that_says_what_to_set(journal, admitted, space):
     assert not sessions_dir().exists() or not list(sessions_dir().iterdir())
 
 
+def test_an_unknown_session_is_reported_as_not_found(journal, model, admitted):
+    with pytest.raises(DispatchError) as exc_info:
+        _run(start_task(_request(), prompt="hi", project_id="no-such"))
+
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.code == "session_not_found"
+    assert admitted == []
+
+
 def test_a_session_started_elsewhere_cannot_be_continued(
     journal, model, admitted
 ):
+    journal.ensure_run(
+        run_id="desktop-run", project_id="desktop-proj", status="completed"
+    )
     with pytest.raises(DispatchError) as exc_info:
         _run(start_task(_request(), prompt="hi", project_id="desktop-proj"))
 
@@ -456,6 +469,199 @@ def test_unknown_task_is_404(journal):
     assert exc_info.value.status_code == 404
 
 
+# ------------------------------------------------------ repeated starts
+
+
+@pytest.fixture
+def admitted_runs(journal, monkeypatch):
+    """Admissions that persist their Run, as the real admission does."""
+
+    chats: list[Chat] = []
+
+    async def fake_admit(chat: Chat, request) -> None:
+        chats.append(chat)
+        journal.ensure_run(
+            run_id=chat.run_id, project_id=chat.project_id, status="running"
+        )
+
+    monkeypatch.setattr(service, "_admit", fake_admit)
+    return chats
+
+
+def test_a_repeated_new_session_start_returns_the_first_task(
+    journal, model, admitted_runs, space
+):
+    def start():
+        return _run(
+            start_task(
+                _request(),
+                prompt="List the files",
+                space_root_path=str(space),
+                session_mode="single-agent",
+                request_id="cli-1",
+            )
+        )
+
+    first = start()
+    repeat = start()
+
+    assert repeat == first
+    assert first["task_id"] == "cli-1" and first["status"] == "started"
+    assert len(admitted_runs) == 1
+    assert [path.stem for path in sessions_dir().iterdir()] == [
+        first["project_id"]
+    ]
+
+
+def test_a_start_repeated_while_the_first_is_preparing_joins_it(
+    journal, model, monkeypatch, space
+):
+    admissions: list[str] = []
+
+    async def slow_admit(chat: Chat, request) -> None:
+        admissions.append(chat.run_id)
+        await asyncio.sleep(0.05)
+        journal.ensure_run(
+            run_id=chat.run_id, project_id=chat.project_id, status="running"
+        )
+
+    monkeypatch.setattr(service, "_admit", slow_admit)
+
+    def start():
+        return start_task(
+            _request(),
+            prompt="hi",
+            space_root_path=str(space),
+            session_mode="single-agent",
+            request_id="cli-1",
+        )
+
+    async def scenario():
+        return await asyncio.gather(start(), start())
+
+    first, repeat = _run(scenario())
+
+    assert first == repeat
+    assert admissions == ["cli-1"]
+    assert len(list(sessions_dir().iterdir())) == 1
+    assert service._STARTS_IN_FLIGHT == {}
+
+
+def test_a_request_id_cannot_start_a_different_task(
+    journal, model, admitted_runs, space
+):
+    _started_session(space)
+    _run(
+        start_task(
+            _request(), prompt="first", project_id="proj-1", request_id="r-1"
+        )
+    )
+    _started_session(space, project_id="proj-2")
+
+    with pytest.raises(DispatchError) as other_session:
+        _run(
+            start_task(
+                _request(),
+                prompt="first",
+                project_id="proj-2",
+                request_id="r-1",
+            )
+        )
+    other = space / "other"
+    other.mkdir()
+    with pytest.raises(DispatchError) as other_folder:
+        _run(
+            start_task(
+                _request(),
+                prompt="first",
+                space_root_path=str(other),
+                session_mode="single-agent",
+                request_id="r-1",
+            )
+        )
+
+    assert other_session.value.code == "request_id_reused"
+    assert other_folder.value.code == "request_id_reused"
+    assert len(admitted_runs) == 1
+
+
+def test_a_request_id_cannot_start_a_task_with_other_text(
+    journal, model, monkeypatch, space
+):
+    async def admit_and_record(chat: Chat, request) -> None:
+        # The real admission records the prompt as the Task's first message.
+        journal.ensure_run(
+            run_id=chat.run_id, project_id=chat.project_id, status="running"
+        )
+        journal.append_event(
+            chat.run_id,
+            RunEventDraft(
+                event_id=f"user-message:{chat.run_id}",
+                event_type="user.message",
+                payload={"content": chat.question},
+            ),
+        )
+
+    monkeypatch.setattr(service, "_admit", admit_and_record)
+
+    def start(prompt: str):
+        return _run(
+            start_task(
+                _request(),
+                prompt=prompt,
+                space_root_path=str(space),
+                session_mode="single-agent",
+                request_id="cli-1",
+            )
+        )
+
+    first = start("Write three lines")
+
+    assert start("  Write three lines\n") == first
+    with pytest.raises(DispatchError) as changed:
+        start("Write four lines")
+    assert changed.value.code == "request_id_reused"
+
+
+def test_a_repeated_queued_start_neither_queues_nor_admits_again(
+    journal, model, admitted, monkeypatch, space
+):
+    _started_session(space)
+    monkeypatch.setattr(
+        journal,
+        "get_active_project_run",
+        lambda project_id: SimpleNamespace(run_id="task-1"),
+    )
+
+    def send(prompt: str = "later"):
+        return _run(
+            start_task(
+                _request(),
+                prompt=prompt,
+                project_id="proj-1",
+                request_id="r-2",
+            )
+        )
+
+    first = send()
+    repeat = send()
+
+    assert first == repeat and repeat["status"] == "queued"
+    assert admitted == []
+    assert len(journal.list_follow_up_requests(project_id="proj-1")) == 1
+    with pytest.raises(DispatchError) as changed:
+        send("something else")
+    assert changed.value.code == "request_id_reused"
+
+    journal.reject_follow_up_request(
+        request_id="r-2", project_id="proj-1", error="bad model"
+    )
+    with pytest.raises(DispatchError) as closed:
+        send()
+    assert closed.value.code == "task_not_started"
+    assert "bad model" in closed.value.message
+
+
 # --------------------------------------------------------------- resume
 
 
@@ -556,6 +762,80 @@ def test_dispatcher_closes_a_queued_task_that_cannot_start(
     status = _run(get_task("task-2"))
     assert status["status"] == "cancelled"
     assert status["terminal_reason"] == "bad model"
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        DispatchError(503, "run_journal_unavailable", "history unavailable"),
+        RuntimeError("database is locked"),
+    ],
+)
+def test_dispatcher_tries_again_after_a_temporary_error(
+    journal, model, monkeypatch, space, error
+):
+    _started_session(space)
+    _queue(journal, "task-2", "proj-1", "second")
+    monkeypatch.setattr(service, "internal_request", _request)
+    tries: list[str] = []
+
+    async def flaky(chat: Chat, request) -> None:
+        tries.append(chat.run_id)
+        if len(tries) == 1:
+            raise error
+
+    monkeypatch.setattr(service, "_admit", flaky)
+    clock = _Clock()
+    dispatcher = FollowUpDispatcher(clock=clock)
+
+    assert _run(dispatcher.run_once()) is True
+    assert journal.get_follow_up_request("task-2").status == "pending"
+    # Not again straight away: it waits before the next try.
+    _run(dispatcher.run_once())
+    assert tries == ["task-2"]
+
+    clock.now += service._RETRY_FIRST_DELAY_SECONDS
+    _run(dispatcher.run_once())
+
+    assert tries == ["task-2", "task-2"]
+    assert dispatcher._retries == {}
+
+
+def test_dispatcher_gives_up_on_a_temporary_error_that_lasts(
+    journal, model, monkeypatch, space
+):
+    _started_session(space)
+    _queue(journal, "task-2", "proj-1", "second")
+    monkeypatch.setattr(service, "internal_request", _request)
+    tries: list[float] = []
+    clock = _Clock()
+
+    async def down(chat: Chat, request) -> None:
+        tries.append(clock.now)
+        raise DispatchError(503, "run_journal_unavailable", "still down")
+
+    monkeypatch.setattr(service, "_admit", down)
+    dispatcher = FollowUpDispatcher(clock=clock)
+
+    while journal.get_follow_up_request("task-2").status == "pending":
+        _run(dispatcher.run_once())
+        clock.now += 1.0
+        assert clock.now < 2000, "never gave up"
+
+    row = journal.get_follow_up_request("task-2")
+    assert row.status == "cancelled" and row.last_error == "still down"
+    assert tries[-1] - tries[0] >= service._RETRY_GIVE_UP_SECONDS
+    # Waits grow: far fewer tries than seconds waited.
+    assert len(tries) < 20
+    assert dispatcher._retries == {}
 
 
 def test_dispatcher_keeps_a_task_queued_when_the_session_turns_busy(
