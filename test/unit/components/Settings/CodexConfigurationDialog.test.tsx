@@ -167,6 +167,8 @@ describe('Codex configuration', () => {
     expect(trigger).toHaveTextContent('GPT Main');
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    // Radix portals must stack above the dimmed dialog (z-[51]).
+    expect(await screen.findByRole('listbox')).toHaveClass('z-52');
     expect(
       (await screen.findAllByRole('option')).map((option) => option.textContent)
     ).toEqual(['GPT Main', 'GPT Mini']);
@@ -201,6 +203,7 @@ describe('Codex configuration', () => {
     await user.click(
       screen.getByRole('button', { name: 'Actions for me@home.test' })
     );
+    expect(await screen.findByRole('menu')).toHaveClass('z-52');
     await user.click(
       await screen.findByRole('menuitem', { name: 'Use this account' })
     );

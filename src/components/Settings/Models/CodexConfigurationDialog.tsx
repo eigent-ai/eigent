@@ -340,7 +340,7 @@ export function CodexConfigurationContent({
                                 <DsIcon icon={MoreHorizontal} />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
+                            <DropdownMenuContent align="end" className="z-52">
                               <DropdownMenuItem
                                 disabled={account.active || !account.connected}
                                 onSelect={() => switchToAccount(account)}

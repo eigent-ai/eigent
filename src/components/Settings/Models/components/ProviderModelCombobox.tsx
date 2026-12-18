@@ -165,7 +165,7 @@ export function ProviderModelCombobox({
               </SelectTrigger>
             </div>
           </TooltipSimple>
-          <SelectContent>
+          <SelectContent className="z-52">
             {!hasAnyModels && !orphanValue ? (
               <span className="block px-3 py-6 text-center text-xs text-ds-ink-muted-default">
                 {emptyMessage}
