@@ -11,15 +11,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
-"""The credential boundary of an Eigent started by ``eigent brain start``.
+"""Constrain CLI requests to explicitly authorized control operations.
 
-The desktop app guards its Brain with a renderer capability, and routes that
-only the app calls check it with ``require_local_control_if_configured``. A
-Brain the CLI starts has no app and no capability, so those checks pass
-everything through. Its only client is the ``eigent`` CLI, which sends the
-CLI token on every request, so this Brain requires that token on every route
-and every connection. The one exception is a plain ``GET /health``, which the
-CLI uses to see whether Eigent is up before it has read the token.
+On a CLI-started Brain every request except basic health needs a CLI token.
+Desktop has other clients, so only requests presenting that token are scoped.
 """
 
 from __future__ import annotations
@@ -28,8 +23,10 @@ import hmac
 import os
 from urllib.parse import parse_qs
 
+from fastapi.routing import APIRoute
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
+from starlette.routing import Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.auth.cli_access import CLI_TOKEN_HEADER, current_cli_token
@@ -60,7 +57,7 @@ def _is_open_probe(scope: Scope) -> bool:
         return False
     if scope.get("path") not in _health_paths():
         return False
-    # ``?detail=true`` describes this computer's capabilities: token only.
+    # Detailed capabilities are outside the CLI's health probe.
     query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
     return "detail" not in query
 
@@ -98,7 +95,7 @@ def cli_background_refusal(scope: Scope) -> tuple[int, str, str] | None:
             "cli_token_required",
             "This Eigent only accepts the eigent CLI, with its token.",
         )
-    if not hmac.compare_digest(presented, expected):
+    if not hmac.compare_digest(presented.encode(), expected.encode()):
         return (
             401,
             "cli_token_invalid",
@@ -107,25 +104,55 @@ def cli_background_refusal(scope: Scope) -> tuple[int, str, str] | None:
     return None
 
 
-class CliBackgroundGuardMiddleware:
-    """Refuse every request without the CLI token on a CLI-started Brain.
+def _allows_cli_operation(scope: Scope) -> bool:
+    """Check the first matching route, including any configured API prefix."""
 
-    Does nothing in the desktop app or in a Brain started any other way.
-    Applies to every route, including ones added later and FastAPI's own
-    ``/docs`` and ``/openapi.json``, so no route can be left open by a
-    missing dependency.
-    """
+    from app.auth.local_control import (
+        cli_operation_allowed,
+        require_local_control_principal,
+    )
+
+    if scope["type"] != "http":
+        return False
+    for route in scope["app"].routes:
+        match, _ = route.matches(scope)
+        if match is Match.FULL:
+            return (
+                isinstance(route, APIRoute)
+                and cli_operation_allowed(route.endpoint)
+                and any(
+                    dep.call is require_local_control_principal
+                    for dep in route.dependant.dependencies
+                )
+            )
+    return False
+
+
+class CliBackgroundGuardMiddleware:
+    """Enforce the CLI boundary before dispatching HTTP or WebSocket calls."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
-        if scope["type"] not in {"http", "websocket"} or not (
-            cli_background_brain()
-        ):
+        if scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
-        refusal = cli_background_refusal(scope)
+        background = cli_background_brain()
+        if not background and CLI_TOKEN_HEADER not in Headers(scope=scope):
+            await self.app(scope, receive, send)
+            return
+        refusal = cli_background_refusal(scope) if background else None
+        if (
+            refusal is None
+            and not _is_open_probe(scope)
+            and not _allows_cli_operation(scope)
+        ):
+            refusal = (
+                403,
+                "cli_operation_forbidden",
+                "This operation is unavailable from the command line.",
+            )
         if refusal is None:
             await self.app(scope, receive, send)
             return

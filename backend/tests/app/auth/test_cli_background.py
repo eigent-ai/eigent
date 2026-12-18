@@ -34,6 +34,11 @@ from app.auth.cli_background import (
     CLI_BACKGROUND_ENV,
     CliBackgroundGuardMiddleware,
 )
+from app.auth.local_control import (
+    LOCAL_CONTROL_CAPABILITY_HEADER,
+    cli_operation_allowed,
+    require_local_control_principal,
+)
 from app.router import register_routers
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
@@ -101,7 +106,7 @@ def test_every_route_but_health_refuses_a_request_without_the_token(
         assert client.get(path).status_code == 401
 
 
-def test_routes_the_review_found_open_now_need_the_token(home, monkeypatch):
+def test_non_cli_routes_reject_even_a_valid_cli_token(home, monkeypatch):
     token = _background_brain(monkeypatch)
     client = TestClient(_app(), client=("127.0.0.1", 50000))
 
@@ -111,10 +116,14 @@ def test_routes_the_review_found_open_now_need_the_token(home, monkeypatch):
             client.delete(
                 "/task/stop-all", headers={CLI_TOKEN_HEADER: token}
             ).status_code
-            == 204
+            == 403
         )
     for path in ("/skills", "/tools/available", "/browser/cookies"):
         assert client.get(path).status_code == 401, path
+        assert (
+            client.get(path, headers={CLI_TOKEN_HEADER: token}).status_code
+            == 403
+        )
 
 
 def test_health_answers_without_the_token_but_not_its_detail(
@@ -135,23 +144,83 @@ def test_health_answers_without_the_token_but_not_its_detail(
             params={"detail": "true"},
             headers={CLI_TOKEN_HEADER: token},
         )
-    assert response.status_code == 200
+    assert response.status_code == 403
+    hands.assert_not_called()
 
 
-def test_the_cli_token_opens_every_route_it_could_before(home, monkeypatch):
+def test_cli_operation_inventory():
+    granted = set()
+    for route in _app().routes:
+        if not isinstance(route, APIRoute) or not cli_operation_allowed(
+            route.endpoint
+        ):
+            continue
+        assert any(
+            dep.call is require_local_control_principal
+            for dep in route.dependant.dependencies
+        )
+        granted.update((method, route.path) for method in route.methods)
+    assert granted == {
+        ("GET", "/runs"),
+        ("GET", "/runs/attention"),
+        ("GET", "/runs/{run_id}"),
+        ("GET", "/runs/{run_id}/interactions"),
+        ("POST", "/runs/{run_id}/interactions/{interaction_id}/decisions"),
+        ("GET", "/runs/{run_id}/events"),
+        ("GET", "/runs/{run_id}/stream"),
+        ("POST", "/runs/{run_id}/cancel"),
+        ("GET", "/v1/tasks"),
+        ("POST", "/v1/tasks"),
+        ("GET", "/v1/tasks/{task_id}"),
+        ("POST", "/v1/tasks/{task_id}/resume"),
+        ("POST", "/v1/tasks/{task_id}/cancel"),
+        ("POST", "/v1/brain/shutdown"),
+    }
+
+
+@pytest.mark.parametrize("background", [True, False])
+def test_cli_grants_are_narrow_in_both_modes(home, monkeypatch, background):
     token = _background_brain(monkeypatch)
-    client = TestClient(_app(), client=("127.0.0.1", 50000))
+    if not background:
+        monkeypatch.delenv(CLI_BACKGROUND_ENV)
+        monkeypatch.setenv("EIGENT_RUNTIME", "electron")
+        monkeypatch.setenv("EIGENT_LOCAL_CONTROL_CAPABILITY", "renderer")
+    app = FastAPI()
+    register_routers(app, prefix="/api")
+    app.add_middleware(CliBackgroundGuardMiddleware)
+    client = TestClient(app, client=("127.0.0.1", 50000))
     headers = {CLI_TOKEN_HEADER: token}
 
+    for method, path in _every_route(app):
+        if path.endswith("/health"):
+            continue
+        route = next(
+            route
+            for route in app.routes
+            if isinstance(route, APIRoute)
+            and method in route.methods
+            and route.path_regex.fullmatch(path)
+        )
+        if cli_operation_allowed(route.endpoint):
+            continue
+        response = client.request(method, path, headers=headers)
+        assert response.status_code == 403, (method, path)
     with patch(
-        "app.controller.mcp_controller.read_mcp_config",
-        return_value={"mcpServers": {}},
-    ):
-        assert client.get("/mcp/list", headers=headers).json() == {
-            "mcpServers": {}
-        }
-    # Run routes still go through their own control check after the guard.
-    assert client.get("/runs/missing", headers=headers).status_code != 401
+        "app.controller.run_controller.get_default_run_journal"
+    ) as journal:
+        journal.return_value.get_run.return_value = None
+        assert (
+            client.get("/api/runs/missing", headers=headers).status_code == 404
+        )
+    assert client.get("/api/runs/active", headers=headers).status_code == 403
+    if not background:
+        # Missing signal data gets past control auth only for Desktop.
+        response = client.post(
+            "/api/runs/example/signals",
+            headers={LOCAL_CONTROL_CAPABILITY_HEADER: "renderer"},
+            json={},
+        )
+        assert response.status_code == 422
 
 
 def test_a_wrong_token_or_a_remote_client_is_refused(home, monkeypatch):
@@ -196,10 +265,12 @@ def test_websockets_are_closed_without_the_token(home, monkeypatch):
         with client.websocket_connect("/ws"):
             pass
     assert closed.value.code == 1008
-    with client.websocket_connect(
-        "/ws", headers={CLI_TOKEN_HEADER: token}
-    ) as websocket:
-        assert websocket.receive_text() == "hello"
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect(
+            "/ws", headers={CLI_TOKEN_HEADER: token}
+        ):
+            pass
+    assert refused.value.code == 1008
 
 
 def test_other_brains_are_unchanged(home, monkeypatch):

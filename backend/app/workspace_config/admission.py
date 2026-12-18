@@ -524,6 +524,22 @@ class EnvironmentAdmissionService:
             if current_profile is not None
             else None
         )
+        current_name = (
+            current_profile.profile_name
+            if current_profile is not None
+            else PermissionProfileName.REQUEST_APPROVAL.value
+        )
+        if space_id.startswith("local-") and space_root is not None:
+            from app.dispatch.permissions import dispatch_profile
+
+            inherited = dispatch_profile(
+                self.journal, run_id, space_id, space_root
+            )
+            if inherited is not None:
+                current_name = inherited.value
+                permission_profile_revision = PRESET_PROFILES[
+                    inherited
+                ].revision
         if installed is not None:
             bundle_profile = (
                 effective_template.manifest.spec.permissions.profile
@@ -534,11 +550,6 @@ class EnvironmentAdmissionService:
                 "auto_review": 1,
                 "full_access": 2,
             }[bundle_profile]
-            current_name = (
-                current_profile.profile_name
-                if current_profile is not None
-                else PermissionProfileName.REQUEST_APPROVAL.value
-            )
             current_rank = {
                 PermissionProfileName.READ_ONLY.value: -1,
                 PermissionProfileName.REQUEST_APPROVAL.value: 0,
@@ -557,7 +568,7 @@ class EnvironmentAdmissionService:
                 permission_profile_revision = PRESET_PROFILES[
                     narrowed
                 ].revision
-            elif current_profile is None:
+            elif permission_profile_revision is None:
                 permission_profile_revision = PRESET_PROFILES[
                     PermissionProfileName.REQUEST_APPROVAL
                 ].revision

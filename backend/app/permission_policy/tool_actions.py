@@ -24,6 +24,10 @@ from pathlib import Path
 from typing import Any
 
 from app.permission_policy.models import ActionDescriptor
+from app.permission_policy.protected import (
+    is_distinctive_private_name,
+    is_protected_path,
+)
 from app.run_policy import ToolSafetyClass
 from app.workspace_config import canonical_json
 
@@ -64,6 +68,29 @@ _NON_PATH_VALUE_KEYS = frozenset(
         "prompt",
         "query",
         "text",
+    }
+)
+# Search expressions, edit text and labels in file tool calls. They are not
+# file operands: the file tools check every file a pattern selects and skip
+# protected ones, so these values never decide a protected-file refusal.
+_PATTERN_AND_TEXT_KEYS = frozenset(
+    {
+        "file_pattern",
+        "file_type",
+        "file_types",
+        "glob",
+        "glob_pattern",
+        "new_content",
+        "new_source",
+        "new_str",
+        "new_string",
+        "old_content",
+        "old_str",
+        "old_string",
+        "pattern",
+        "regex",
+        "replacement",
+        "title",
     }
 )
 _CREDENTIAL_PATH_PARTS = frozenset(
@@ -379,7 +406,9 @@ def _looks_like_filesystem_path(value: str) -> bool:
         return False
     normalized = text.replace("\\", "/")
     lowered_name = Path(normalized).name.lower()
-    if _is_control_plane_filename(lowered_name):
+    if (
+        lowered_name.startswith(".") and not any(c.isspace() for c in text)
+    ) or _is_control_plane_filename(lowered_name):
         return True
     if lowered_name in _AUTO_EXECUTED_WORKSPACE_FILENAMES:
         return True
@@ -422,7 +451,9 @@ def _looks_like_filesystem_key(key: str) -> bool:
     ) or key in {"cwd", "dest", "destination", "dst", "output", "target"}
 
 
-def _filesystem_path_values(arguments: dict[str, Any]) -> tuple[str, ...]:
+def _filesystem_path_values(
+    arguments: dict[str, Any], *, skip_keys: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
     """Extract explicit and structurally path-like argument values."""
 
     values = list(_argument_values(arguments, _PATH_KEYS))
@@ -430,6 +461,13 @@ def _filesystem_path_values(arguments: dict[str, Any]) -> tuple[str, ...]:
         _normalized_argument_key(key) for key in (*_COMMAND_KEYS, *_URL_KEYS)
     }
     for key, value in _argument_string_leaves(arguments):
+        if key in skip_keys:
+            continue
+        if (
+            value.lower().startswith("file:")
+            and key not in _NON_PATH_VALUE_KEYS
+        ):
+            values.append(value)
         if key in _NON_PATH_VALUE_KEYS or key in command_keys:
             continue
         if _looks_like_filesystem_key(key) or _looks_like_filesystem_path(
@@ -773,6 +811,89 @@ def _external_tool_obvious_risk_tags(
     return frozenset(tags)
 
 
+_TEXT_COMMANDS = frozenset({"echo", "printf"})
+_REDIRECTION = re.compile(r"\d*&?[<>]+&?")
+_URL_WORD = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+
+
+def _segment_operands(
+    segment: tuple[str, ...],
+) -> tuple[tuple[str, bool], ...]:
+    """Words of one command with whether each is a redirection target."""
+
+    operands: list[tuple[str, bool]] = []
+    redirect_next = False
+    for word in segment:
+        pieces = _REDIRECTION.split(word)
+        if len(pieces) == 1:
+            operands.append((word, redirect_next))
+            redirect_next = False
+            continue
+        if pieces[0]:
+            operands.append((pieces[0], redirect_next))
+        operands.extend((piece, True) for piece in pieces[1:] if piece)
+        redirect_next = not pieces[-1]
+    return tuple(operands)
+
+
+def _names_file(operand: str, directory: Path | None) -> bool:
+    """Whether a shell word names a file rather than being plain text.
+
+    Shell words are also package names, branch names, search patterns and
+    messages. A bare word counts only when that file exists or when it is a
+    credential file name that is rarely anything else.
+    """
+
+    if "/" in operand or (os.name == "nt" and "\\" in operand):
+        return True
+    if operand.startswith(("~", "$", "%")) or re.match(r"^[A-Za-z]:", operand):
+        return True
+    if is_distinctive_private_name(operand):
+        return True
+    try:
+        return os.path.lexists((directory or Path.cwd()) / operand)
+    except (OSError, ValueError):
+        return True
+
+
+def _protected_command_target(
+    words: tuple[str, ...], root: Path | None
+) -> bool:
+    directory = root
+    for segment in _expanded_shell_words(words):
+        executable = (
+            segment[0].replace(chr(92), "/").rsplit("/", 1)[-1].lower()
+            if segment
+            else ""
+        )
+        # echo and printf print their arguments. Only a redirection or a
+        # command substitution in them can touch a file.
+        text_only = executable in _TEXT_COMMANDS and not any(
+            "$(" in word or "`" in word or "<(" in word for word in segment
+        )
+        for word, redirected in _segment_operands(segment):
+            if text_only and not redirected:
+                continue
+            if _URL_WORD.match(word):
+                continue
+            operand = word.split("=", 1)[-1].strip("()<>;'\" ")
+            if (
+                not operand
+                or _URL_WORD.match(operand)
+                or (operand.startswith("-") and not redirected)
+            ):
+                continue
+            if (redirected or _names_file(operand, directory)) and (
+                is_protected_path(operand, directory)
+            ):
+                return True
+        if len(segment) > 1 and segment[0] in {"cd", "pushd"}:
+            directory = (directory or Path.cwd()) / Path(
+                os.path.expandvars(segment[-1])
+            ).expanduser()
+    return False
+
+
 def _risk_tags(
     *,
     tool_name: str,
@@ -780,6 +901,15 @@ def _risk_tags(
     arguments: dict[str, Any],
     workspace_root: str | Path | None,
 ) -> tuple[str, ...]:
+    paths = _filesystem_path_values(arguments)
+    tags: set[str] = set()
+    if any(
+        is_protected_path(path, workspace_root)
+        for path in _filesystem_path_values(
+            arguments, skip_keys=_PATTERN_AND_TEXT_KEYS
+        )
+    ):
+        tags.add("protected_resource")
     if operation not in {
         "filesystem.write",
         "filesystem.delete",
@@ -788,20 +918,23 @@ def _risk_tags(
         "connector.write",
         "skill.script.execute",
     }:
-        return ()
+        return tuple(tags)
     root = (
         Path(workspace_root).expanduser().resolve(strict=False)
         if workspace_root is not None
         else None
     )
-    tags: set[str] = set()
-    for raw_path in _filesystem_path_values(arguments):
-        expanded = Path(os.path.expandvars(raw_path)).expanduser()
-        candidate = (
-            expanded.resolve(strict=False)
-            if expanded.is_absolute() or root is None
-            else (root / expanded).resolve(strict=False)
-        )
+    for raw_path in paths:
+        try:
+            expanded = Path(os.path.expandvars(raw_path)).expanduser()
+            candidate = (
+                expanded.resolve(strict=False)
+                if expanded.is_absolute() or root is None
+                else (root / expanded).resolve(strict=False)
+            )
+        except (OSError, RuntimeError, ValueError):
+            tags.add("protected_resource")
+            continue
         parts = {part.lower() for part in candidate.parts}
         if root is None or not candidate.is_relative_to(root):
             tags.add("new_filesystem_root")
@@ -836,6 +969,11 @@ def _risk_tags(
         _command_word_sequences(arguments) if command_text else ()
     )
     if command_text:
+        if any(
+            _protected_command_target(words, root)
+            for words in command_sequences
+        ):
+            tags.add("protected_resource")
         if any(
             _is_control_plane_sequence(words) for words in command_sequences
         ):

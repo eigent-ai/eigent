@@ -35,6 +35,7 @@ from eigent_cli.client import (
     process_is_alive,
     resolve_connection,
 )
+from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 from eigent_cli.main import Context, run
 from eigent_cli.render import render_event
 
@@ -71,10 +72,21 @@ class FakeBrain:
         self.interactions: list[dict[str, Any]] = []
         self.streams: list[str] = []
         self.decisions: list[dict[str, Any]] = []
+        self.receipt_override: dict[str, Any] = {}
         self.cancels: list[dict[str, Any]] = []
         self.error: tuple[int, dict[str, Any]] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        if CHALLENGE_HEADER in request.headers:
+            assert request.url.path == "/health"
+            assert "X-Eigent-CLI-Token" not in request.headers
+            proof = instance_proof(
+                TOKEN,
+                request.headers[CHALLENGE_HEADER],
+                os.getpid(),
+                request.url.port,
+            )
+            return httpx.Response(200, headers={PROOF_HEADER: proof})
         self.requests.append(request)
         if self.error is not None:
             status, body = self.error
@@ -113,6 +125,8 @@ class FakeBrain:
                     "updated_at": 1_700_000_100.0,
                 },
             )
+        if path == "/v1/tasks/run-1":
+            return httpx.Response(200, json={"queued": False})
         if path == "/runs/run-1/interactions":
             return httpx.Response(
                 200,
@@ -128,7 +142,16 @@ class FakeBrain:
         if path.startswith("/runs/run-1/interactions/"):
             body = json.loads(request.content)
             self.decisions.append({"path": path, **body})
-            return httpx.Response(200, json={"status": "resolved"})
+            return httpx.Response(
+                200,
+                json={
+                    "status": "resolved",
+                    "interaction_id": path.split("/")[-2],
+                    "action_digest": body.get("action_digest"),
+                    "response": body["decision"],
+                    **self.receipt_override,
+                },
+            )
         if path == "/runs/run-1/cancel":
             self.cancels.append(json.loads(request.content))
             self.run_status = "cancelled"
@@ -146,7 +169,9 @@ def _run(
 ) -> tuple[int, Context]:
     ctx = Context(url=None, as_json=as_json)
     ctx.client_factory = lambda: BrainClient(
-        Connection(base_url="http://127.0.0.1:5001", token=TOKEN),
+        Connection(
+            base_url="http://127.0.0.1:5001", token=TOKEN, pid=os.getpid()
+        ),
         transport=httpx.MockTransport(brain.handler),
     )
     return run(list(args), obj=ctx), ctx
@@ -167,7 +192,8 @@ def test_connection_reads_what_the_brain_published(tmp_path, monkeypatch):
     cli_dir = tmp_path / ".eigent" / "cli"
     cli_dir.mkdir(parents=True)
     (cli_dir / "brain.json").write_text(
-        json.dumps({"host": "127.0.0.1", "port": 5007}), encoding="utf-8"
+        json.dumps({"host": "127.0.0.1", "port": 5007, "pid": os.getpid()}),
+        encoding="utf-8",
     )
     (cli_dir / "token").write_text(TOKEN + "\n", encoding="utf-8")
 
@@ -214,6 +240,7 @@ def test_connection_ignores_an_address_whose_process_is_gone(
 def test_connection_keeps_an_address_whose_process_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
+    monkeypatch.delenv("EIGENT_CLI_TOKEN", raising=False)
     cli_dir = tmp_path / ".eigent" / "cli"
     cli_dir.mkdir(parents=True)
     (cli_dir / "brain.json").write_text(
@@ -221,7 +248,10 @@ def test_connection_keeps_an_address_whose_process_runs(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
+    (cli_dir / "token").write_text(TOKEN, encoding="utf-8")
     assert resolve_connection().base_url == "http://127.0.0.1:5007"
+    assert resolve_connection("http://127.0.0.1:5007/").pid == os.getpid()
+    assert TOKEN not in repr(resolve_connection())
 
 
 def test_process_is_alive():
@@ -257,7 +287,9 @@ def test_unreachable_brain_exits_7(capsys):
 
     ctx = Context(url=None, as_json=False)
     ctx.client_factory = lambda: BrainClient(
-        Connection(base_url="http://127.0.0.1:5001", token=TOKEN),
+        Connection(
+            base_url="http://127.0.0.1:5001", token=TOKEN, pid=os.getpid()
+        ),
         transport=httpx.MockTransport(refuse),
     )
 
@@ -307,6 +339,7 @@ def test_tasks_in_a_session_lists_its_queued_tasks(brain, capsys):
                             "run_id": "queued-1",
                             "project_id": "proj-1",
                             "status": "queued",
+                            "paused_reason": "Restore the model settings.",
                             "updated_at": 1_700_000_200.0,
                         }
                     ]
@@ -321,6 +354,7 @@ def test_tasks_in_a_session_lists_its_queued_tasks(brain, capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "queued-1" in out and "Queued" in out
+    assert "Paused. Restore the model settings." in out
     assert "run-1" in out
     queued_request = next(
         r for r in brain.requests if r.url.path == "/v1/tasks"
@@ -384,7 +418,9 @@ def test_follow_prints_the_timeline_and_exits_with_the_outcome(brain, capsys):
 
     ctx = Context(url=None, as_json=False)
     ctx.client_factory = lambda: BrainClient(
-        Connection(base_url="http://127.0.0.1:5001", token=TOKEN),
+        Connection(
+            base_url="http://127.0.0.1:5001", token=TOKEN, pid=os.getpid()
+        ),
         transport=httpx.MockTransport(finish),
     )
     brain.streams[0] += _sse(
@@ -419,7 +455,9 @@ def test_follow_reconnects_from_the_last_sequence(brain, capsys):
 
     ctx = Context(url=None, as_json=False)
     ctx.client_factory = lambda: BrainClient(
-        Connection(base_url="http://127.0.0.1:5001", token=TOKEN),
+        Connection(
+            base_url="http://127.0.0.1:5001", token=TOKEN, pid=os.getpid()
+        ),
         transport=httpx.MockTransport(fail_on_second_stream),
     )
 
@@ -465,6 +503,9 @@ def test_follow_exits_3_when_a_task_waits_and_no_one_is_attached(
     assert code == 3
     err = capsys.readouterr().err
     assert "Approval needed [ap-1]: Run rm -rf build" in err
+    assert "Desktop approval" in err and "stop the Task" in err
+    assert "d" * 64 in err
+    assert "--interaction" in err and "--action-digest" in err
 
 
 def test_follow_json_prints_events_unchanged(brain, capsys):
@@ -507,11 +548,12 @@ def test_answer_sends_the_reply_for_the_pending_question(brain, capsys):
             "interaction_id": "hi-1",
             "interaction_type": "question",
             "version": 3,
+            "status": "requested",
             "request": {"question": "Which folder?"},
         }
     ]
 
-    code, _ = _run(brain, "answer", "run-1", "docs")
+    code, _ = _run(brain, "answer", "run-1", "docs", "--interaction", "hi-1")
 
     assert code == 0
     decision = brain.decisions[0]
@@ -535,24 +577,198 @@ def test_answer_asks_which_question_when_there_are_several(brain, capsys):
     assert brain.decisions == []
 
 
-def test_approve_sends_the_digest_and_scope(brain):
-    brain.interactions = [
-        {
-            "interaction_id": "ap-1",
-            "interaction_type": "approval",
-            "version": 2,
-            "action_digest": "d" * 64,
-            "request": {"allowed_scopes": ["once", "run"]},
-        }
-    ]
+def _approval() -> dict[str, Any]:
+    return {
+        "interaction_id": "ap-1",
+        "interaction_type": "approval",
+        "status": "requested",
+        "cli_can_approve": True,
+        "version": 2,
+        "action_digest": "d" * 64,
+        "request": {
+            "allowed_scopes": ["once", "run"],
+            "action": {"target_resources": ["report.txt"]},
+        },
+    }
 
-    code, _ = _run(brain, "approve", "run-1", "--scope", "run")
+
+BOUND = ("--interaction", "ap-1", "--action-digest", "d" * 64)
+
+
+def test_show_identifies_the_workspace_file_before_approval(brain, capsys):
+    brain.run_status = "waiting_for_user"
+    brain.interactions = [_approval()]
+    assert _run(brain, "show", "run-1")[0] == 0
+    out = capsys.readouterr().out
+    assert 'Workspace file: "report.txt"' in out and "d" * 64 in out
+
+
+def test_approve_sends_the_digest_and_scope(brain):
+    brain.interactions = [_approval()]
+    code, _ = _run(brain, "approve", "run-1", "--scope", "once", *BOUND)
 
     assert code == 0
     decision = brain.decisions[0]
-    assert decision["decision"] == {"decision": "approved", "scope": "run"}
+    assert decision["decision"] == {"decision": "approved", "scope": "once"}
     assert decision["action_digest"] == "d" * 64
     assert decision["expected_version"] == 2
+
+
+def test_cli_rejects_run_scope_even_when_desktop_offers_it(brain):
+    brain.interactions = [_approval()]
+    code, _ = _run(brain, "approve", "run-1", "--scope", "run", *BOUND)
+    assert code == 1 and not brain.decisions
+
+
+@pytest.mark.parametrize("availability", [False, None])
+def test_desktop_only_actions_can_still_be_denied(brain, capsys, availability):
+    brain.run_status = "waiting_for_user"
+    interaction = _approval()
+    if availability is None:
+        interaction.pop("cli_can_approve")
+    else:
+        interaction["cli_can_approve"] = availability
+    brain.interactions = [interaction]
+    assert _run(brain, "show", "run-1")[0] == 0
+    out = capsys.readouterr().out
+    assert "Desktop approval" in out and "deny" in out and "stop" in out
+    assert _run(brain, "approve", "run-1", *BOUND)[0] == 1
+    assert "Desktop approval" in capsys.readouterr().err
+    assert not brain.decisions
+    assert _run(brain, "deny", "run-1", *BOUND)[0] == 0
+    assert brain.decisions[0]["decision"]["decision"] == "rejected"
+
+
+def test_answer_leaves_special_reviews_for_desktop(brain, capsys):
+    brain.interactions = [
+        {
+            "interaction_id": "review-1",
+            "interaction_type": "memory_change_review",
+            "status": "requested",
+        }
+    ]
+    code, _ = _run(
+        brain, "answer", "run-1", "yes", "--interaction", "review-1"
+    )
+    assert code == 1 and not brain.decisions
+    assert "Desktop review" in capsys.readouterr().err
+
+
+def test_approve_help_explains_the_file_write_limit(brain, capsys):
+    assert _run(brain, "approve", "--help")[0] == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert (
+        "routine file write" in help_text and "Desktop approval" in help_text
+    )
+
+
+def test_agent_invocation_stops_before_any_requests(brain, monkeypatch):
+    monkeypatch.setenv("EIGENT_AGENT_PROCESS", "1")
+    code, _ = _run(brain, "approve", "run-1", *BOUND)
+    assert code == 7 and not brain.requests
+
+
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+@pytest.mark.parametrize(
+    "args",
+    [
+        (),
+        ("--interaction", "ap-1"),
+        ("--action-digest", "d" * 64),
+        ("--interaction", "ap-2", "--action-digest", "d" * 64),
+        ("--interaction", "ap-1", "--action-digest", "e" * 64),
+    ],
+)
+def test_script_must_review_the_same_request(brain, verb, args, monkeypatch):
+    monkeypatch.setattr(cli_main, "_attached_to_terminal", lambda: False)
+    brain.interactions = [_approval()]
+    code, _ = _run(brain, verb, "run-1", *args)
+    assert code == 1
+    assert not brain.decisions
+
+
+def test_terminal_review_is_explicit_and_defaults_to_no(brain, monkeypatch):
+    monkeypatch.setattr(cli_main, "_attached_to_terminal", lambda: True)
+    brain.interactions = [_approval()]
+    confirmations = []
+
+    def decline(prompt, **kwargs):
+        confirmations.append((prompt, kwargs["default"]))
+        raise cli_main.click.Abort()
+
+    monkeypatch.setattr(cli_main.click, "confirm", decline)
+    code, _ = _run(brain, "approve", "run-1")
+    assert code == 130 and not brain.decisions
+    assert len(confirmations) == 1 and confirmations[0][1] is False
+    assert "workspace file write once" in confirmations[0][0]
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize(
+    ("verb", "override", "reason"),
+    [
+        ("approve", {"response": {"decision": "rejected"}}, "rejected"),
+        ("deny", {"response": {"decision": "approved"}}, "approved"),
+        (
+            "approve",
+            {"response": {"decision": "approved", "scope": "run"}},
+            "scope 'run'",
+        ),
+        ("approve", {"status": "expired"}, "expired"),
+        ("approve", {"status": "cancelled"}, "cancelled"),
+        ("approve", {"action_digest": "b" * 64}, "action differs"),
+        ("approve", {"interaction_id": "ap-2"}, "which request"),
+        ("approve", {"response": None}, "verify"),
+    ],
+)
+def test_conflicting_receipt_never_reports_success(
+    brain, capsys, as_json, verb, override, reason
+):
+    brain.interactions = [_approval()]
+    brain.receipt_override = override
+    code, _ = _run(brain, verb, "run-1", *BOUND, as_json=as_json)
+    out, err = capsys.readouterr()
+    assert code == 1 and reason in err
+    if as_json:
+        assert json.loads(out).items() >= override.items()
+    else:
+        assert not out
+
+
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+def test_retry_keeps_original_decision_even_if_another_is_pending(brain, verb):
+    result = "approved" if verb == "approve" else "rejected"
+    brain.interactions = [
+        {
+            **_approval(),
+            "status": "resolved",
+            "response": {"decision": result, "scope": "once"},
+        },
+        {**_approval(), "interaction_id": "new-request"},
+    ]
+    code, _ = _run(brain, verb, "run-1", *BOUND)
+    assert code == 0 and not brain.decisions
+    assert brain.requests[-1].url.params["status"] == "all"
+
+
+def test_answer_requires_binding_and_checks_committed_reply(
+    brain, monkeypatch
+):
+    monkeypatch.setattr(cli_main, "_attached_to_terminal", lambda: False)
+    brain.interactions = [
+        {
+            "interaction_id": "question-1",
+            "interaction_type": "question",
+            "status": "presented",
+            "version": 1,
+        }
+    ]
+    args = ("answer", "run-1", "docs")
+    assert _run(brain, *args)[0] == 1
+    assert not brain.decisions
+    brain.receipt_override = {"response": {"reply": "different"}}
+    assert _run(brain, *args, "--interaction", "question-1")[0] == 1
+    assert len(brain.decisions) == 1
 
 
 def test_deny_refuses_a_scope_that_was_not_offered(brain, capsys):
@@ -659,3 +875,21 @@ def test_output_is_utf8_when_piped():
     )
 
     assert result.stdout.decode("utf-8").strip() == "任务 ✓"
+
+
+def test_stop_queued_does_not_cancel_a_running_task(brain, capsys):
+    original = brain.handler
+
+    def handler(request):
+        if request.url.path == "/v1/tasks/pending/cancel":
+            assert request.method == "POST"
+            return httpx.Response(
+                200, json={"task_id": "pending", "status": "cancelled"}
+            )
+        return original(request)
+
+    brain.handler = handler
+    code, _ = _run(brain, "stop", "--queued", "pending")
+    assert code == 0
+    assert "Queued Task cancelled" in capsys.readouterr().out
+    assert brain.cancels == []

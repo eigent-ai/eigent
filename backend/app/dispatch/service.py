@@ -30,15 +30,21 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from weakref import WeakValueDictionary
 
 from fastapi import HTTPException
 from starlette.requests import Request
 
+from app.auth.cli_access import cli_scope_enabled, current_cli_token
 from app.dispatch.sessions import (
+    CLI_SESSION_PREFIX,
     DispatchSession,
     delete_session,
+    forget_destination,
     is_safe_id,
     load_session,
+    pin_destination,
+    pinned_destination,
     save_session,
 )
 from app.dispatch.settings import (
@@ -52,9 +58,12 @@ from app.dispatch.settings import (
 from app.exception.exception import UserException
 from app.model.chat import Chat
 from app.model.enums import Status
+from app.permission_policy.protected import is_protected_path
 from app.run_journal import SQLiteRunJournal, get_default_run_journal
+from app.run_journal.models import FollowUpRequestRecord, RunRecord
 from app.run_journal.transitions import RUN_TERMINAL_STATES
 from app.run_runtime import get_default_run_coordinator
+from app.run_runtime.admission import admission_to_thread
 from app.service.task import get_task_lock_if_exists
 from app.utils.workspace_paths import space_folder_conflict
 from app.workspace_runtime.entry_guard import guard_legacy_execution_entry
@@ -77,6 +86,18 @@ _RETRY_GIVE_UP_SECONDS = 600.0
 _STARTS_IN_FLIGHT: dict[
     str, tuple[tuple[Any, ...], asyncio.Future[dict[str, Any]]]
 ] = {}
+
+
+# One Brain owns a journal. Serialize each queued Task's final status check
+# and admission with cancellation. Locks disappear with their last waiter.
+_QUEUE_LOCKS: WeakValueDictionary[
+    tuple[asyncio.AbstractEventLoop, str], asyncio.Lock
+] = WeakValueDictionary()
+
+
+def _queue_lock(task_id: str) -> asyncio.Lock:
+    key = (asyncio.get_running_loop(), task_id)
+    return _QUEUE_LOCKS.setdefault(key, asyncio.Lock())
 
 
 class DispatchError(Exception):
@@ -229,6 +250,10 @@ async def _admit(chat: Chat, request: Request) -> None:
     # No app confirms the workforce plan of a Task the Brain starts, so
     # step_solve starts the plan on its own. This holds for a direct
     # ``eigent run`` as much as for a queued Task.
+    # A Desktop caller may also have supplied account credentials. A local
+    # CLI Task must never inherit those for legacy step projection.
+    if request.headers.get("authorization"):
+        request = Request({**request.scope, "headers": []})
     request.state.auto_start_plan = True
     await _retire_idle_consumer(chat.project_id)
     try:
@@ -278,7 +303,7 @@ def _validate_new_session(
             422, conflict, str(SpaceFolderNotUsableError(conflict))
         )
     return DispatchSession(
-        project_id=str(uuid.uuid4()),
+        project_id=f"{CLI_SESSION_PREFIX}{uuid.uuid4()}",
         space_id=space_id_for_folder(folder),
         space_root_path=str(folder),
         session_mode=session_mode,
@@ -345,13 +370,63 @@ def _task_response(
     }
 
 
+def _check_paths(session: DispatchSession, attachments: list[str]) -> None:
+    if is_protected_path(session.space_root_path):
+        raise DispatchError(
+            422, "protected_space", "Choose a different folder for this Space."
+        )
+    for path in attachments:
+        if is_protected_path(path, workspace_root=session.space_root_path):
+            raise DispatchError(
+                422, "protected_attachment", "Remove the protected attachment."
+            )
+
+
+def _queued_model(
+    session: DispatchSession, request_id: str
+) -> tuple[DispatchModel | None, str | None]:
+    if not current_cli_token() or not cli_scope_enabled("dispatch"):
+        return None, "Enable command line dispatch and restart Eigent."
+    try:
+        model = _resolve_model(session)
+    except DispatchError as exc:
+        return None, exc.message
+    pin = pinned_destination(session.project_id, request_id)
+    if pin is None:
+        return None, (
+            "Resend this Task with eigent send, the same Session, "
+            "--request-id, text and attachments to confirm the current "
+            "model settings."
+        )
+    if pin != model.destination:
+        return (
+            None,
+            "Restore the model, provider and endpoint used when queued.",
+        )
+    return model, None
+
+
+def _queue_state(project_id: str, request_id: str) -> dict[str, str]:
+    session = load_session(project_id)
+    if session is None:
+        return {}
+    _, reason = _queued_model(session, request_id)
+    return {"paused_reason": reason} if reason else {}
+
+
 async def _enqueue(
     session: DispatchSession,
     *,
     run_id: str,
     prompt: str,
     attachments: list[str],
+    model: DispatchModel,
 ) -> dict[str, Any]:
+    # Write the pin before the row becomes visible to the dispatcher. Only
+    # the journal can create work. A missing pin always pauses admission.
+    await asyncio.to_thread(
+        pin_destination, session.project_id, run_id, model.destination
+    )
     try:
         await asyncio.to_thread(
             _journal().put_follow_up_request,
@@ -390,12 +465,36 @@ def _recorded_prompt(journal: SQLiteRunJournal, run_id: str) -> str | None:
     return None
 
 
+def _task_records(
+    journal: SQLiteRunJournal, task_id: str
+) -> tuple[RunRecord | None, FollowUpRequestRecord | None]:
+    # Preparation can leave an empty Run before the first Attempt. The
+    # queue row is authoritative until that Attempt admits it.
+    run = journal.get_run(task_id)
+    if run is None:
+        return None, journal.get_follow_up_request(task_id)
+    if run.active_attempt_id is None and run.status in {
+        "pending",
+        "interrupted",
+        "cancelled",
+    }:
+        queued = journal.get_follow_up_request(task_id)
+        if (
+            queued
+            and queued.project_id == run.project_id
+            and queued.status != "admitted"
+        ):
+            return None, queued
+    return run, None
+
+
 async def _repeated_start(
     run_id: str,
     *,
     prompt: str,
     project_id: str | None,
     space_root_path: str | None,
+    attachments: list[str],
 ) -> dict[str, Any] | None:
     """What an earlier start with this request id did, or None if none did.
 
@@ -404,7 +503,7 @@ async def _repeated_start(
     """
 
     journal = _journal()
-    run = await asyncio.to_thread(journal.get_run, run_id)
+    run, queued = await asyncio.to_thread(_task_records, journal, run_id)
     if run is not None:
         first_prompt = await asyncio.to_thread(
             _recorded_prompt, journal, run_id
@@ -413,10 +512,12 @@ async def _repeated_start(
             raise _request_id_reused(run_id)
         owner_project, status = run.project_id, "started"
     else:
-        queued = await asyncio.to_thread(journal.get_follow_up_request, run_id)
         if queued is None:
             return None
-        if queued.content != prompt.strip():
+        if (
+            queued.content != prompt.strip()
+            or tuple(attachments) != queued.attachment_paths
+        ):
             raise _request_id_reused(run_id)
         owner_project = queued.project_id
         if queued.status == "pending":
@@ -442,6 +543,23 @@ async def _repeated_start(
         != Path(session.space_root_path)
     ):
         raise _request_id_reused(run_id)
+    if status == "queued":
+        pin = await asyncio.to_thread(
+            pinned_destination, owner_project, run_id
+        )
+        if pin is None and project_id == owner_project and current_cli_token():
+            # An explicit identical send recovers a pre-pin queue row.
+            await asyncio.to_thread(_check_paths, session, attachments)
+            await asyncio.to_thread(
+                pin_destination,
+                owner_project,
+                run_id,
+                _resolve_model(session).destination,
+            )
+            DISPATCHER.wake()
+        _, reason = await asyncio.to_thread(_queued_model, session, run_id)
+        if reason:
+            raise DispatchError(409, "queued_task_paused", reason)
     return _task_response(session, run_id, status)
 
 
@@ -498,6 +616,7 @@ async def start_task(
             prompt=prompt,
             project_id=project_id,
             space_root_path=space_root_path,
+            attachments=attachments,
         )
         if repeated is not None:
             return repeated
@@ -548,6 +667,7 @@ async def _start_new_task(
         session = _existing_session(
             project_id, session_mode=session_mode, model_type=model_type
         )
+    await asyncio.to_thread(_check_paths, session, attachments)
     model = _resolve_model(session)
     await guard_legacy_execution_entry(journal, project_id=session.project_id)
 
@@ -555,9 +675,28 @@ async def _start_new_task(
         active = await asyncio.to_thread(
             journal.get_active_project_run, session.project_id
         )
-        if active is not None and active.run_id != run_id:
+        pending = await asyncio.to_thread(
+            journal.list_follow_up_requests, project_id=session.project_id
+        )
+        if pending:
+            # Do not let later Tasks bypass a paused head or silently join
+            # a queue that cannot advance under the current settings.
+            _, reason = await asyncio.to_thread(
+                _queued_model, session, pending[0].request_id
+            )
+            if reason:
+                raise DispatchError(
+                    409,
+                    "queued_task_paused",
+                    f"Task {pending[0].request_id} is paused. {reason}",
+                )
+        if pending or (active is not None and active.run_id != run_id):
             return await _enqueue(
-                session, run_id=run_id, prompt=prompt, attachments=attachments
+                session,
+                run_id=run_id,
+                prompt=prompt,
+                attachments=attachments,
+                model=model,
             )
     else:
         session = await asyncio.to_thread(save_session, session)
@@ -577,7 +716,11 @@ async def _start_new_task(
                 409, "project_run_active", "The Session is busy."
             ) from None
         return await _enqueue(
-            session, run_id=run_id, prompt=prompt, attachments=attachments
+            session,
+            run_id=run_id,
+            prompt=prompt,
+            attachments=attachments,
+            model=model,
         )
     except BaseException:
         if is_new_session and (
@@ -593,7 +736,7 @@ async def get_task(task_id: str) -> dict[str, Any]:
     """Status of a Task that has started or is still queued."""
 
     journal = _journal()
-    run = await asyncio.to_thread(journal.get_run, task_id)
+    run, queued = await asyncio.to_thread(_task_records, journal, task_id)
     if run is not None:
         return {
             "task_id": run.run_id,
@@ -603,7 +746,6 @@ async def get_task(task_id: str) -> dict[str, Any]:
             "terminal_reason": run.terminal_reason,
             "queued": False,
         }
-    queued = await asyncio.to_thread(journal.get_follow_up_request, task_id)
     if queued is None:
         raise DispatchError(404, "task_not_found", "No such Task.")
     return {
@@ -613,7 +755,57 @@ async def get_task(task_id: str) -> dict[str, Any]:
         "status": "queued" if queued.status == "pending" else queued.status,
         "terminal_reason": queued.last_error,
         "queued": True,
+        **(
+            await asyncio.to_thread(_queue_state, queued.project_id, task_id)
+            if queued.status == "pending"
+            else {}
+        ),
     }
+
+
+async def cancel_queued_task(task_id: str) -> dict[str, str]:
+    """Cancel only a follow-up owned by a command-line Session."""
+    async with _queue_lock(task_id):
+        await admission_to_thread(_cancel_queued, _journal(), task_id)
+    DISPATCHER.wake()
+    return {"task_id": task_id, "status": "cancelled"}
+
+
+def _cancel_queued(journal: SQLiteRunJournal, task_id: str) -> None:
+    row = journal.get_follow_up_request(task_id)
+    if row is None or row.source != "local":
+        raise DispatchError(404, "task_not_found", "No such queued Task.")
+    session = load_session(row.project_id)
+    if session is None or session.email != LOCAL_OWNER_EMAIL:
+        raise DispatchError(404, "task_not_found", "No such queued Task.")
+    result = journal.cancel_follow_up_request(
+        request_id=task_id,
+        project_id=row.project_id,
+        reject_managed=True,
+    )
+    if result.status != "cancelled":
+        raise DispatchError(
+            409,
+            "task_already_started",
+            "Task already started. Use eigent stop without --queued.",
+        )
+    # A failed preparation or a crash may have left an attempt-less Run.
+    # Close only that placeholder, never a consumer-owned Task.
+    run = journal.get_run(task_id)
+    if (
+        run is not None
+        and run.project_id == row.project_id
+        and run.status in {"pending", "interrupted"}
+        and run.active_attempt_id is None
+        and not journal.list_run_attempts(task_id)
+    ):
+        cancel_id = run.cancel_request_id or f"queued:{task_id}"
+        if not run.cancel_request_id:
+            journal.request_cancel(
+                task_id, request_id=cancel_id, reason="explicit_cancel"
+            )
+        journal.complete_cancel(task_id, request_id=cancel_id)
+    forget_destination(row.project_id, task_id)
 
 
 async def list_queued_tasks(project_id: str) -> list[dict[str, Any]]:
@@ -632,6 +824,11 @@ async def list_queued_tasks(project_id: str) -> list[dict[str, Any]]:
             "queued": True,
             "created_at": item.created_at,
             "updated_at": item.updated_at,
+            **(
+                await asyncio.to_thread(
+                    _queue_state, item.project_id, item.request_id
+                )
+            ),
         }
         for item in queued
     ]
@@ -654,7 +851,7 @@ async def resume_task(
     """Resume an interrupted Task in a Session the Brain started."""
 
     journal = _journal()
-    run = await asyncio.to_thread(journal.get_run, task_id)
+    run, _ = await asyncio.to_thread(_task_records, journal, task_id)
     if run is None:
         raise DispatchError(404, "task_not_found", "No such Task.")
     session = _existing_session(
@@ -672,6 +869,7 @@ async def resume_task(
             f"Only an interrupted Task can be resumed; this one is "
             f"{run.status}.",
         )
+    await asyncio.to_thread(_check_paths, session, [])
     model = _resolve_model(session)
     await guard_legacy_execution_entry(
         journal, project_id=session.project_id, run_id=task_id
@@ -827,8 +1025,16 @@ class FollowUpDispatcher:
     async def _admit_queued(
         self, journal: SQLiteRunJournal, session: DispatchSession, row: Any
     ) -> None:
+        model, _ = await asyncio.to_thread(
+            _queued_model, session, row.request_id
+        )
+        if model is None:
+            self._retries.pop(row.request_id, None)
+            return
         try:
-            model = _resolve_model(session)
+            await asyncio.to_thread(
+                _check_paths, session, list(row.attachment_paths)
+            )
             chat = _build_chat(
                 session,
                 run_id=row.request_id,
@@ -836,7 +1042,18 @@ class FollowUpDispatcher:
                 attachments=list(row.attachment_paths),
                 model=model,
             )
-            await _admit(chat, internal_request())
+            async with _queue_lock(row.request_id):
+                latest = await asyncio.to_thread(
+                    journal.get_follow_up_request, row.request_id
+                )
+                if (
+                    latest is None
+                    or latest.status != "pending"
+                    or not current_cli_token()
+                    or not cli_scope_enabled("dispatch")
+                ):
+                    return
+                await _admit(chat, internal_request())
         except _SessionBusy:
             return
         except asyncio.CancelledError:
@@ -863,6 +1080,9 @@ class FollowUpDispatcher:
                 )
         else:
             self._retries.pop(row.request_id, None)
+        await asyncio.to_thread(
+            forget_destination, row.project_id, row.request_id
+        )
 
     def _retry_later(self, request_id: str) -> bool:
         """Schedule another try. False once the Task has waited too long."""
@@ -888,6 +1108,7 @@ __all__ = [
     "DISPATCHER",
     "DispatchError",
     "FollowUpDispatcher",
+    "cancel_queued_task",
     "get_task",
     "internal_request",
     "resume_task",

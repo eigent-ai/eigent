@@ -280,7 +280,7 @@
   "proxy-restart-hint": "Neustart erforderlich, um Proxy-Änderungen anzuwenden.",
   "cli-section": "Befehlszeile",
   "cli-access": "Befehlszeilenzugriff",
-  "cli-access-description": "Erlaubt dem Befehl eigent in einem Terminal auf diesem Computer, deine Aufgaben zu verfolgen, zu beantworten, zu genehmigen und zu stoppen. Jedes Programm, das unter deinem Konto läuft, kann das dann ebenfalls.",
+  "cli-access-description": "Jedes Programm, das unter deinem Konto läuft, kann mit eigent Aufgaben starten, in die Warteschlange stellen, anzeigen und stoppen, Fragen beantworten und einzelne Schreibzugriffe auf Dateien genehmigen. Kann Eigent den Ordner eindeutig einem Bereich zuordnen, gelten dessen Berechtigungen.",
   "cli-access-restart-hint": "Neustart erforderlich, um den Befehlszeilenzugriff anzuwenden.",
   "cli-access-save-failed": "Befehlszeilenzugriff konnte nicht geändert werden.",
   "cloud-not-available-in-local-proxy": "Cloud-Version ist im lokalen Proxy-Modus nicht verfügbar",

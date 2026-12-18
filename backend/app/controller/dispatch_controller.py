@@ -30,12 +30,7 @@ from app.dispatch import service
 from app.dispatch.lifecycle import request_shutdown
 from app.utils.browser_launcher import cancel_browser_launches
 
-router = APIRouter(
-    dependencies=[
-        Depends(allow_cli_token),
-        Depends(require_local_control_principal),
-    ]
-)
+router = APIRouter(dependencies=[Depends(require_local_control_principal)])
 
 
 class DispatchTaskCreate(BaseModel):
@@ -68,6 +63,7 @@ def _http_error(exc: service.DispatchError) -> HTTPException:
 
 
 @router.post("/v1/tasks", status_code=202, name="start task")
+@allow_cli_token("dispatch")
 async def create_task(
     data: DispatchTaskCreate, request: Request
 ) -> dict[str, Any]:
@@ -94,6 +90,7 @@ async def create_task(
 
 
 @router.get("/v1/tasks", name="queued tasks")
+@allow_cli_token("read")
 async def list_queued_tasks(session: str) -> dict[str, Any]:
     """Tasks queued behind a Session's running Task, which have no Run yet."""
 
@@ -101,6 +98,7 @@ async def list_queued_tasks(session: str) -> dict[str, Any]:
 
 
 @router.get("/v1/tasks/{task_id}", name="task status")
+@allow_cli_token("read")
 async def get_task(task_id: str) -> dict[str, Any]:
     try:
         return await service.get_task(task_id)
@@ -108,7 +106,17 @@ async def get_task(task_id: str) -> dict[str, Any]:
         raise _http_error(exc) from exc
 
 
+@router.post("/v1/tasks/{task_id}/cancel", name="cancel queued task")
+@allow_cli_token("cancel")
+async def cancel_queued_task(task_id: str) -> dict[str, str]:
+    try:
+        return await service.cancel_queued_task(task_id)
+    except service.DispatchError as exc:
+        raise _http_error(exc) from exc
+
+
 @router.post("/v1/tasks/{task_id}/resume", status_code=202, name="resume task")
+@allow_cli_token("dispatch")
 async def resume_task(
     task_id: str, request: Request, data: DispatchTaskResume | None = None
 ) -> dict[str, Any]:
@@ -123,6 +131,7 @@ async def resume_task(
 
 
 @router.post("/v1/brain/shutdown", status_code=202, name="stop standalone")
+@allow_cli_token("shutdown")
 async def shutdown() -> dict[str, Any]:
     """Stop a Brain that was started on its own. Desktop's cannot be."""
 

@@ -280,7 +280,7 @@
   "proxy-restart-hint": "Redémarrage nécessaire pour appliquer les modifications du proxy.",
   "cli-section": "Ligne de commande",
   "cli-access": "Accès en ligne de commande",
-  "cli-access-description": "Permet à la commande eigent d'un terminal sur cet ordinateur de suivre, répondre, approuver et arrêter vos tâches. Tout programme exécuté sous votre compte pourra alors faire de même.",
+  "cli-access-description": "Tout programme exécuté sous votre compte peut utiliser eigent pour lancer, mettre en file d’attente, consulter et arrêter des tâches, répondre aux questions et autoriser chaque écriture dans un fichier. Si Eigent vérifie que le dossier appartient à un Espace, les autorisations de cet Espace s’appliquent.",
   "cli-access-restart-hint": "Redémarrage nécessaire pour appliquer l'accès en ligne de commande.",
   "cli-access-save-failed": "Impossible de modifier l'accès en ligne de commande.",
   "cloud-not-available-in-local-proxy": "La version cloud n'est pas disponible en mode proxy local",

@@ -35,6 +35,7 @@ function temporaryDirectory(): string {
 function install(root: string): { backendPath: string; pythonPath: string } {
   const backendPath = path.join(root, 'backend');
   fs.mkdirSync(path.join(backendPath, 'eigent_cli'), { recursive: true });
+  fs.writeFileSync(path.join(backendPath, 'eigent_cli', '__main__.py'), '');
   const pythonPath = path.join(root, 'venv', 'python');
   fs.mkdirSync(path.dirname(pythonPath), { recursive: true });
   fs.writeFileSync(pythonPath, '');
@@ -63,8 +64,10 @@ describe('eigent command-line launcher', () => {
     expect(written).toBe(path.join(binDir, 'eigent'));
     const content = fs.readFileSync(written as string, 'utf-8');
     expect(content.startsWith('#!/bin/sh\n')).toBe(true);
-    expect(content).toContain(`EIGENT_CLI_BACKEND='${backendPath}'`);
-    expect(content).toContain(`exec '${pythonPath}' -m eigent_cli "$@"`);
+    expect(content).not.toContain('PYTHONPATH');
+    expect(content).toContain(
+      `exec '${pythonPath}' -I '${backendPath}/eigent_cli/__main__.py' "$@"`
+    );
     expect(fs.readdirSync(binDir)).toEqual(['eigent']);
   });
 
@@ -82,8 +85,11 @@ describe('eigent command-line launcher', () => {
     expect(path.basename(written as string)).toBe('eigent.cmd');
     const lines = fs.readFileSync(written as string, 'utf-8').split('\r\n');
     expect(lines[0]).toBe('@echo off');
-    expect(lines).toContain(`set "PYTHONPATH=${backendPath};%PYTHONPATH%"`);
-    expect(lines).toContain(`"${pythonPath}" -m eigent_cli %*`);
+    expect(lines).toContain('setlocal DisableDelayedExpansion');
+    expect(lines.join('\n')).not.toContain('PYTHONPATH');
+    expect(lines).toContain(
+      `"${pythonPath}" -I "${backendPath}\\eigent_cli\\__main__.py" %*`
+    );
     expect(lines).toContain('exit /b %ERRORLEVEL%');
   });
 
@@ -127,6 +133,8 @@ describe('eigent command-line launcher', () => {
     expect(writeCliLauncher({ binDir, pythonPath, backendPath })).toBeNull();
 
     fs.mkdirSync(path.join(backendPath, 'eigent_cli'));
+    expect(writeCliLauncher({ binDir, pythonPath, backendPath })).toBeNull();
+    fs.writeFileSync(path.join(backendPath, 'eigent_cli', '__main__.py'), '');
     expect(
       writeCliLauncher({
         binDir,
@@ -143,9 +151,9 @@ describe('eigent command-line launcher', () => {
       "/Applications/Eigent's App/backend"
     );
     expect(posix).toContain(
-      `EIGENT_CLI_BACKEND='/Applications/Eigent'\\''s App/backend'`
+      `'/Applications/Eigent'\\''s App/backend/eigent_cli/__main__.py'`
     );
-    expect(posix).toContain(`exec '/Users/o'\\''neil/venv/bin/python' -m`);
+    expect(posix).toContain(`exec '/Users/o'\\''neil/venv/bin/python' -I`);
 
     const windows = windowsLauncher(
       'C:\\Users\\100%me\\venv\\Scripts\\python.exe',
@@ -155,7 +163,7 @@ describe('eigent command-line launcher', () => {
       '"C:\\Users\\100%%me\\venv\\Scripts\\python.exe"'
     );
     expect(windows).toContain(
-      'set "PYTHONPATH=C:\\Program Files\\Eigent\\resources\\backend;%PYTHONPATH%"'
+      '-I "C:\\Program Files\\Eigent\\resources\\backend\\eigent_cli\\__main__.py" %*'
     );
   });
 

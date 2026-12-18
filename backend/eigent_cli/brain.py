@@ -30,11 +30,14 @@ from pathlib import Path
 import httpx
 
 from eigent_cli.client import (
+    BRAIN_URL_ENV,
+    CLI_TOKEN_ENV,
     EXIT_FAILED,
     EXIT_UNREACHABLE,
     BrainClient,
     CliError,
     Connection,
+    NoRunningEigent,
     _read_brain_info,
     cli_dir,
     resolve_connection,
@@ -65,10 +68,12 @@ def log_path() -> Path:
 
 def is_reachable(connection: Connection, *, timeout: float = 3.0) -> bool:
     try:
-        response = httpx.get(f"{connection.base_url}/health", timeout=timeout)
+        with httpx.Client(trust_env=False) as client:
+            response = client.send(connection.probe(timeout))
     except httpx.HTTPError:
         return False
-    return response.status_code == 200
+    connection.verify(response)
+    return True
 
 
 def find_running(url: str | None = None) -> Connection | None:
@@ -76,9 +81,13 @@ def find_running(url: str | None = None) -> Connection | None:
 
     try:
         connection = resolve_connection(url)
-    except CliError:
+    except NoRunningEigent:
         return None
-    return connection if is_reachable(connection) else None
+    if is_reachable(connection):
+        return connection
+    if url or os.environ.get(BRAIN_URL_ENV) or os.environ.get(CLI_TOKEN_ENV):
+        raise CliError("Cannot reach the requested Eigent.", EXIT_UNREACHABLE)
+    return None
 
 
 def _port_is_free(port: int) -> bool:
@@ -134,11 +143,13 @@ def _start_failure(code: int | None) -> CliError:
 def spawn(port: int) -> subprocess.Popen[bytes]:
     folder = backend_dir()
     env = dict(os.environ)
+    for key in ("PYTHONPATH", "PYTHONHOME", CLI_TOKEN_ENV):
+        env.pop(key, None)
+    env["EIGENT_BRAIN_HOST"] = "127.0.0.1"
     env["EIGENT_CLI_ACCESS"] = "1"
     # The CLI is this Eigent's only client: require its token on every route.
     env["EIGENT_CLI_BACKGROUND"] = "1"
     env["EIGENT_BRAIN_PORT"] = str(port)
-    env.setdefault("PYTHONIOENCODING", "utf-8")
     log_path().parent.mkdir(parents=True, exist_ok=True)
     options: dict[str, object] = {}
     if sys.platform == "win32":
@@ -151,7 +162,7 @@ def spawn(port: int) -> subprocess.Popen[bytes]:
         options["start_new_session"] = True
     with open(log_path(), "ab") as log:
         return subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, "main.py"],
+            [sys.executable, "-E", "-s", "-X", "utf8", "main.py"],
             cwd=str(folder),
             env=env,
             stdin=subprocess.DEVNULL,
@@ -213,7 +224,7 @@ def stop(
         if not is_reachable(connection, timeout=1.0):
             return
         time.sleep(0.5)
-    if force and pid is not None:
+    if force and pid == connection.pid and pid == published_pid():
         try:
             os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         except OSError as exc:

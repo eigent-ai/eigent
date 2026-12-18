@@ -338,7 +338,7 @@ def test_auto_reviewer_uses_workspace_and_sensitive_path_risk_tags(tmp_path):
     )
 
     assert local.auto_review_eligible is True
-    assert credential.effect is PolicyEffect.PROMPT
+    assert credential.effect is PolicyEffect.DENY
     assert credential.auto_review_eligible is False
     assert policy_db.effect is PolicyEffect.DENY
     assert policy_db.reason == "platform_hard_deny_resource"
