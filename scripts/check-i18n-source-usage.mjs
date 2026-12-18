@@ -111,6 +111,7 @@ const PROVIDER_METADATA_DESCRIPTIONS = [
   'Meta Model API model configuration.',
   'Nebius Token Factory model configuration.',
   'Ant Ling model configuration',
+  'Nodecode model configuration.',
   'OpenAI-compatible API endpoint configuration.',
 ];
 
