@@ -38,7 +38,7 @@
   "invitation-code-optional": "Invitation Code (optional)",
   "signing-up": "Signing up...",
   "privacy-policy": "Privacy Policy",
-  "logging-in": "Logging in...",
+  "logging-in": "Logging in…",
   "log-in": "Log in",
   "enter-your-invite-code": "Enter your invite code",
   "continue-with-google-sign-up": "Continue with Google",
@@ -1703,5 +1703,6 @@
   "enter-model-key-again": "Enter the key for your model again to continue. Keys are now saved on this device only.",
   "enter-model-key-cta": "Enter key",
   "workspace-version-unavailable": "Version history unavailable",
-  "workspace-version-unavailable-nested": "Version history isn't available for this Space because its folder is inside another Git repository."
+  "workspace-version-unavailable-nested": "Version history isn't available for this Space because its folder is inside another Git repository.",
+  "log-in-to-your-account": "Log in to your account"
 }

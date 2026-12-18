@@ -38,7 +38,7 @@
   "invitation-code-optional": "Code d'invitation (facultatif)",
   "signing-up": "Inscription en cours...",
   "privacy-policy": "Politique de confidentialité",
-  "logging-in": "Connexion en cours...",
+  "logging-in": "Connexion en cours…",
   "log-in": "Se connecter",
   "enter-your-invite-code": "Entrez votre code d'invitation",
   "continue-with-google-sign-up": "Continuer avec Google",
@@ -1726,5 +1726,6 @@
   "enter-model-key-again": "Saisissez à nouveau la clé de votre modèle pour continuer. Les clés sont désormais enregistrées uniquement sur cet appareil.",
   "enter-model-key-cta": "Saisir la clé",
   "workspace-version-unavailable": "Historique des versions indisponible",
-  "workspace-version-unavailable-nested": "L’historique des versions n’est pas disponible pour cet Espace, car son dossier se trouve dans un autre dépôt Git."
+  "workspace-version-unavailable-nested": "L’historique des versions n’est pas disponible pour cet Espace, car son dossier se trouve dans un autre dépôt Git.",
+  "log-in-to-your-account": "Connectez-vous à votre compte"
 }
