@@ -243,6 +243,44 @@ describe('Configured model identity', () => {
     ]);
   });
 
+  it('offers every Codex model of the signed-in account and keeps the saved one', () => {
+    const choices = selectableConfiguredModels({
+      records: [],
+      cloudModels: [],
+      hidden: [],
+      cloudAvailable: false,
+      codexConnected: true,
+      codexModelType: 'gpt-retired',
+      codexModels: [
+        { slug: 'gpt-main', display_name: 'GPT Main' },
+        { slug: 'gpt-mini', display_name: '' },
+      ],
+    });
+    expect(
+      choices.map((choice) => [choice.id, choice.group, choice.name])
+    ).toEqual([
+      ['codex:gpt-main', 'codex-subscription', 'GPT Main'],
+      ['codex:gpt-mini', 'codex-subscription', 'gpt-mini'],
+      ['codex:gpt-retired', 'codex-subscription', 'gpt-retired'],
+    ]);
+    expect(
+      choices.map((choice) => 'codexModel' in choice && choice.codexModel)
+    ).toEqual(['gpt-main', 'gpt-mini', 'gpt-retired']);
+  });
+
+  it('offers no Codex model until an account is signed in', () => {
+    const choices = selectableConfiguredModels({
+      records: [],
+      cloudModels: [],
+      hidden: [],
+      cloudAvailable: false,
+      codexConnected: false,
+      codexModelType: 'gpt-main',
+      codexModels: [{ slug: 'gpt-main', display_name: 'GPT Main' }],
+    });
+    expect(choices).toEqual([]);
+  });
+
   it('names what sets repeated configurations apart without showing a key', () => {
     const record = (id: number, endpoint_url: string, api_key: string) =>
       localModelRecord({

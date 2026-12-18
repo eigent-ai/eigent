@@ -42,6 +42,13 @@ import {
   isCloudModelAvailable,
 } from '@/lib/cloudModelAvailability';
 import {
+  codexPlanName,
+  codexUsageSummary,
+  codexUsageTone,
+} from '@/lib/codexUsage';
+import {
+  codexChoiceId,
+  codexModelChoices,
   configurationHint,
   deleteConfiguredProvider,
   modelProviders,
@@ -58,6 +65,10 @@ import {
 } from '@/shared/modelProviderImages';
 import { useAuthStore } from '@/store/authStore';
 import { useCloudModelStore, type CloudModel } from '@/store/cloudModelStore';
+import {
+  codexUsageKey,
+  useCodexSubscriptionStore,
+} from '@/store/codexSubscriptionStore';
 import { refreshUsage, useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -138,6 +149,32 @@ function ModelsContent() {
   useEffect(() => {
     if (inventory.cloudAvailable) void refreshUsage();
   }, [inventory.cloudAvailable]);
+  const fetchCodexUsage = useCodexSubscriptionStore(
+    (state) => state.fetchUsage
+  );
+  const codexActiveAccount = inventory.codexAccounts.find(
+    (account) => account.id === inventory.codexActiveAccountId
+  );
+  const codexUsage = useCodexSubscriptionStore((state) =>
+    auth.email && inventory.codexActiveAccountId
+      ? state.usageByAccount[
+          codexUsageKey(auth.email, inventory.codexActiveAccountId)
+        ]
+      : undefined
+  );
+  useEffect(() => {
+    if (
+      auth.email &&
+      inventory.codexConnected &&
+      inventory.codexActiveAccountId
+    )
+      void fetchCodexUsage(auth.email, inventory.codexActiveAccountId);
+  }, [
+    auth.email,
+    inventory.codexConnected,
+    inventory.codexActiveAccountId,
+    fetchCodexUsage,
+  ]);
   useEffect(
     () => () => {
       if (unavailableToggleTimer.current !== null)
@@ -185,10 +222,15 @@ function ModelsContent() {
           matches(`Eigent ${model.display_name}`)
       ).length
     : 0;
-  const visibleCodexCount =
-    inventory.codexConnected && matches(`Codex ${auth.codex_model_type}`)
-      ? 1
-      : 0;
+  const codexChoices = inventory.codexConnected
+    ? codexModelChoices(inventory.codexModels, auth.codex_model_type)
+    : [];
+  const visibleCodexChoices = codexChoices.filter((choice) =>
+    matches(`Codex ${choice.name} ${choice.slug}`)
+  );
+  const visibleCodexCount = visibleCodexChoices.length;
+  const codexDefault = (slug: string) =>
+    auth.modelType === 'codex_subscription' && auth.codex_model_type === slug;
   const visibleCount =
     visibleRecordCount + visibleCloudCount + visibleCodexCount;
   const matchingHiddenCloudCount = inventory.cloudAvailable
@@ -228,7 +270,7 @@ function ModelsContent() {
     auth.modelType === 'cloud'
       ? `cloud:${effectiveCloud}`
       : auth.modelType === 'codex_subscription'
-        ? 'codex'
+        ? codexChoiceId(auth.codex_model_type)
         : preferredRecord
           ? `provider:${preferredRecord.id}`
           : undefined;
@@ -281,7 +323,8 @@ function ModelsContent() {
       auth.setModelType('cloud');
       return;
     }
-    if (value === 'codex') {
+    if (value.startsWith(codexChoiceId(''))) {
+      auth.setCodexModelType(value.slice(codexChoiceId('').length));
       auth.setModelType('codex_subscription');
       return;
     }
@@ -334,6 +377,49 @@ function ModelsContent() {
       {t('setting.default')}
     </Badge>
   );
+  // Plan usage of the Codex account that runs use, beside its models.
+  const codexUsageText = codexUsageSummary(codexUsage?.usage, t);
+  const codexAccountName =
+    codexActiveAccount?.account_label ?? inventory.codexAccountLabel;
+  const codexPlan = codexPlanName(
+    codexUsage?.usage?.plan_type ?? codexActiveAccount?.plan_type
+  );
+  const codexUsageLabel = [
+    t('setting.codex.usage'),
+    [codexAccountName, codexPlan].filter(Boolean).join(' · '),
+    codexUsageText ??
+      t(
+        codexUsage?.errorCode
+          ? 'setting.codex.usage-unavailable'
+          : 'setting.codex.usage-loading'
+      ),
+  ]
+    .filter(Boolean)
+    .join(': ');
+  const codexBadge = inventory.codexConnected ? (
+    <Badge
+      variant="secondary"
+      size="xs"
+      tone={codexUsage?.usage ? codexUsageTone(codexUsage.usage) : 'neutral'}
+      title={codexUsageLabel}
+      aria-label={codexUsageLabel}
+    >
+      {codexUsageText ? (
+        <span>{codexUsageText}</span>
+      ) : codexUsage?.errorCode ? (
+        <span>{t('setting.codex.usage-unavailable')}</span>
+      ) : (
+        <>
+          <span>{t('setting.codex.usage')}:</span>
+          <DsIcon
+            icon={LoaderCircle}
+            recipe="main-compact"
+            className="motion-safe:animate-spin"
+          />
+        </>
+      )}
+    </Badge>
+  ) : null;
   const modelStatus = (configured: boolean, keyNeeded = false) => (
     <Badge
       variant="secondary"
@@ -691,7 +777,7 @@ function ModelsContent() {
                 !(eigent
                   ? visibleCloud.length || hiddenCloud.length
                   : codex
-                    ? matches(`Codex ${auth.codex_model_type}`)
+                    ? visibleCodexCount
                     : records.length)
               )
                 return null;
@@ -706,7 +792,7 @@ function ModelsContent() {
                   ? enabledCloudCount
                   : 0
                 : codex
-                  ? 1
+                  ? codexChoices.length
                   : providerRecords.length;
               return (
                 <section
@@ -762,6 +848,7 @@ function ModelsContent() {
                             )}
                           </Badge>
                         )}
+                        {codex && codexBadge}
                       </div>
                     </div>
                     <div className="flex items-center gap-ds-8">
@@ -948,23 +1035,31 @@ function ModelsContent() {
                           )}
                         </>
                       ) : codex ? (
-                        <div className={modelRowClass}>
-                          <DsText className="min-w-0 flex-1 truncate">
-                            {auth.codex_model_type}
-                          </DsText>
-                          {auth.modelType === 'codex_subscription' && badge}
-                          {modelStatus(inventory.codexConnected)}
-                          {actions(
-                            auth.codex_model_type,
-                            <DropdownMenuItem
-                              onSelect={() =>
-                                auth.setModelType('codex_subscription')
-                              }
+                        visibleCodexChoices.map((choice) => (
+                          <div key={choice.slug} className={modelRowClass}>
+                            <DsText
+                              className="min-w-0 flex-1 truncate"
+                              weight="medium"
+                              title={choice.slug}
                             >
-                              {t('setting.set-as-default')}
-                            </DropdownMenuItem>
-                          )}
-                        </div>
+                              {choice.name}
+                            </DsText>
+                            {codexDefault(choice.slug) && badge}
+                            {modelStatus(inventory.codexConnected)}
+                            {actions(
+                              choice.name,
+                              <DropdownMenuItem
+                                disabled={codexDefault(choice.slug)}
+                                onSelect={() => {
+                                  auth.setCodexModelType(choice.slug);
+                                  auth.setModelType('codex_subscription');
+                                }}
+                              >
+                                {t('setting.set-as-default')}
+                              </DropdownMenuItem>
+                            )}
+                          </div>
+                        ))
                       ) : (
                         records.map((record) => {
                           const configured = getProviderValid(record);
@@ -1072,8 +1167,6 @@ function ModelsContent() {
                 providerDefinition(editing.provider).authMode ===
                 'oauth_subscription' ? (
                   <CodexConfigurationContent
-                    connected={inventory.codexConnected}
-                    accountLabel={inventory.codexAccountLabel}
                     onClose={closeAddModelFlow}
                     onBack={returnToProviderSelection}
                     onBusyChange={setConfigurationBusy}
@@ -1139,8 +1232,6 @@ function ModelsContent() {
         (providerDefinition(editing.provider).authMode ===
         'oauth_subscription' ? (
           <CodexConfigurationDialog
-            connected={inventory.codexConnected}
-            accountLabel={inventory.codexAccountLabel}
             onClose={() => setEditing(null)}
             onBack={
               editing.returnToProviderSelection

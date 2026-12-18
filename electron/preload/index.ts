@@ -380,10 +380,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readGlobalEnv: (key: string) => ipcRenderer.invoke('read-global-env', key),
   codexSubscriptionStatus: (email: string) =>
     ipcRenderer.invoke('subscription-auth:codex-status', email),
-  codexSubscriptionLogin: (email: string) =>
-    ipcRenderer.invoke('subscription-auth:codex-login', email),
-  codexSubscriptionDisconnect: (email: string) =>
-    ipcRenderer.invoke('subscription-auth:codex-disconnect', email),
+  codexSubscriptionLogin: (
+    email: string,
+    options?: { add_account?: boolean }
+  ) => ipcRenderer.invoke('subscription-auth:codex-login', email, options),
+  codexSubscriptionDisconnect: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-disconnect', email, accountId),
+  codexSubscriptionSetActive: (email: string, accountId: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-set-active', email, accountId),
+  codexSubscriptionModels: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-models', email, accountId),
+  codexSubscriptionUsage: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-usage', email, accountId),
   getProjectFolderPath: (
     email: string,
     projectId: string,
