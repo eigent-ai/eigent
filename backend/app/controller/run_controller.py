@@ -31,11 +31,11 @@ from contextlib import suppress
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.auth import require_local_control_principal
+from app.auth import allow_cli_token, require_local_control_principal
 from app.permission_policy import literal_resource_pattern
 from app.run_journal import (
     CommittedRunEvent,
@@ -53,7 +53,10 @@ from app.run_journal.models import (
     RunAttemptRecord,
     latest_environment_attempt,
 )
-from app.run_journal.transitions import ATTEMPT_ACTIVE_STATES
+from app.run_journal.transitions import (
+    ATTEMPT_ACTIVE_STATES,
+    RUN_TERMINAL_STATES,
+)
 from app.run_policy import (
     RunTimeoutPolicy,
     TimeoutOutcome,
@@ -70,7 +73,19 @@ from app.workspace_git.content import ContentRepositoryError
 from app.workspace_runtime.entry_guard import guard_legacy_execution_entry
 from app.workspace_runtime.runtime import get_default_execution_service
 
-router = APIRouter(dependencies=[Depends(require_local_control_principal)])
+router = APIRouter(
+    dependencies=[
+        # Run routes are the only control routes the eigent CLI may use.
+        Depends(allow_cli_token),
+        Depends(require_local_control_principal),
+    ]
+)
+
+
+def _request_principal(request: Request) -> Any:
+    return getattr(request.state, "local_control_principal", None)
+
+
 logger = logging.getLogger("run_controller")
 
 _EVENT_PAGE_SIZE = 500
@@ -688,8 +703,22 @@ async def decide_run_interaction(
     run_id: str,
     interaction_id: str,
     body: InteractionDecisionBody,
+    principal: Annotated[Any, Depends(_request_principal)] = None,
 ):
     from app.service.task import commit_and_deliver, get_task_lock_if_exists
+
+    if getattr(principal, "kind", None) == "cli":
+        # The decision source column only knows desktop, remote_control,
+        # recovery and expiry. A terminal on this machine is local, so keep
+        # source=desktop and name the CLI as the actor. The CLI cannot claim
+        # another source or actor.
+        body = body.model_copy(
+            update={
+                "source": "desktop",
+                "actor_type": "user",
+                "actor_id": "cli",
+            }
+        )
 
     journal = get_default_run_journal()
 
@@ -986,12 +1015,75 @@ async def fork_run(run_id: str, body: ForkRunBody):
     }
 
 
-@router.post("/runs/{run_id}/cancel")
-async def cancel_run(run_id: str, body: CancelRunBody):
-    coordinator = get_default_run_coordinator()
-    await guard_legacy_execution_entry(
-        coordinator._run_journal(), run_id=run_id
+_SESSION_STOP_WAIT_SECONDS = 15.0
+_SESSION_STOP_POLL_SECONDS = 0.2
+
+
+async def _stop_through_live_session(
+    run_id: str, journal: SQLiteRunJournal
+) -> Any | None:
+    """Stop a Run an open Session is running the way its Stop button does.
+
+    Cancelling the Run underneath the Session's consumer ends the Run, but the
+    app is never told: it keeps showing the Task as running and holds new
+    messages until the Session is reopened. The Stop button (and Remote
+    Control) instead asks the consumer to stop its current turn, which ends
+    the Run, tells the app, and keeps the Session ready for the next message.
+
+    Returns the stopped Run, or None when no live Session runs it or the stop
+    did not land in time; the caller then cancels the Run directly.
+    """
+
+    from app.service.task import ActionSkipTaskData, get_task_lock_if_exists
+
+    run = await asyncio.to_thread(journal.get_run, run_id)
+    if run is None or run.status in RUN_TERMINAL_STATES:
+        return None
+    task_lock = get_task_lock_if_exists(run.project_id)
+    if task_lock is None or task_lock.current_task_id != run_id:
+        return None
+    owner = await get_default_run_coordinator().get_queue_owner(
+        task_lock.queue
     )
+    if owner is None or owner.run_id != run_id:
+        return None
+
+    action = ActionSkipTaskData(
+        project_id=run.project_id, expected_task_id=run_id
+    )
+    # Same target freeze as POST /chat/{id}/skip-task.
+    action._warm_admission = getattr(task_lock, "_warm_admission", None)
+    await task_lock.put_queue(action)
+
+    deadline = time.monotonic() + _SESSION_STOP_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        await asyncio.sleep(_SESSION_STOP_POLL_SECONDS)
+        run = await asyncio.to_thread(journal.get_run, run_id)
+        if run is not None and run.status in RUN_TERMINAL_STATES:
+            return run
+    logger.warning(
+        "Session did not stop its Run in time; cancelling it directly",
+        extra={"run_id": run_id},
+    )
+    return None
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(
+    run_id: str,
+    body: CancelRunBody,
+    principal: Annotated[Any, Depends(_request_principal)] = None,
+):
+    coordinator = get_default_run_coordinator()
+    journal = coordinator._run_journal()
+    await guard_legacy_execution_entry(journal, run_id=run_id)
+    from_cli = getattr(principal, "kind", None) == "cli"
+    if from_cli:
+        # The app's own Stop goes through the Session; do the same for
+        # "eigent stop" so an open app sees the Task end.
+        stopped = await _stop_through_live_session(run_id, journal)
+        if stopped is not None:
+            return asdict(stopped)
     try:
         run = await coordinator.cancel_durable(
             run_id,
@@ -999,6 +1091,11 @@ async def cancel_run(run_id: str, body: CancelRunBody):
             reason=body.reason,
         )
     except Exception as exc:
+        if from_cli:
+            # A Session stop that landed after the wait already ended it.
+            run = await asyncio.to_thread(journal.get_run, run_id)
+            if run is not None and run.status in RUN_TERMINAL_STATES:
+                return asdict(run)
         raise _control_error(exc) from exc
     return asdict(run)
 
