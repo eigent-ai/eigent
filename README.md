@@ -23,7 +23,7 @@
 <hr/>
 <div align="center">
 
-**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Official Site][eigent-site] · [Documents][docs-site] · [Feedback][github-issue-link]
+**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Official Site][eigent-site] · [Eigent CLI](#eigent-cli) · [Demos](#demos) · [Documents][docs-site] · [Feedback][github-issue-link]
 
 </div>
 <br/>
@@ -47,7 +47,7 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
 
 <br/>
 
-[![][image-join-us]][join-us]
+[![Join the Eigent team][image-join-us]][join-us]
 
 <details>
 <summary><kbd>Table of contents</kbd></summary>
@@ -59,6 +59,7 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
   - [⚡ Quick Start (Cloud-Connected)](#-quick-start-cloud-connected)
   - [🏢 Enterprise](#-enterprise)
   - [☁️ Cloud Version](#%EF%B8%8F-cloud-version)
+- [Eigent CLI](#eigent-cli)
 - [✨ Key features - Open Source Cowork](#-key-features---open-source-Cowork)
   - [🧑‍💻 Cowork with Single Agent](#-cowork-with-single-agent)
   - [🏭 Cowork with Workforce](#-cowork-with-workforce)
@@ -66,9 +67,7 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
   - [🔒 Local & Secure](#-local--secure)
   - [🧠 Model Agnostic](#-model-agnostic)
   - [👐 100% Open Source](#-100-open-source)
-- [🧩 Use Cases - Open Source Cowork](#-use-cases---open-source-Cowork)
-  - [For Developers](#for-developers)
-  - [Featured](#featured)
+- [Demos](#demos)
 - [🛠️ Tech Stack](#-tech-stack)
   - [Backend](#backend)
   - [Frontend](#frontend)
@@ -136,14 +135,6 @@ cd backend
 uv sync
 ```
 
-### ⌨️ Command Line
-
-Start, follow and steer Tasks from a terminal with the `eigent` command: next to the app, or with no app open (for scripts and servers). See the [command line guide](docs/cli.md).
-
-```bash
-eigent run "Summarise the open TODOs" --space ~/work/repo
-```
-
 ### 🏢 Enterprise
 
 For organizations requiring maximum security, customization, and control:
@@ -169,6 +160,28 @@ For teams who prefer managed infrastructure, we also offer a cloud platform. The
 <div align="right">
 <a href="https://www.eigent.ai/download">Get started at Eigent.ai →</a>
 </div>
+
+## Eigent CLI
+
+Run Tasks from your terminal, even when the desktop app is closed. Eigent starts in the background and streams progress to the terminal.
+
+**Install the CLI.** Open [Eigent Desktop][eigent-download] once. On macOS or Linux, run the command below and follow any PATH instructions. For [Windows](docs/cli.md#with-the-desktop-app) or [installation from source](docs/cli.md#without-the-desktop-app), see the CLI guide.
+
+```bash
+~/.eigent/bin/eigent install-path
+```
+
+**Run your first Task.** [Configure a model](docs/cli.md#with-no-app-open), quit Desktop, then open a new terminal in a repository.
+
+```bash
+eigent run "List TODOs" --space .
+```
+
+`--space .` tells the agent to work in the current folder. Add `--mode workforce` to split the Task across multiple agents.
+
+**Follow a desktop Task from the terminal.** Enable **Settings → General → Command line access** and restart the app. Run `eigent tasks` to list active Tasks, then `eigent follow TASK_ID` to watch one.
+
+[CLI guide](docs/cli.md) · [Permissions](docs/cli.md#permissions-and-protected-files) · [JSON output and exit codes](docs/cli.md#scripts)
 
 ## **✨ Key features - Open Source Cowork**
 
@@ -196,61 +209,46 @@ Connect the models you already use—cloud APIs, enterprise gateways, or local i
 
 Eigent is completely open-sourced. You can download, inspect, and modify the code, ensuring transparency and fostering a community-driven ecosystem for multi-agent innovation.
 
-## 🧩 Use Cases - Open Source Cowork
+## Demos
 
-Explore how Eigent turns complex desktop work into repeatable agent workflows.
-
-### For Developers
-
-#### [Build 10 Chinese New Year HTML5 Games with Eigent](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games)
-
-Coordinate parallel agents to build ten polished, mobile-friendly browser games across genres, complete with scoring, increasing difficulty, and restart flows.
-
-[View demo →](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video)
-
-[View guide →](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games)
-
-#### [Build a 3D Snow Bros Platformer with Gemini 3.1 Pro](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini)
-
-Create a complete browser-based 3D platformer with snowball combat, enemy chains, scoring, lives, scaling difficulty, and layered environments.
-
-[View demo →](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video)
-
-[View guide →](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini)
-
-#### [Automate Monthly Dev Reports with DeepSeek via Ollama](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama)
-
-Review a month of GitHub pull requests with a locally hosted model, generate a Word summary, and prepare the corresponding Slack release update.
-
-[View demo →](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video)
-
-[View guide →](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama)
-
-### Featured
-
-#### [Organize Desktop Files](https://www.eigent.ai/use-cases/organize-desktop-files)
-
-Ask Eigent to inspect a cluttered desktop and organize files into a cleaner, more useful structure directly on your machine.
-
-[View demo →](https://www.eigent.ai/use-cases/organize-desktop-files/video)
-
-[View guide →](https://www.eigent.ai/use-cases/organize-desktop-files)
-
-#### [Audit ML CI Failures with Gemini 3.5 Flash on Eigent](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents)
-
-Orchestrate a multi-agent CI investigation that fetches logs, compares golden values, traces evidence, delegates deep reasoning, and produces structured audit reports.
-
-[View demo →](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video)
-
-[View guide →](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents)
-
-#### [Ticket Management System Integration and Reporting](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting)
-
-Import local ticket data into a browser-based management system, then generate a statistical report with charts and visual summaries.
-
-[View demo →](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video)
-
-[View guide →](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video"><img src="https://cdn.eigent.ai/usecase/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/assets/monthly_dev_reports_automated_eigent_with_deepseek_v4_pro_via_ollama.png" alt="Summarize a month of PRs"></a>
+      <p><strong>Summarize a month of PRs</strong>
+      <br><a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video"><img src="https://cdn.eigent.ai/usecase/eigent-gemini-managed-agents/assets/eigent-gemini-managed-agents.png" alt="Investigate CI failures"></a>
+      <p><strong>Investigate CI failures</strong>
+      <br><a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/organize-desktop-files/video"><img src="https://cdn.eigent.ai/usecase/organize-desktop-files/assets/cowork_organise_folder.png" alt="Organize desktop files"></a>
+      <p><strong>Organize desktop files</strong>
+      <br><a href="https://www.eigent.ai/use-cases/organize-desktop-files/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/organize-desktop-files">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video"><img src="https://cdn.eigent.ai/usecase/ticket-management-system-integration-and-reporting/assets/ticket_management_system_integration_and_reporting.png" alt="Chart ticket data"></a>
+      <p><strong>Chart ticket data</strong>
+      <br><a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video"><img src="https://cdn.eigent.ai/usecase/build-10-cny-horse-themed-html5-games/assets/build_10_cny_horse_themed_html5_games.png" alt="Build 10 HTML5 games"></a>
+      <p><strong>Build 10 HTML5 games</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video"><img src="https://cdn.eigent.ai/usecase/build-3d-snow-bros-platformer-gemini/assets/build_3d_snow_bros_platformer_gemini.png" alt="Build a 3D platformer"></a>
+      <p><strong>Build a 3D platformer</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini">Guide</a></p>
+    </td>
+  </tr>
+</table>
 
 [Explore more use cases →](https://www.eigent.ai/use-cases)
 
@@ -360,7 +358,7 @@ For more information please contact info@eigent.ai
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
 [image-head]: https://eigent-ai.github.io/.github/assets/head.png
-[image-join-us]: https://camel-ai.github.io/camel_asset/graphics/join_us.png
+[image-join-us]: ./docs/assets/careers.webp
 [image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
 [image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
 [image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
