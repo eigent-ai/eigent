@@ -1,10 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
-
-[![][image-seperator]][eigent-site]
-
-### Eigent: The Open Source Cowork Desktop to Unlock Your Exceptional Productivity
+# [![Eigent AI Workspace - Open Source Cowork][image-head]][eigent-site]
 
 <!-- SHIELD GROUP -->
 
@@ -28,22 +24,23 @@
 </div>
 <br/>
 
-**Eigent** is the open source Cowork desktop application, empowering you to build, manage, and deploy a custom AI workforce that can turn your most complex workflows into automated tasks. As a leading open-source Cowork product, Eigent brings together the best of open-source collaboration and AI-powered automation.
+**Eigent** is an open-source AI workspace. Start with **Single Agent** to research a topic, edit files, or debug code.
 
-Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system introduces a **Multi-Agent Workforce** that **boosts productivity** through parallel execution, customization, and privacy protection.
+Switch to **Multi-Agent Workforce** when you want to divide the work. Built on [CAMEL-AI][camel-site], Workforce lets one agent gather sources while another analyzes data, then brings their findings together in a report.
 
 ### ⭐ 100% Open Source - 🥇 Local Deployment - 🏆 MCP Integration
 
+- ✅ **Single Agent** - Work with one agent on a focused task
+- ✅ **Multi-Agent Workforce** - Split work across specialized agents
 - ✅ **Zero Setup** - No technical configuration required
-- ✅ **Multi-Agent Coordination** - Handle complex multi-agent workflows
-- ✅ **Single-Agent Harness** - Run focused tasks with one meta agent
 - ✅ **Local Deployment**
 - ✅ **Open Source**
-- ✅ **Model Agnostic** - Support any model of your choice
+- ✅ **Model Choice** - Connect hosted or local models
 - ✅ **MCP Integration**
 - ✅ **Skill Integration**
 - ✅ **Built-in Browser & Terminal Toolkits**
-- ✅ **Enterprise Features** - SSO, access control, and custom enquiries
+- ⏳ **Teams Features** - Coming soon
+- ✅ **Enterprise Features** - SSO, access control, monitoring, evaluation, and custom environment building services
 
 <br/>
 
@@ -60,13 +57,7 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
   - [🏢 Enterprise](#-enterprise)
   - [☁️ Cloud Version](#%EF%B8%8F-cloud-version)
 - [Eigent CLI](#eigent-cli)
-- [✨ Key features - Open Source Cowork](#-key-features---open-source-Cowork)
-  - [🧑‍💻 Cowork with Single Agent](#-cowork-with-single-agent)
-  - [🏭 Cowork with Workforce](#-cowork-with-workforce)
-  - [⏰ Automation](#-automation)
-  - [🔒 Local & Secure](#-local--secure)
-  - [🧠 Model Agnostic](#-model-agnostic)
-  - [👐 100% Open Source](#-100-open-source)
+- [Key features](#key-features)
 - [Demos](#demos)
 - [🛠️ Tech Stack](#-tech-stack)
   - [Backend](#backend)
@@ -137,9 +128,10 @@ uv sync
 
 ### 🏢 Enterprise
 
-For organizations requiring maximum security, customization, and control:
+Test agents in environments built around your team’s workflows.
 
-- **Exclusive Features** (like SSO & custom development)
+- **Identity and access** - SSO and access control
+- **Agent operations** - Monitoring, evaluation, and custom environment building services
 - **Scalable Enterprise Deployment**
 - **Negotiated SLAs** & implementation services
 
@@ -152,10 +144,6 @@ For teams who prefer managed infrastructure, we also offer a cloud platform. The
 - **Instant Access** - Start building multi-agent workflows in minutes.
 - **Managed Infrastructure** - We handle scaling, updates, and maintenance.
 - **Premium Support** - Subscribe and get priority assistance from our engineering team.
-
-<br/>
-
-[![image-public-beta]][eigent-download]
 
 <div align="right">
 <a href="https://www.eigent.ai/download">Get started at Eigent.ai →</a>
@@ -183,31 +171,48 @@ eigent run "List TODOs" --space .
 
 [CLI guide](docs/cli.md) · [Permissions](docs/cli.md#permissions-and-protected-files) · [JSON output and exit codes](docs/cli.md#scripts)
 
-## **✨ Key features - Open Source Cowork**
+## Key features
 
-### 🧑‍💻 Cowork with Single Agent
+Eigent is open source. [Explore the code][eigent-github] or [run it on your own infrastructure](https://www.eigent.ai/docs/self-hosting).
 
-Start with one focused agent for direct tasks. Research, write, debug, and operate alongside it in your desktop workspace.
-
-### 🏭 Cowork with Workforce
-
-Scale to multiple specialized agents that divide work, collaborate in parallel, and execute complex multi-step workflows together.
-
-### ⏰ Automation
-
-Schedule recurring workflows and let agents run tasks at the right time—so work continues even when you step away.
-
-### 🔒 Local & Secure
-
-Run agents on your machine with local-first execution. Your files, credentials, and context stay under your control.
-
-### 🧠 Model Agnostic
-
-Connect the models you already use—cloud APIs, enterprise gateways, or local inference—without locking into one vendor.
-
-### 👐 100% Open Source
-
-Eigent is completely open-sourced. You can download, inspect, and modify the code, ensuring transparency and fostering a community-driven ecosystem for multi-agent innovation.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="New Session with Single Agent selected"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">Single Agent</a></strong>
+      <br>Ask one agent to compare files and summarize what changed.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="Completed Session with a report and spreadsheet"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">Multi-Agent Workforce</a></strong>
+      <br>Assign research and analysis to different agents and review their combined results.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="Weekly competitor digest and run history"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">Automations</a></strong>
+      <br>Schedule a weekly report or start a Task from a webhook.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="Installed Skills and agent access settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">Skills</a></strong>
+      <br>Save a workflow as a Skill and choose which agents can use it.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="Create a Space from a local folder"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">Local workspaces</a></strong>
+      <br>Use a local folder as a Space and choose what agents can change.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="Model providers and default model settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">Model choice</a></strong>
+      <br>Connect a hosted model with your API key or run a local model with Ollama.</p>
+    </td>
+  </tr>
+</table>
 
 ## Demos
 
@@ -254,24 +259,23 @@ Eigent is completely open-sourced. You can download, inspect, and modify the cod
 
 ## 🛠️ Tech Stack
 
-Eigent open-source Cowork desktop is built on modern, reliable technologies that ensure scalability, performance, and extensibility.
-
 ### Backend
 
-- **Framework:** FastAPI
-- **Package Manager:** uv
-- **Async Server:** Uvicorn
-- **Authentication:** OAuth 2.0, Passlib.
-- **Multi-agent framework:** CAMEL
+- **Agent runtime** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **Local storage** — SQLite
+- **Python package manager** — uv
+- **Self-hosted server** — FastAPI, SQLModel, PostgreSQL
+- **Server authentication** — OAuth 2.0, PyJWT, Passlib
 
 ### Frontend
 
-- **Framework:** React
-- **Desktop App Framework:** Electron
-- **Language:** TypeScript
-- **UI:** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **State Management:** Zustand
-- **Flow Editor:** React Flow
+- **Desktop app** — Electron
+- **Interface** — React, TypeScript, Vite
+- **UI components** — Tailwind CSS, Radix UI, Lucide React
+- **Animation** — Motion, Framer Motion
+- **Client state** — Zustand
+- **Automation data and caching** — TanStack Query
 
 ## 🌟 Staying ahead - Open Source Cowork
 
@@ -350,18 +354,16 @@ For more information please contact info@eigent.ai
 [contribution-link]: https://github.com/eigent-ai/eigent/blob/main/CONTRIBUTING.md
 [discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
 [discord-url]: https://discord.com/invite/CNcNpquyDc
-[docs-site]: https://docs.eigent.ai
+[docs-site]: https://www.eigent.ai/docs
 [download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
 [eigent-download]: https://www.eigent.ai/download
 [eigent-github]: https://github.com/eigent-ai/eigent
 [eigent-site]: https://www.eigent.ai
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
+[image-head]: ./docs/assets/workspace.svg
 [image-join-us]: ./docs/assets/careers.webp
 [image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
 [image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
 [join-us]: https://www.eigent.ai/careers
 [join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic

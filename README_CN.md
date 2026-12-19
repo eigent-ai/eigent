@@ -1,10 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
-
-[![][image-seperator]][eigent-site]
-
-### Eigent：全球首个多智能体工作流，释放卓越生产力
+# [![Eigent AI Workspace - Open Source Cowork][image-head]][eigent-site]
 
 <!-- SHIELD GROUP -->
 
@@ -28,23 +24,23 @@
 </div>
 <br/>
 
-**Eigent** 是全球首个 **多智能体工作流** 桌面应用程序，帮助您构建、管理和部署定制化的 AI 工作团队，将最复杂的工作流程转化为自动化任务。作为领先的开源 Cowork产品，Eigent融合了开源 Cowork 和AI驱动自动化的优势。
+**Eigent** 是一个开源 AI 工作空间。可以先用 **单智能体（Single Agent）** 查资料、编辑文件或调试代码。
 
-基于 [CAMEL-AI][camel-site] 广受赞誉的开源项目，我们的系统引入了 **多智能体工作流**，通过并行执行、定制化和隐私保护 **提升生产力**。
+遇到更复杂的任务时，切换到 **多智能体团队（Workforce）**。基于 [CAMEL-AI][camel-site] 构建的 Workforce 可以让不同的智能体并行收集资料、分析数据，再把结果整理成一份报告。
 
 ### ⭐ 100% 开源 - 🥇 本地部署 - 🏆 MCP 集成
 
+- ✅ **单智能体** - 与一个智能体协作完成具体任务
+- ✅ **多智能体团队** - 由多个智能体分工协作
 - ✅ **零配置** - 无需技术设置
-- ✅ **多智能体协作** - 处理复杂的多智能体工作流
-- ✅ **单智能体执行框架** - 使用一个专注的智能体执行明确任务
 - ✅ **本地部署**
 - ✅ **开源**
-- ✅ **模型无关** - 支持您选择的任意模型
+- ✅ **模型选择** - 支持云端和本地模型
 - ✅ **MCP 集成**
 - ✅ **技能集成**
 - ✅ **内置浏览器与终端工具包**
-- ✅ **以及更多**
-- ✅ **企业级功能** - SSO、访问控制与定制咨询
+- ⏳ **团队功能** - 即将推出
+- ✅ **企业版功能** - 单点登录（SSO）、访问控制、监控、评估和定制环境搭建服务
 
 <br/>
 
@@ -60,13 +56,7 @@
   - [🏠 自托管（社区版）](#-%E8%87%AA%E6%89%98%E7%AE%A1%E7%A4%BE%E5%8C%BA%E7%89%88)
   - [🏢 企业版](#-%E4%BC%81%E4%B8%9A%E7%89%88)
 - [Eigent CLI](#eigent-cli)
-- [✨ 核心功能 - 开源 Cowork](#-核心功能---开源 Cowork)
-  - [🧑‍💻 与单个智能体协作](#-与单个智能体协作)
-  - [🏭 与智能体团队协作](#-与智能体团队协作)
-  - [⏰ 自动化](#-自动化)
-  - [🔒 本地且安全](#-本地且安全)
-  - [🧠 模型无关](#-模型无关)
-  - [👐 100% 开源](#-100-%E5%BC%80%E6%BA%90)
+- [核心功能](#核心功能)
 - [演示](#演示)
 - [🛠️ 技术栈](#%EF%B8%8F-%E6%8A%80%E6%9C%AF%E6%A0%88)
   - [后端](#%E5%90%8E%E7%AB%AF)
@@ -97,10 +87,6 @@
 - **即时访问** - 几分钟内开始构建多智能体工作流。
 - **托管基础设施** - 我们负责扩展、更新和维护。
 - **优先支持** - 订阅后获得工程团队的优先协助。
-
-<br/>
-
-[![image-public-beta]][eigent-download]
 
 <div align="right">
 <a href="https://www.eigent.ai">Get started at Eigent.ai →</a>
@@ -146,10 +132,9 @@ uv sync
 
 ### 🏢 企业版
 
-适合需要最高安全性、定制化和控制的组织：
+我们可以根据企业的实际工作流程搭建定制环境，用于测试和评估智能体。
 
-- **商业许可证** - [查看许可证 →](LICENSE)
-- **独家功能**（如 SSO 和定制开发）
+- **企业版功能** - 单点登录（SSO）、访问控制、监控、评估和定制环境搭建服务
 - **可扩展的企业部署**
 - **协商的 SLA** 和实施服务
 
@@ -177,31 +162,48 @@ eigent run "列出 TODO" --space .
 
 [CLI 指南](docs/cli.md) · [权限](docs/cli.md#permissions-and-protected-files) · [JSON 输出和退出码](docs/cli.md#scripts)
 
-## **✨ 核心功能 - 开源 Cowork**
+## 核心功能
 
-### 🧑‍💻 与单个智能体协作
+Eigent 完全开源。你可以[查看源码][eigent-github]，也可以[自行部署](https://www.eigent.ai/docs/self-hosting)。
 
-从一个专注的智能体开始处理明确任务。在桌面工作区中与它一起研究、写作、调试和执行操作。
-
-### 🏭 与智能体团队协作
-
-扩展至多个专业智能体，让它们拆分工作、并行协作，并共同执行复杂的多步骤工作流。
-
-### ⏰ 自动化
-
-安排周期性工作流，让智能体在正确的时间执行任务——即使您暂时离开，工作也能继续推进。
-
-### 🔒 本地且安全
-
-采用本地优先方式在您的机器上运行智能体。文件、凭据和上下文始终由您掌控。
-
-### 🧠 模型无关
-
-连接您已经使用的模型——云端 API、企业网关或本地推理——无需被单一供应商锁定。
-
-### 👐 100% 开源
-
-Eigent 完全开源。您可以下载、检查和修改代码，确保透明度并促进多智能体创新的社区驱动生态系统。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="新会话中已选择单智能体模式"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">单智能体</a></strong>
+      <br>让一个智能体对比文件并总结改动。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="会话中生成的报告和电子表格"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">多智能体团队</a></strong>
+      <br>让多个智能体分别收集资料、分析数据，再汇总结果。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="每周竞品简报及运行记录"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">自动化</a></strong>
+      <br>定时生成周报，或通过 Webhook 触发任务。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="已安装的技能及智能体访问权限"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">技能</a></strong>
+      <br>将工作流程保存为技能，指定哪些智能体可以使用。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="从本地文件夹创建空间"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">本地工作空间</a></strong>
+      <br>使用本地文件夹创建空间，设置智能体的操作权限。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="模型提供商和默认模型设置"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">模型选择</a></strong>
+      <br>使用自己的 API 密钥连接云端模型，或通过 Ollama 运行本地模型。</p>
+    </td>
+  </tr>
+</table>
 
 ## 演示
 
@@ -248,24 +250,23 @@ Eigent 完全开源。您可以下载、检查和修改代码，确保透明度�
 
 ## 🛠️ 技术栈
 
-Eigent 开源 Cowork桌面应用基于现代、可靠的技术构建，确保可扩展性、性能和可扩展性。
-
 ### 后端
 
-- **框架：** FastAPI
-- **包管理器：** uv
-- **异步服务器：** Uvicorn
-- **认证：** OAuth 2.0, Passlib
-- **多智能体框架：** CAMEL
+- **智能体运行环境** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **本地存储** — SQLite
+- **Python 包管理** — uv
+- **自托管服务端** — FastAPI, SQLModel, PostgreSQL
+- **服务端认证** — OAuth 2.0, PyJWT, Passlib
 
 ### 前端
 
-- **框架：** React
-- **桌面应用框架：** Electron
-- **语言：** TypeScript
-- **UI：** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **状态管理：** Zustand
-- **流程编辑器：** React Flow
+- **桌面应用** — Electron
+- **界面** — React, TypeScript, Vite
+- **UI 组件** — Tailwind CSS, Radix UI, Lucide React
+- **动画** — Motion, Framer Motion
+- **客户端状态** — Zustand
+- **自动化数据与缓存** — TanStack Query
 
 ## 🌟 保持领先 - 开源 Cowork
 
@@ -344,18 +345,16 @@ Eigent 基于 [CAMEL-AI.org][camel-ai-org-github] 的研究和基础设施构建
 [contribution-link]: https:/github.com/eigent-ai/eigent/blob/master/CONTRIBUTING.md
 [discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
 [discord-url]: https://discord.com/invite/CNcNpquyDc
-[docs-site]: https://docs.eigent.ai
+[docs-site]: https://www.eigent.ai/docs
 [download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
 [eigent-download]: https://www.eigent.ai/download
 [eigent-github]: https://github.com/eigent-ai/eigent
 [eigent-site]: https://www.eigent.ai
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
+[image-head]: ./docs/assets/workspace.svg
 [image-join-us]: ./docs/assets/careers.webp
 [image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
 [image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
 [join-us]: https://www.eigent.ai/careers
 [join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic

@@ -1,10 +1,6 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
-
-[![][image-seperator]][eigent-site]
-
-### Eigent: O Desktop Cowork Open Source para Desbloquear sua Produtividade Excepcional
+# [![Eigent AI Workspace - Open Source Cowork][image-head]][eigent-site]
 
 <!-- SHIELD GROUP -->
 
@@ -28,23 +24,23 @@
 </div>
 <br/>
 
-**Eigent** é a aplicação desktop Cowork código aberto que capacita você a construir, gerenciar e implantar uma força de trabalho de IA personalizada, capaz de transformar seus fluxos de trabalho mais complexos em tarefas automatizadas. Como um produto líder de Cowork código aberto, o Eigent reúne o melhor da colaboração open source e da automação impulsionada por IA.
+O **Eigent** é um espaço de trabalho de IA de código aberto. Comece com o **Single Agent** para pesquisar um tema, editar arquivos ou depurar código com um agente.
 
-Construído sobre o aclamado projeto open source da [CAMEL-AI][camel-site], nosso sistema introduz uma **Força de Trabalho Multiagente** que **aumenta a produtividade** por meio de execução paralela, personalização e proteção de privacidade.
+Para tarefas maiores, use a **equipe de agentes (Workforce)**. Com base no [CAMEL-AI][camel-site], o Workforce distribui a pesquisa e a análise entre agentes especializados que trabalham em paralelo e reúnem os resultados em um relatório.
 
 ### ⭐ 100% Open Source - 🥇 Implantação Local - 🏆 Integração MCP
 
+- ✅ **Single Agent** - Trabalhe com um agente em uma tarefa específica
+- ✅ **Equipe de agentes (Workforce)** - Divida o trabalho entre agentes especializados
 - ✅ **Zero Configuração** - Nenhuma configuração técnica necessária
-- ✅ **Coordenação Multiagente** - Gerencie fluxos de trabalho complexos com múltiplos agentes
-- ✅ **Harness de Agente Único** - Execute tarefas focadas com um agente dedicado
 - ✅ **Implantação Local**
 - ✅ **Open Source**
-- ✅ **Independente de Modelo** - Compatível com qualquer modelo de sua escolha
+- ✅ **Escolha de modelos** - Conecte modelos locais ou na nuvem
 - ✅ **Integração MCP**
 - ✅ **Integração de Skills**
 - ✅ **Toolkits Integrados de Navegador e Terminal**
-- ✅ **E Muito Mais**
-- ✅ **Recursos Corporativos** - SSO, controle de acesso e consultas personalizadas
+- ⏳ **Recursos para equipes** - Em breve
+- ✅ **Recursos empresariais** - SSO, controle de acesso, monitoramento, avaliação e serviços de criação de ambientes personalizados
 
 <br/>
 
@@ -61,13 +57,7 @@ Construído sobre o aclamado projeto open source da [CAMEL-AI][camel-site], noss
   - [🏢 Empresarial](#-empresarial)
   - [☁️ Versão em Nuvem](#%EF%B8%8F-vers%C3%A3o-em-nuvem)
 - [Eigent CLI](#eigent-cli)
-- [✨ Principais Recursos - Cowork Open Source](#-principais-recursos---Cowork-open-source)
-  - [🧑‍💻 Cooperar com um Único Agente](#-cooperar-com-um-único-agente)
-  - [🏭 Cooperar com uma Força de Trabalho](#-cooperar-com-uma-força-de-trabalho)
-  - [⏰ Automação](#-automação)
-  - [🔒 Local e Seguro](#-local-e-seguro)
-  - [🧠 Independente de Modelo](#-independente-de-modelo)
-  - [👐 100% Código Aberto](#-100-c%C3%B3digo-aberto)
+- [Principais recursos](#principais-recursos)
 - [Demonstrações](#demonstrações)
 - [🛠️ Stack Tecnológica](#-stack-tecnol%C3%B3gica)
   - [Backend](#backend)
@@ -137,9 +127,9 @@ uv sync
 
 ### 🏢 Empresarial
 
-Para organizações que requerem máxima segurança, personalização e controle:
+Criamos ambientes personalizados para testar e avaliar agentes nos fluxos de trabalho da sua organização.
 
-- **Recursos Exclusivos** (como SSO e desenvolvimento personalizado)
+- **Recursos empresariais** - SSO, controle de acesso, monitoramento, avaliação e serviços de criação de ambientes personalizados
 - **Implantação Empresarial Escalável**
 - **SLAs Negociados** e serviços de implementação
 
@@ -152,10 +142,6 @@ Para equipes que preferem infraestrutura gerenciada, também oferecemos uma plat
 - **Acesso Instantâneo** - Comece a construir fluxos de trabalho multi-agente em minutos.
 - **Infraestrutura Gerenciada** - Nós cuidamos da escalabilidade, atualizações e manutenção.
 - **Suporte Premium** - Assine e obtenha assistência prioritária de nossa equipe de engenharia.
-
-<br/>
-
-[![image-public-beta]][eigent-download]
 
 <div align="right">
 <a href="https://www.eigent.ai/download">Comece em Eigent.ai →</a>
@@ -183,31 +169,48 @@ Com `--space .`, o agente trabalha na pasta atual. Adicione `--mode workforce` p
 
 [Guia da CLI](docs/cli.md) · [Permissões](docs/cli.md#permissions-and-protected-files) · [Saída JSON e códigos de saída](docs/cli.md#scripts)
 
-## **✨ Principais recursos - Cowork Open Source**
+## Principais recursos
 
-### 🧑‍💻 Cooperar com um Único Agente
+O Eigent é de código aberto. [Explore o código][eigent-github] ou [execute o aplicativo na sua infraestrutura](https://www.eigent.ai/docs/self-hosting).
 
-Comece com um agente focado para tarefas diretas. Pesquise, escreva, depure e trabalhe ao lado dele no seu espaço de trabalho desktop.
-
-### 🏭 Cooperar com uma Força de Trabalho
-
-Escale para vários agentes especializados que dividem o trabalho, colaboram em paralelo e executam juntos fluxos complexos de várias etapas.
-
-### ⏰ Automação
-
-Agende fluxos de trabalho recorrentes e deixe os agentes executarem tarefas no momento certo — para que o trabalho continue mesmo quando você se ausentar.
-
-### 🔒 Local e Seguro
-
-Execute agentes na sua máquina com processamento local-first. Seus arquivos, credenciais e contexto permanecem sob seu controle.
-
-### 🧠 Independente de Modelo
-
-Conecte os modelos que você já utiliza — APIs na nuvem, gateways corporativos ou inferência local — sem ficar preso a um único fornecedor.
-
-### 👐 100% Código Aberto
-
-O Eigent é completamente de código aberto. Você pode baixar, inspecionar e modificar o código, garantindo transparência e promovendo um ecossistema impulsionado pela comunidade para inovação multi-agente.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="Nova sessão com o modo Single Agent selecionado"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">Single Agent</a></strong>
+      <br>Peça a um agente que compare arquivos e resuma as diferenças.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="Relatório e planilha gerados na sessão"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">Equipe de agentes</a></strong>
+      <br>Distribua a pesquisa e a análise entre agentes e confira os resultados em conjunto.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="Resumo semanal da concorrência e histórico de execuções"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">Automações</a></strong>
+      <br>Agende um relatório semanal ou inicie uma tarefa por webhook.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="Skills instaladas e permissões dos agentes"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">Skills</a></strong>
+      <br>Salve um fluxo de trabalho como uma Skill e escolha quais agentes podem usá-la.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="Criação de um espaço a partir de uma pasta local"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">Espaços locais</a></strong>
+      <br>Use uma pasta local como espaço de trabalho e defina o que os agentes podem alterar.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="Provedores e configurações do modelo padrão"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">Escolha de modelos</a></strong>
+      <br>Use sua chave de API para conectar um modelo na nuvem ou execute um modelo local com o Ollama.</p>
+    </td>
+  </tr>
+</table>
 
 ## Demonstrações
 
@@ -254,24 +257,23 @@ O Eigent é completamente de código aberto. Você pode baixar, inspecionar e mo
 
 ## 🛠️ Stack Tecnológica
 
-O desktop Eigent Cowork código aberto é construído com tecnologias modernas e confiáveis que garantem escalabilidade, desempenho e extensibilidade.
-
 ### Backend
 
-- **Framework:** FastAPI
-- **Gerenciador de Pacotes:** uv
-- **Servidor Assíncrono:** Uvicorn
-- **Autenticação:** OAuth 2.0, Passlib
-- **Framework Multiagente:** CAMEL
+- **Execução de agentes** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **Armazenamento local** — SQLite
+- **Gerenciador de pacotes Python** — uv
+- **Servidor auto-hospedado** — FastAPI, SQLModel, PostgreSQL
+- **Autenticação do servidor** — OAuth 2.0, PyJWT, Passlib
 
 ### Frontend
 
-- **Framework:** React
-- **Framework de App Desktop:** Electron
-- **Linguagem:** TypeScript
-- **UI:** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **Gerenciamento de Estado:** Zustand
-- **Editor de Fluxo:** React Flow
+- **Aplicativo desktop** — Electron
+- **Interface** — React, TypeScript, Vite
+- **Componentes de UI** — Tailwind CSS, Radix UI, Lucide React
+- **Animação** — Motion, Framer Motion
+- **Estado do cliente** — Zustand
+- **Dados e cache de automações** — TanStack Query
 
 ## 🌟 Mantendo-se à Frente - Cowork Open Source
 
@@ -350,18 +352,16 @@ Para mais informações, entre em contato pelo e-mail info@eigent.ai
 [contribution-link]: https://github.com/eigent-ai/eigent/blob/main/CONTRIBUTING.md
 [discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
 [discord-url]: https://discord.com/invite/CNcNpquyDc
-[docs-site]: https://docs.eigent.ai
+[docs-site]: https://www.eigent.ai/docs
 [download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
 [eigent-download]: https://www.eigent.ai/download
 [eigent-github]: https://github.com/eigent-ai/eigent
 [eigent-site]: https://www.eigent.ai
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
+[image-head]: ./docs/assets/workspace.svg
 [image-join-us]: ./docs/assets/careers.webp
 [image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
 [image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
 [join-us]: https://www.eigent.ai/careers
 [join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
