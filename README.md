@@ -1,10 +1,8 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
+[![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
 [![][image-seperator]][eigent-site]
-
-### Eigent: The Open Source Cowork Desktop to Unlock Your Exceptional Productivity
 
 <!-- SHIELD GROUP -->
 
@@ -23,31 +21,32 @@
 <hr/>
 <div align="center">
 
-**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Official Site][eigent-site] · [Documents][docs-site] · [Feedback][github-issue-link]
+**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Official Site][eigent-site] · [Eigent CLI](#eigent-cli) · [Demos](#demos) · [Documents][docs-site] · [Feedback][github-issue-link]
 
 </div>
 <br/>
 
-**Eigent** is the open source Cowork desktop application, empowering you to build, manage, and deploy a custom AI workforce that can turn your most complex workflows into automated tasks. As a leading open-source Cowork product, Eigent brings together the best of open-source collaboration and AI-powered automation.
+**Eigent** is an open-source AI workspace. Start with **Single Agent** to research a topic, edit files, or debug code.
 
-Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system introduces a **Multi-Agent Workforce** that **boosts productivity** through parallel execution, customization, and privacy protection.
+Switch to **Multi-Agent Workforce** when you want to divide the work. Built on [CAMEL-AI][camel-site], Workforce lets one agent gather sources while another analyzes data, then brings their findings together in a report.
 
 ### ⭐ 100% Open Source - 🥇 Local Deployment - 🏆 MCP Integration
 
+- ✅ **Single Agent** - Work with one agent on a focused task
+- ✅ **Multi-Agent Workforce** - Split work across specialized agents
 - ✅ **Zero Setup** - No technical configuration required
-- ✅ **Multi-Agent Coordination** - Handle complex multi-agent workflows
-- ✅ **Single-Agent Harness** - Run focused tasks with one meta agent
 - ✅ **Local Deployment**
 - ✅ **Open Source**
-- ✅ **Model Agnostic** - Support any model of your choice
+- ✅ **Model Choice** - Connect hosted or local models
 - ✅ **MCP Integration**
 - ✅ **Skill Integration**
 - ✅ **Built-in Browser & Terminal Toolkits**
-- ✅ **Enterprise Features** - SSO, access control, and custom enquiries
+- ⏳ **Teams Features** - Coming soon
+- ✅ **Enterprise Features** - SSO, access control, monitoring, evaluation, and custom environment building services
 
 <br/>
 
-[![][image-join-us]][join-us]
+[![Join the Eigent team][image-join-us]][join-us]
 
 <details>
 <summary><kbd>Table of contents</kbd></summary>
@@ -59,16 +58,9 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
   - [⚡ Quick Start (Cloud-Connected)](#-quick-start-cloud-connected)
   - [🏢 Enterprise](#-enterprise)
   - [☁️ Cloud Version](#%EF%B8%8F-cloud-version)
-- [✨ Key features - Open Source Cowork](#-key-features---open-source-Cowork)
-  - [🧑‍💻 Cowork with Single Agent](#-cowork-with-single-agent)
-  - [🏭 Cowork with Workforce](#-cowork-with-workforce)
-  - [⏰ Automation](#-automation)
-  - [🔒 Local & Secure](#-local--secure)
-  - [🧠 Model Agnostic](#-model-agnostic)
-  - [👐 100% Open Source](#-100-open-source)
-- [🧩 Use Cases - Open Source Cowork](#-use-cases---open-source-Cowork)
-  - [For Developers](#for-developers)
-  - [Featured](#featured)
+- [Eigent CLI](#eigent-cli)
+- [Key features](#key-features)
+- [Demos](#demos)
 - [🛠️ Tech Stack](#-tech-stack)
   - [Backend](#backend)
   - [Frontend](#frontend)
@@ -136,19 +128,12 @@ cd backend
 uv sync
 ```
 
-### ⌨️ Command Line
-
-Start, follow and steer Tasks from a terminal with the `eigent` command: next to the app, or with no app open (for scripts and servers). See the [command line guide](docs/cli.md).
-
-```bash
-eigent run "Summarise the open TODOs" --space ~/work/repo
-```
-
 ### 🏢 Enterprise
 
-For organizations requiring maximum security, customization, and control:
+Test agents in environments built around your team’s workflows.
 
-- **Exclusive Features** (like SSO & custom development)
+- **Identity and access** - SSO and access control
+- **Agent operations** - Monitoring, evaluation, and custom environment building services
 - **Scalable Enterprise Deployment**
 - **Negotiated SLAs** & implementation services
 
@@ -162,118 +147,137 @@ For teams who prefer managed infrastructure, we also offer a cloud platform. The
 - **Managed Infrastructure** - We handle scaling, updates, and maintenance.
 - **Premium Support** - Subscribe and get priority assistance from our engineering team.
 
-<br/>
-
-[![image-public-beta]][eigent-download]
-
 <div align="right">
 <a href="https://www.eigent.ai/download">Get started at Eigent.ai →</a>
 </div>
 
-## **✨ Key features - Open Source Cowork**
+## Eigent CLI
 
-### 🧑‍💻 Cowork with Single Agent
+Run Tasks from your terminal, even when the desktop app is closed. Eigent starts in the background and streams progress to the terminal.
 
-Start with one focused agent for direct tasks. Research, write, debug, and operate alongside it in your desktop workspace.
+**Install the CLI.** Open [Eigent Desktop][eigent-download] once. On macOS or Linux, run the command below and follow any PATH instructions. For [Windows](docs/cli.md#with-the-desktop-app) or [installation from source](docs/cli.md#without-the-desktop-app), see the CLI guide.
 
-### 🏭 Cowork with Workforce
+```bash
+~/.eigent/bin/eigent install-path
+```
 
-Scale to multiple specialized agents that divide work, collaborate in parallel, and execute complex multi-step workflows together.
+**Run your first Task.** [Configure a model](docs/cli.md#with-no-app-open), quit Desktop, then open a new terminal in a repository.
 
-### ⏰ Automation
+```bash
+eigent run "List TODOs" --space .
+```
 
-Schedule recurring workflows and let agents run tasks at the right time—so work continues even when you step away.
+`--space .` tells the agent to work in the current folder. Add `--mode workforce` to split the Task across multiple agents.
 
-### 🔒 Local & Secure
+**Follow a desktop Task from the terminal.** Enable **Settings → General → Command line access** and restart the app. Run `eigent tasks` to list active Tasks, then `eigent follow TASK_ID` to watch one.
 
-Run agents on your machine with local-first execution. Your files, credentials, and context stay under your control.
+[CLI guide](docs/cli.md) · [Permissions](docs/cli.md#permissions-and-protected-files) · [JSON output and exit codes](docs/cli.md#scripts)
 
-### 🧠 Model Agnostic
+## Key features
 
-Connect the models you already use—cloud APIs, enterprise gateways, or local inference—without locking into one vendor.
+Eigent is open source. [Explore the code][eigent-github] or [run it on your own infrastructure](https://www.eigent.ai/docs/self-hosting).
 
-### 👐 100% Open Source
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="New Session with Single Agent selected"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">Single Agent</a></strong>
+      <br>Ask one agent to compare files and summarize what changed.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="Completed Session with a report and spreadsheet"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">Multi-Agent Workforce</a></strong>
+      <br>Assign research and analysis to different agents and review their combined results.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="Weekly competitor digest and run history"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">Automations</a></strong>
+      <br>Schedule a weekly report or start a Task from a webhook.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="Installed Skills and agent access settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">Skills</a></strong>
+      <br>Save a workflow as a Skill and choose which agents can use it.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="Create a Space from a local folder"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">Local workspaces</a></strong>
+      <br>Use a local folder as a Space and choose what agents can change.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="Model providers and default model settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">Model choice</a></strong>
+      <br>Connect a hosted model with your API key or run a local model with Ollama.</p>
+    </td>
+  </tr>
+</table>
 
-Eigent is completely open-sourced. You can download, inspect, and modify the code, ensuring transparency and fostering a community-driven ecosystem for multi-agent innovation.
+## Demos
 
-## 🧩 Use Cases - Open Source Cowork
-
-Explore how Eigent turns complex desktop work into repeatable agent workflows.
-
-### For Developers
-
-#### [Build 10 Chinese New Year HTML5 Games with Eigent](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games)
-
-Coordinate parallel agents to build ten polished, mobile-friendly browser games across genres, complete with scoring, increasing difficulty, and restart flows.
-
-[View demo →](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video)
-
-[View guide →](https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games)
-
-#### [Build a 3D Snow Bros Platformer with Gemini 3.1 Pro](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini)
-
-Create a complete browser-based 3D platformer with snowball combat, enemy chains, scoring, lives, scaling difficulty, and layered environments.
-
-[View demo →](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video)
-
-[View guide →](https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini)
-
-#### [Automate Monthly Dev Reports with DeepSeek via Ollama](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama)
-
-Review a month of GitHub pull requests with a locally hosted model, generate a Word summary, and prepare the corresponding Slack release update.
-
-[View demo →](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video)
-
-[View guide →](https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama)
-
-### Featured
-
-#### [Organize Desktop Files](https://www.eigent.ai/use-cases/organize-desktop-files)
-
-Ask Eigent to inspect a cluttered desktop and organize files into a cleaner, more useful structure directly on your machine.
-
-[View demo →](https://www.eigent.ai/use-cases/organize-desktop-files/video)
-
-[View guide →](https://www.eigent.ai/use-cases/organize-desktop-files)
-
-#### [Audit ML CI Failures with Gemini 3.5 Flash on Eigent](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents)
-
-Orchestrate a multi-agent CI investigation that fetches logs, compares golden values, traces evidence, delegates deep reasoning, and produces structured audit reports.
-
-[View demo →](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video)
-
-[View guide →](https://www.eigent.ai/use-cases/eigent-gemini-managed-agents)
-
-#### [Ticket Management System Integration and Reporting](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting)
-
-Import local ticket data into a browser-based management system, then generate a statistical report with charts and visual summaries.
-
-[View demo →](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video)
-
-[View guide →](https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting)
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video"><img src="https://cdn.eigent.ai/usecase/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/assets/monthly_dev_reports_automated_eigent_with_deepseek_v4_pro_via_ollama.png" alt="Summarize a month of PRs"></a>
+      <p><strong>Summarize a month of PRs</strong>
+      <br><a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video"><img src="https://cdn.eigent.ai/usecase/eigent-gemini-managed-agents/assets/eigent-gemini-managed-agents.png" alt="Investigate CI failures"></a>
+      <p><strong>Investigate CI failures</strong>
+      <br><a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/organize-desktop-files/video"><img src="https://cdn.eigent.ai/usecase/organize-desktop-files/assets/cowork_organise_folder.png" alt="Organize desktop files"></a>
+      <p><strong>Organize desktop files</strong>
+      <br><a href="https://www.eigent.ai/use-cases/organize-desktop-files/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/organize-desktop-files">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video"><img src="https://cdn.eigent.ai/usecase/ticket-management-system-integration-and-reporting/assets/ticket_management_system_integration_and_reporting.png" alt="Chart ticket data"></a>
+      <p><strong>Chart ticket data</strong>
+      <br><a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video"><img src="https://cdn.eigent.ai/usecase/build-10-cny-horse-themed-html5-games/assets/build_10_cny_horse_themed_html5_games.png" alt="Build 10 HTML5 games"></a>
+      <p><strong>Build 10 HTML5 games</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video"><img src="https://cdn.eigent.ai/usecase/build-3d-snow-bros-platformer-gemini/assets/build_3d_snow_bros_platformer_gemini.png" alt="Build a 3D platformer"></a>
+      <p><strong>Build a 3D platformer</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini">Guide</a></p>
+    </td>
+  </tr>
+</table>
 
 [Explore more use cases →](https://www.eigent.ai/use-cases)
 
 ## 🛠️ Tech Stack
 
-Eigent open-source Cowork desktop is built on modern, reliable technologies that ensure scalability, performance, and extensibility.
-
 ### Backend
 
-- **Framework:** FastAPI
-- **Package Manager:** uv
-- **Async Server:** Uvicorn
-- **Authentication:** OAuth 2.0, Passlib.
-- **Multi-agent framework:** CAMEL
+- **Agent runtime** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **Local storage** — SQLite
+- **Python package manager** — uv
+- **Self-hosted server** — FastAPI, SQLModel, PostgreSQL
+- **Server authentication** — OAuth 2.0, PyJWT, Passlib
 
 ### Frontend
 
-- **Framework:** React
-- **Desktop App Framework:** Electron
-- **Language:** TypeScript
-- **UI:** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **State Management:** Zustand
-- **Flow Editor:** React Flow
+- **Desktop app** — Electron
+- **Interface** — React, TypeScript, Vite
+- **UI components** — Tailwind CSS, Radix UI, Lucide React
+- **Animation** — Motion, Framer Motion
+- **Client state** — Zustand
+- **Automation data and caching** — TanStack Query
 
 ## 🌟 Staying ahead - Open Source Cowork
 
@@ -352,18 +356,17 @@ For more information please contact info@eigent.ai
 [contribution-link]: https://github.com/eigent-ai/eigent/blob/main/CONTRIBUTING.md
 [discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
 [discord-url]: https://discord.com/invite/CNcNpquyDc
-[docs-site]: https://docs.eigent.ai
+[docs-site]: https://www.eigent.ai/docs
 [download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
 [eigent-download]: https://www.eigent.ai/download
 [eigent-github]: https://github.com/eigent-ai/eigent
 [eigent-site]: https://www.eigent.ai
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
-[image-join-us]: https://camel-ai.github.io/camel_asset/graphics/join_us.png
-[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
+[image-head]: ./docs/assets/workspace.png
 [image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
+[image-join-us]: ./docs/assets/careers.webp
+[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
 [image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
 [join-us]: https://www.eigent.ai/careers
 [join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
