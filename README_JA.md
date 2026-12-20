@@ -21,7 +21,9 @@
 <hr/>
 <div align="center">
 
-[English](./README.md) · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · **日本語** · [公式サイト][eigent-site] · [Eigent CLI](#eigent-cli) · [デモ](#デモ) · [ドキュメント][docs-site] · [フィードバック][github-issue-link]
+[公式サイト][eigent-site] · [Eigent CLI](#eigent-cli) · [デモ](#デモ) · [ドキュメント][docs-site] · [フィードバック][github-issue-link]
+
+[English](./README.md) · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · **日本語** · [Español](./README_ES.md) · [Deutsch](./README_DE.md)
 
 </div>
 <br/>
