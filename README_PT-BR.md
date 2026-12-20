@@ -26,7 +26,7 @@
 </div>
 <br/>
 
-O **Eigent** é um espaço de trabalho de IA de código aberto. Comece com o **Single Agent** para pesquisar um tema, editar arquivos ou depurar código com um agente.
+O **Eigent** é um produto Cowork de código aberto que reúne você e seus agentes de IA no mesmo espaço de trabalho. Comece com o **Single Agent** para pesquisar um tema, editar arquivos ou depurar código com um agente.
 
 Para tarefas maiores, use a **equipe de agentes (Workforce)**. Com base no [CAMEL-AI][camel-site], o Workforce distribui a pesquisa e a análise entre agentes especializados que trabalham em paralelo e reúnem os resultados em um relatório.
 
