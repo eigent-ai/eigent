@@ -3,7 +3,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-### Eigent: La aplicación de escritorio Cowork de código abierto para trabajar mejor
+### Crea tu propio espacio de trabajo con IA y úsalo a tu manera
 
 <!-- SHIELD GROUP -->
 

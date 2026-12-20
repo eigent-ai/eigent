@@ -2,7 +2,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-### Eigent: 卓越した生産性を実現するオープンソースの Cowork デスクトップ
+### 自分だけの AI ワークスペースを作り、思いどおりに運用しよう
 
 <!-- SHIELD GROUP -->
 

@@ -2,7 +2,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-### Eigent: The Open Source Cowork Desktop to Unlock Your Exceptional Productivity
+### Build AI Workspace, Own it and run it your way
 
 <!-- SHIELD GROUP -->
 

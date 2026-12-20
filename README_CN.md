@@ -2,7 +2,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-### Eigent：开源 Cowork 桌面应用，释放卓越生产力
+### 打造属于你的 AI 工作空间，按你的方式运行
 
 <!-- SHIELD GROUP -->
 

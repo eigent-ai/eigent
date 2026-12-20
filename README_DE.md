@@ -3,7 +3,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-### Eigent: Produktiver arbeiten mit der Open-Source-Desktop-App für Cowork
+### Erstelle deinen eigenen KI-Arbeitsbereich und betreibe ihn, wie du willst
 
 <!-- SHIELD GROUP -->
 
