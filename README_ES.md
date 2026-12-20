@@ -40,7 +40,7 @@ Si quieres repartir el trabajo, cambia a **Multi-Agent Workforce**. Gracias a [C
 - ✅ **Sin configuración previa** — Empieza sin ajustes técnicos.
 - ✅ **Despliegue local**
 - ✅ **Código abierto**
-- ✅ **Elección del modelo** — Conecta modelos alojados en la nube o en tu equipo.
+- ✅ **El modelo que prefieras** — Usa un modelo alojado en la nube, aporta tu propia clave de API (BYOK) o ejecuta un modelo en local.
 - ✅ **Integración con MCP**
 - ✅ **Integración de Skills**
 - ✅ **Herramientas integradas de navegación web y terminal**
@@ -304,7 +304,7 @@ Todas las formas de colaboración son bienvenidas. Consulta las incidencias y lo
 ## Colaboradores
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img alt="Colaboradores de Eigent" src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Colaboradores de Eigent" />
 </a>
 
 Imagen creada con [contrib.rocks](https://contrib.rocks).

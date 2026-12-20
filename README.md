@@ -39,7 +39,7 @@ Switch to **Multi-Agent Workforce** when you want to divide the work. Built on [
 - ✅ **Zero Setup** - No technical configuration required
 - ✅ **Local Deployment**
 - ✅ **Open Source**
-- ✅ **Model Choice** - Connect hosted or local models
+- ✅ **Any Model of Your Choice** - Use cloud-hosted models, bring your own key (BYOK), or run models locally
 - ✅ **MCP Integration**
 - ✅ **Skill Integration**
 - ✅ **Built-in Browser & Terminal Toolkits**
@@ -69,7 +69,7 @@ Switch to **Multi-Agent Workforce** when you want to divide the work. Built on [
 - [🌟 Staying ahead - Open Source Cowork](#-staying-ahead---open-source-Cowork)
 - [🗺️ Roadmap - Open Source Cowork](#%EF%B8%8F-roadmap---open-source-Cowork)
 - [📖 Contributing](#-contributing)
-  - [Main Contributors](#main-contributors)
+  - [Contributors](#contributors)
   - [Distinguished ambassador](#distinguished-ambassador)
 - [Ecosystem](#ecosystem)
 - [📄 Open Source License](#-open-source-license)
@@ -310,7 +310,7 @@ We believe in building trust and embracing all forms of open-source collaboratio
 ## Contributors
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Eigent contributors" />
 </a>
 
 Made with [contrib.rocks](https://contrib.rocks).

@@ -40,7 +40,7 @@ Mit **Multi-Agent Workforce** kannst du die Arbeit auf mehrere Agenten verteilen
 - ✅ **Sofort einsatzbereit** — Du brauchst keine technischen Einstellungen vorzunehmen.
 - ✅ **Lokale Installation**
 - ✅ **Open Source**
-- ✅ **Modellwahl** — Nutze lokal ausgeführte Modelle oder die Modelle eines Anbieters.
+- ✅ **Freie Modellwahl** — Nutze ein in der Cloud gehostetes Modell, verwende deinen eigenen API-Schlüssel (BYOK) oder führe ein Modell lokal aus.
 - ✅ **MCP-Integration**
 - ✅ **Integration von Skills**
 - ✅ **Integrierte Browser- und Terminalwerkzeuge**
@@ -304,7 +304,7 @@ Jeder Beitrag ist willkommen. In den Issues und Projekten auf GitHub findest du 
 ## Mitwirkende
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img alt="Mitwirkende an Eigent" src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Mitwirkende an Eigent" />
 </a>
 
 Grafik erstellt mit [contrib.rocks](https://contrib.rocks).

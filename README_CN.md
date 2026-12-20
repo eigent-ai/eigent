@@ -39,7 +39,7 @@
 - ✅ **零配置** - 无需技术设置
 - ✅ **本地部署**
 - ✅ **开源**
-- ✅ **模型选择** - 支持云端和本地模型
+- ✅ **自由选择模型** - 使用云端托管模型、自带 API 密钥（BYOK）或在本地运行模型
 - ✅ **MCP 集成**
 - ✅ **技能集成**
 - ✅ **内置浏览器与终端工具包**
@@ -68,7 +68,7 @@
 - [🌟 保持领先 - 开源 Cowork](#保持领先---开源 Cowork)
 - [🗺️ 路线图 - 开源 Cowork](#️-路线图---开源 Cowork)
 - [📖 贡献](#-%E8%B4%A1%E7%8C%AE)
-  - [核心贡献者](#%E6%A0%B8%E5%BF%83%E8%B4%A1%E7%8C%AE%E8%80%85)
+  - [贡献者](#贡献者)
   - [杰出大使](#%E6%9D%B0%E5%87%BA%E5%A4%A7%E4%BD%BF)
 - [生态系统](#%E7%94%9F%E6%80%81%E7%B3%BB%E7%BB%9F)
 - [📄 开源许可证](#-%E5%BC%80%E6%BA%90%E8%AE%B8%E5%8F%AF%E8%AF%81)
@@ -298,13 +298,13 @@ Eigent 完全开源。你可以[查看源码][eigent-github]，也可以[自行�
 
 我们相信通过开源 Cowork建立信任。您的创意贡献将推动 `Eigent` 的创新。探索我们的 GitHub 问题与项目，加入我们 🤝❤️ [贡献指南][contribution-link]
 
-## Contributors
+## 贡献者
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Eigent 贡献者" />
 </a>
 
-Made with [contrib.rocks](https://contrib.rocks).
+贡献者图片由 [contrib.rocks](https://contrib.rocks) 生成。
 
 <br>
 

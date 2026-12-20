@@ -39,7 +39,7 @@ Para tarefas maiores, use a **equipe de agentes (Workforce)**. Com base no [CAME
 - ✅ **Zero Configuração** - Nenhuma configuração técnica necessária
 - ✅ **Implantação Local**
 - ✅ **Open Source**
-- ✅ **Escolha de modelos** - Conecte modelos locais ou na nuvem
+- ✅ **Qualquer modelo à sua escolha** - Use um modelo hospedado na nuvem, traga sua própria chave de API (BYOK) ou execute um modelo localmente
 - ✅ **Integração MCP**
 - ✅ **Integração de Skills**
 - ✅ **Toolkits Integrados de Navegador e Terminal**
@@ -308,7 +308,7 @@ Acreditamos em construir confiança e abraçar todas as formas de colaboração 
 ## Contribuidores
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Colaboradores do Eigent" />
 </a>
 
 Feito com [contrib.rocks](https://contrib.rocks).
