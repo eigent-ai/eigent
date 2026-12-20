@@ -2,7 +2,7 @@
 
 [![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-[![][image-seperator]][eigent-site]
+### Eigent：开源 Cowork 桌面应用，释放卓越生产力
 
 <!-- SHIELD GROUP -->
 
@@ -355,7 +355,6 @@ Eigent 基于 [CAMEL-AI.org][camel-ai-org-github] 的研究和基础设施构建
 [github-issue-link]: https://github.com/eigent-ai/eigent/issues
 [github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
 [image-head]: ./docs/assets/workspace.png
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
 [image-join-us]: ./docs/assets/careers.webp
 [image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
 [image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
