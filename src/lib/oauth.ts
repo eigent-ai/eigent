@@ -12,6 +12,9 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { saveConnectorSetting } from '@/lib/deviceSettings';
+import { recordPermissionResolved } from '@/lib/events/appEvents';
+
 const EnvOauthInfoMap = {
   notion: 'NOTION_TOKEN',
 };
@@ -45,7 +48,7 @@ export class OAuth {
     this.url = mcp.url;
     this.provider = mcp.provider;
     this.redirect_uris = [
-      `https://dev.eigent.ai/api/oauth/${this.provider}/callback`,
+      `https://dev.eigent.ai/api/v1/oauth/${this.provider}/callback`,
     ];
     this.authServerUrl = new URL(mcp.url).origin;
     this.resourcePath = mcp?.resourcePath || this.resourcePath;
@@ -132,6 +135,10 @@ export class OAuth {
         resourceMetadata: this.resourceMetadata,
       },
     });
+    recordPermissionResolved({
+      permission: this.provider,
+      granted: Boolean(token?.access_token),
+    });
     return token;
   }
 
@@ -165,10 +172,11 @@ export class OAuth {
       body: params.toString(),
     }).then((res) => res.json());
 
-    if (window.electronAPI?.envWrite) {
-      await window.electronAPI.envWrite(email, {
-        key: EnvOauthInfoMap[provider as keyof typeof EnvOauthInfoMap],
-        value: newToken.access_token,
+    const settingName =
+      EnvOauthInfoMap[provider as keyof typeof EnvOauthInfoMap];
+    if (settingName && typeof newToken?.access_token === 'string') {
+      await saveConnectorSetting(provider, settingName, newToken.access_token, {
+        runtime: true,
       });
     }
     this.saveToken(provider, email, {

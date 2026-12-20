@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   cleanupOldVenvs,
+  ensureBackendVenvAtUserPath,
   getBackendPath,
   getBinaryPath,
   getCachePath,
@@ -28,6 +29,7 @@ import {
   getTerminalVenvPath,
   getUvEnv,
   getVenvPath,
+  getVenvPythonPath,
   isBinaryExists,
   runInstallScript,
   TERMINAL_BASE_PACKAGES,
@@ -60,11 +62,8 @@ export const checkAndInstallDepsOnUpdate = async ({
       return false;
     }
     const prebuiltBinDir = path.join(process.resourcesPath, 'prebuilt', 'bin');
-    const prebuiltVenvDir = path.join(
-      process.resourcesPath,
-      'prebuilt',
-      'venv'
-    );
+    const prebuiltDir = path.join(process.resourcesPath, 'prebuilt');
+    const prebuiltVenvDir = path.join(prebuiltDir, 'venv');
     const uvPath = path.join(
       prebuiltBinDir,
       process.platform === 'win32' ? 'uv.exe' : 'uv'
@@ -535,7 +534,7 @@ const runInstall = (extraArgs: string[], version: string) => {
 
 /**
  * Find Python executable in prebuilt Python directory
- * UV stores Python installations in directories like: cpython-3.10.19+.../install/bin/python
+ * UV stores Python installations in directories like: cpython-3.11.x+.../install/bin/python
  */
 function findPrebuiltPythonExecutable(): string | null {
   const prebuiltPythonDir = getPrebuiltPythonDir();
@@ -544,7 +543,7 @@ function findPrebuiltPythonExecutable(): string | null {
   }
 
   // Look for Python executable in the prebuilt directory
-  // UV stores Python in subdirectories like: cpython-3.10.19+.../install/bin/python
+  // UV stores Python in subdirectories like: cpython-3.11.x+.../install/bin/python
   const possiblePaths: string[] = [];
 
   // First, try common direct paths
@@ -634,6 +633,8 @@ async function installTerminalBaseVenv(
   });
 
   try {
+    // getUvEnv() points uv at the backend venv, so make sure it is in place
+    await ensureBackendVenvAtUserPath(version);
     // Get UV environment variables (includes prebuilt Python if available)
     const uvEnv = getUvEnv(version);
 
@@ -643,7 +644,7 @@ async function installTerminalBaseVenv(
       const prebuiltPython = findPrebuiltPythonExecutable();
       const venvArgs = prebuiltPython
         ? ['venv', '--python', prebuiltPython, terminalVenvPath]
-        : ['venv', '--python', '3.10', terminalVenvPath];
+        : ['venv', '--python', '3.11', terminalVenvPath];
 
       await new Promise<void>((resolve, reject) => {
         const createVenv = spawn(uv_path, venvArgs, {
@@ -743,6 +744,7 @@ export async function installDependencies(
   version: string
 ): Promise<PromiseReturnType> {
   uv_path = await getBinaryPath('uv');
+  await ensureBackendVenvAtUserPath(version);
   const venvPath = getVenvPath(version);
 
   const handleInstallOperations = {
@@ -753,13 +755,15 @@ export async function installDependencies(
         `Install Dependencies completed ${message} for version ${version}`
       );
       console.log(`Virtual environment path: ${venvPath}`);
-      spawn(uv_path, ['run', 'task', 'babel'], {
-        cwd: backendPath,
-        env: {
-          ...process.env,
-          UV_PROJECT_ENVIRONMENT: venvPath,
-        },
-      });
+      const pythonPath = getVenvPythonPath(venvPath);
+      spawn(
+        pythonPath,
+        ['-m', 'babel.messages.frontend', 'compile', '-d', 'lang'],
+        {
+          cwd: backendPath,
+          env: { ...process.env },
+        }
+      );
     },
     notifyInstallDependenciesPage: (): boolean => {
       const success = safeMainWindowSend('install-dependencies-start');

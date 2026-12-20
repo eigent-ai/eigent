@@ -59,6 +59,7 @@ const ToggleGroupItem = React.forwardRef<
           variant: context.variant || variant,
           size: context.size || size,
         }),
+        'border-ds-hairline-muted-disabled bg-ds-neutral-subtle-default data-[state=on]:border-ds-hairline-default-default data-[state=on]:bg-ds-neutral-strong-default',
         className
       )}
       {...props}

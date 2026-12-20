@@ -13,22 +13,27 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import asyncio
-import datetime
 import logging
-import os
 import platform
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from camel.models import ModelProcessingError
 from camel.tasks import Task
 from camel.toolkits import ToolkitMessageIntegration
 from camel.types import ModelPlatformType
+from camel.utils.stream_utils import (
+    consume_response_content,
+    consume_response_content_async,
+    is_streaming_response,
+)
 from fastapi import Request
 from inflection import titleize
 from pydash import chain
 
-from app.agent.agent_model import agent_model, set_main_event_loop
+from app.agent.agent_model import agent_model
 from app.agent.factory import (
     browser_agent,
     developer_agent,
@@ -38,9 +43,41 @@ from app.agent.factory import (
     question_confirm_agent,
     task_summary_agent,
 )
+from app.agent.factory.remote_sub_agent import (
+    attach_remote_sub_agent_if_enabled,
+    remote_sub_agent_enabled,
+)
 from app.agent.listen_chat_agent import ListenChatAgent
+from app.agent.prompt import (
+    append_connected_app_mcp_notice,
+    build_remote_sub_agent_planning_notice,
+)
+from app.agent.toolkit.human_toolkit import HumanToolkit
+from app.agent.toolkit.note_taking_toolkit import NoteTakingToolkit
+from app.agent.toolkit.skill_toolkit import SkillToolkit
+from app.agent.toolkit.terminal_toolkit import TerminalToolkit
 from app.agent.tools import get_mcp_tools, get_toolkits
+from app.agent.utils import agent_current_time
+from app.hands.interface import IHands
+from app.memory import (
+    build_durable_context_projection_for_task_lock,
+    finalize_task_lock_run_memory,
+)
 from app.model.chat import Chat, NewAgent, Status, TaskContent, sse_json
+from app.model.subscription_runtime import is_subscription_auth
+from app.run_journal.context_projection import (
+    ResumeContextError,
+    build_project_execution_context_projection,
+    is_explicit_resume_attempt,
+    persist_context_projection_diagnostic,
+)
+from app.run_journal.runtime import get_default_run_journal
+from app.run_runtime.admission import (
+    abort_pending_warm_admission,
+    activate_improve_admission,
+    skip_targets_current_turn,
+)
+from app.service.single_agent_service import single_agent_solve
 from app.service.task import (
     Action,
     ActionDecomposeProgressData,
@@ -48,26 +85,157 @@ from app.service.task import (
     ActionImproveData,
     ActionInstallMcpData,
     ActionNewAgent,
+    ActionStartData,
     Agents,
     TaskLock,
     delete_task_lock,
+    notice_event_payload,
     set_current_task_id,
+    write_file_event_payload,
 )
-from app.utils.file_utils import get_working_directory
+from app.utils.agent_memory import (
+    build_memory_context,
+    estimate_memory_size,
+    record_agent_memory_snapshot,
+    record_workforce_memory_snapshot,
+)
+from app.utils.event_loop_utils import set_main_event_loop
+from app.utils.file_utils import get_working_directory, list_files
 from app.utils.server.sync_step import sync_step
 from app.utils.telemetry.workforce_metrics import WorkforceMetricsCallback
-from app.utils.toolkit.human_toolkit import HumanToolkit
-from app.utils.toolkit.note_taking_toolkit import NoteTakingToolkit
-from app.utils.toolkit.terminal_toolkit import TerminalToolkit
 from app.utils.workforce import Workforce
 
 logger = logging.getLogger("chat_service")
 
+SUMMARY_TASK_NAME_MAX_LENGTH = 80
+SUMMARY_TASK_SUMMARY_MAX_LENGTH = 240
+
+
+async def _activate_improve_admission(
+    task_lock: TaskLock,
+    item: ActionImproveData,
+    *,
+    project_id: str,
+) -> bool:
+    return await activate_improve_admission(
+        task_lock,
+        item,
+        project_id=project_id,
+        logger=logger,
+    )
+
+
+def _truncate_summary_part(value: str, max_length: int) -> str:
+    text = " ".join((value or "").replace("|", " ").split())
+    if len(text) <= max_length:
+        return text
+    return text[: max_length - 3].rstrip() + "..."
+
+
+def normalize_summary_task(
+    summary_task_content: str,
+    fallback_content: str = "",
+) -> str:
+    raw = " ".join((summary_task_content or "").split())
+    if "|" in raw:
+        raw_name, raw_summary = raw.split("|", 1)
+    else:
+        raw_name = "Task"
+        raw_summary = raw
+
+    name = _truncate_summary_part(
+        raw_name or "Task",
+        SUMMARY_TASK_NAME_MAX_LENGTH,
+    )
+    summary = _truncate_summary_part(
+        raw_summary or fallback_content or name,
+        SUMMARY_TASK_SUMMARY_MAX_LENGTH,
+    )
+    return f"{name or 'Task'}|{summary or name or 'Task'}"
+
+
+async def _summarize_single_agent_task(
+    options: Chat,
+    question: str,
+    task_id: str,
+) -> str:
+    """Generate Single Agent project metadata with Workforce semantics."""
+
+    task = Task(
+        content=question + options.summary_prompt,
+        id=task_id,
+    )
+    try:
+        summary_agent = task_summary_agent(options)
+        return await asyncio.wait_for(
+            summary_task(summary_agent, task),
+            timeout=10,
+        )
+    except TimeoutError:
+        logger.warning(
+            "Single Agent summary_task timeout",
+            extra={
+                "project_id": options.project_id,
+                "task_id": task_id,
+            },
+        )
+    except Exception:
+        logger.exception(
+            "Single Agent task summary failed",
+            extra={
+                "project_id": options.project_id,
+                "task_id": task_id,
+            },
+        )
+    fallback_name = _truncate_summary_part(
+        question,
+        SUMMARY_TASK_NAME_MAX_LENGTH,
+    )
+    return normalize_summary_task(
+        f"{fallback_name or 'Task'}|{question}",
+        question,
+    )
+
+
+def _extract_stream_chunk_content(chunk: Any) -> str:
+    """Return user-visible text from a streaming chunk.
+
+    Some CAMEL streaming chunks carry planning text in ``reasoning_content``.
+    Falling back to ``str(chunk)`` leaks internal ``BaseMessage(...)``
+    representations to the UI, so only explicit text fields are displayable.
+    """
+    if chunk is None:
+        return ""
+    if isinstance(chunk, str):
+        return chunk
+
+    def message_text(message: Any) -> str:
+        for attr in ("content", "reasoning_content"):
+            value = getattr(message, attr, None)
+            if isinstance(value, str) and value:
+                return value
+        return ""
+
+    msg = getattr(chunk, "msg", None)
+    content = message_text(msg)
+    if content:
+        return content
+
+    msgs = getattr(chunk, "msgs", None)
+    if msgs:
+        contents = [
+            item_content
+            for item in msgs
+            if (item_content := message_text(item))
+        ]
+        if contents:
+            return "".join(contents)
+
+    return ""
+
 
 def format_task_context(
-    task_data: dict,
-    seen_files: set | None = None,
-    skip_files: bool = False
+    task_data: dict, seen_files: set | None = None, skip_files: bool = False
 ) -> str:
     """Format structured task data into a readable context string.
 
@@ -81,50 +249,35 @@ def format_task_context(
     """
     context_parts = []
 
-    if task_data.get('task_content'):
+    if task_data.get("task_content"):
         context_parts.append(f"Previous Task: {task_data['task_content']}")
 
-    if task_data.get('task_result'):
+    if task_data.get("task_result"):
         context_parts.append(
             f"Previous Task Result: {task_data['task_result']}"
         )
 
     # Skip file listing if requested
     if not skip_files:
-        working_directory = task_data.get('working_directory')
-        skip_ext = ('.pyc', '.tmp')
+        working_directory = task_data.get("working_directory")
         if working_directory:
             try:
-                if os.path.exists(working_directory):
-                    generated_files = []
-                    for root, dirs, files in os.walk(working_directory):
-                        dirs[:] = [
-                            d for d in dirs if not d.startswith('.') and d
-                            not in ['node_modules', '__pycache__', 'venv']
-                        ]
-                        for file in files:
-                            if (
-                                not file.startswith('.')
-                                and not file.endswith(skip_ext)
-                            ):
-                                file_path = os.path.join(root, file)
-                                absolute_path = os.path.abspath(file_path)
-
-                                # Only add if not seen before
-                                if (
-                                    seen_files is None
-                                    or absolute_path not in seen_files
-                                ):
-                                    generated_files.append(absolute_path)
-                                    if seen_files is not None:
-                                        seen_files.add(absolute_path)
-
-                    if generated_files:
-                        context_parts.append(
-                            "Generated Files from Previous Task:"
-                        )
-                        for file_path in sorted(generated_files):
-                            context_parts.append(f"  - {file_path}")
+                generated_files = list_files(
+                    working_directory,
+                    base=working_directory,
+                    skip_dirs={"node_modules", "__pycache__", "venv"},
+                    skip_extensions=(".pyc", ".tmp"),
+                    skip_prefix=".",
+                )
+                if seen_files is not None:
+                    generated_files = [
+                        p for p in generated_files if p not in seen_files
+                    ]
+                    seen_files.update(generated_files)
+                if generated_files:
+                    context_parts.append("Generated Files from Previous Task:")
+                    for file_path in sorted(generated_files):
+                        context_parts.append(f"  - {file_path}")
             except Exception as e:
                 logger.warning(f"Failed to collect generated files: {e}")
 
@@ -135,7 +288,7 @@ def collect_previous_task_context(
     working_directory: str,
     previous_task_content: str,
     previous_task_result: str,
-    previous_summary: str = ""
+    previous_summary: str = "",
 ) -> str:
     """
     Collect context from previous task including content, result,
@@ -170,30 +323,20 @@ def collect_previous_task_context(
             f"Previous Task Result:\n{previous_task_result}\n"
         )
 
-    # Collect generated files from working directory
+    # Collect generated files from working directory (safe listing)
     try:
-        if os.path.exists(working_directory):
-            generated_files = []
-            for root, dirs, files in os.walk(working_directory):
-                dirs[:] = [
-                    d for d in dirs if not d.startswith('.')
-                    and d not in ['node_modules', '__pycache__', 'venv']
-                ]
-                skip_ext = ('.pyc', '.tmp')
-                for file in files:
-                    if (
-                        not file.startswith('.')
-                        and not file.endswith(skip_ext)
-                    ):
-                        file_path = os.path.join(root, file)
-                        absolute_path = os.path.abspath(file_path)
-                        generated_files.append(absolute_path)
-
-            if generated_files:
-                context_parts.append("Generated Files from Previous Task:")
-                for file_path in sorted(generated_files):
-                    context_parts.append(f"  - {file_path}")
-                context_parts.append("")
+        generated_files = list_files(
+            working_directory,
+            base=working_directory,
+            skip_dirs={"node_modules", "__pycache__", "venv"},
+            skip_extensions=(".pyc", ".tmp"),
+            skip_prefix=".",
+        )
+        if generated_files:
+            context_parts.append("Generated Files from Previous Task:")
+            for file_path in sorted(generated_files):
+                context_parts.append(f"  - {file_path}")
+            context_parts.append("")
     except Exception as e:
         logger.warning(f"Failed to collect generated files: {e}")
 
@@ -211,14 +354,16 @@ def check_conversation_history_length(
     Returns:
         tuple: (is_exceeded, total_length)
     """
-    if not hasattr(
-        task_lock, 'conversation_history'
-    ) or not task_lock.conversation_history:
+    if (
+        not hasattr(task_lock, "conversation_history")
+        or not task_lock.conversation_history
+    ):
         return False, 0
 
     total_length = 0
     for entry in task_lock.conversation_history:
-        total_length += len(entry.get('content', ''))
+        total_length += len(entry.get("content", ""))
+    total_length += estimate_memory_size(task_lock)
 
     is_exceeded = total_length > max_length
 
@@ -229,6 +374,48 @@ def check_conversation_history_length(
         )
 
     return is_exceeded, total_length
+
+
+def _trim_in_process_history(task_lock: TaskLock, keep_recent: int = 4) -> int:
+    """Compact in-process conversation + agent snapshot history.
+
+    Memory feature already persists the full transcript to
+    ``~/.eigent/memory/<...>/conversation.jsonl`` at every Run end; the
+    in-process ``conversation_history`` and ``agent_memory_history`` lists
+    exist only to feed the next workforce turn's prompt. When they grow past
+    the 200K-char guard we drop the older entries here and append a marker
+    to ``memory_summary`` so subsequent prompts still know that earlier
+    context exists (and where to recover it from).
+
+    Returns the number of entries dropped across both lists. Returns 0 when
+    nothing needed trimming, which lets callers distinguish "compaction
+    bought us space" from "single turn alone is already over budget".
+    """
+
+    convo = getattr(task_lock, "conversation_history", None) or []
+    snaps = getattr(task_lock, "agent_memory_history", None) or []
+    dropped = 0
+    if len(convo) > keep_recent:
+        dropped += len(convo) - keep_recent
+        task_lock.conversation_history = convo[-keep_recent:]
+    if len(snaps) > keep_recent:
+        dropped += len(snaps) - keep_recent
+        task_lock.agent_memory_history = snaps[-keep_recent:]
+    if dropped == 0:
+        return 0
+    marker = (
+        f"\n[memory] Compacted {dropped} older in-process turn(s); the full "
+        f"transcript is preserved in ~/.eigent/memory under this Project."
+    )
+    summary = getattr(task_lock, "memory_summary", "") or ""
+    if marker.strip() not in summary:
+        task_lock.memory_summary = (summary + marker).strip()
+    logger.info(
+        f"Compacted {dropped} in-process history entries; "
+        f"conversation_history kept={len(task_lock.conversation_history)} "
+        f"agent_memory_history kept={len(task_lock.agent_memory_history)}"
+    )
+    return dropped
 
 
 def build_conversation_context(
@@ -252,44 +439,37 @@ def build_conversation_context(
         context = f"{header}\n"
 
         for entry in task_lock.conversation_history:
-            if entry['role'] == 'task_result':
-                if isinstance(entry['content'], dict):
+            if entry["role"] == "task_result":
+                if isinstance(entry["content"], dict):
                     formatted_context = format_task_context(
-                        entry['content'], skip_files=True
+                        entry["content"], skip_files=True
                     )
                     context += formatted_context + "\n\n"
-                    if entry['content'].get('working_directory'):
+                    if entry["content"].get("working_directory"):
                         working_directories.add(
-                            entry['content']['working_directory']
+                            entry["content"]["working_directory"]
                         )
                 else:
-                    context += entry['content'] + "\n"
-            elif entry['role'] == 'assistant':
+                    context += entry["content"] + "\n"
+            elif entry["role"] == "assistant":
                 context += f"Assistant: {entry['content']}\n\n"
 
         if working_directories:
-            all_generated_files = set()  # Use set to avoid duplicates
+            all_generated_files: set[str] = set()
             for working_directory in working_directories:
                 try:
-                    if os.path.exists(working_directory):
-                        for root, dirs, files in os.walk(working_directory):
-                            dirs[:] = [
-                                d for d in dirs if not d.startswith('.') and d
-                                not in ['node_modules', '__pycache__', 'venv']
-                            ]
-                            for file in files:
-                                if not file.startswith('.'
-                                                       ) and not file.endswith(
-                                                           ('.pyc', '.tmp')
-                                                       ):
-                                    file_path = os.path.join(root, file)
-                                    absolute_path = os.path.abspath(file_path)
-                                    all_generated_files.add(absolute_path)
+                    files_list = list_files(
+                        working_directory,
+                        base=working_directory,
+                        skip_dirs={"node_modules", "__pycache__", "venv"},
+                        skip_extensions=(".pyc", ".tmp"),
+                        skip_prefix=".",
+                    )
+                    all_generated_files.update(files_list)
                 except Exception as e:
                     logger.warning(
                         "Failed to collect generated "
-                        f"files from {working_directory}"
-                        f": {e}"
+                        f"files from {working_directory}: {e}"
                     )
 
             if all_generated_files:
@@ -300,28 +480,206 @@ def build_conversation_context(
 
         context += "\n"
 
+    memory_context = build_memory_context(task_lock)
+    if memory_context:
+        context += memory_context
+
     return context
 
 
-def build_context_for_workforce(task_lock: TaskLock, options: Chat) -> str:
-    """Build context information for workforce."""
-    return build_conversation_context(
+def _build_question_context(
+    task_lock: TaskLock,
+    project_context: str | None,
+    *,
+    header: str = "=== Previous Conversation ===",
+    recovery_context: str | None = None,
+) -> str:
+    """Return the best available context for routing and direct answers.
+
+    Explicit Resume uses the validated canonical projection shared by all
+    initial Workforce calls. For ordinary questions, preserve legacy routing.
+
+    A Project TaskLock is process-local, so its conversation history is empty
+    after an app/backend restart even though the Renderer can rebuild prior
+    Runs. Follow-up routing must therefore fall back to the persisted Project
+    projection sent with the request instead of classifying an anaphoric
+    prompt (for example, "optimize its lighting") in isolation.
+    """
+
+    if recovery_context is None:
+        recovery_context = _build_workforce_resume_context(task_lock)
+    if recovery_context is not None:
+        return recovery_context
+
+    in_process = build_conversation_context(task_lock, header=header)
+    if getattr(task_lock, "conversation_history", None):
+        return in_process
+
+    durable = (project_context or "").strip()
+    if not durable:
+        return in_process
+    return (
+        f"{header}\n"
+        f"{durable}\n"
+        "=== End Previous Conversation ===\n\n"
+        f"{in_process}"
+    )
+
+
+async def _answer_simple_question(
+    agent: ListenChatAgent,
+    *,
+    question: str,
+    context: str,
+    reset_conversation: bool = False,
+) -> str:
+    """Generate one direct answer and fully consume streaming responses."""
+
+    if reset_conversation:
+        agent.reset()
+    prompt = (
+        f"{context}"
+        f"User Query: {question}\n\n"
+        "Provide a direct, helpful answer to this simple question."
+    )
+    response = await _run_agent_step(agent, prompt)
+    content = _extract_agent_response_content(response)
+    if not content:
+        raise RuntimeError("simple answer model returned an empty response")
+    return content
+
+
+def build_context_for_workforce(
+    task_lock: TaskLock,
+    options: Chat | None = None,
+    task_content: str | None = None,
+) -> str:
+    """Build context information for workforce.
+
+    Prepends durable Project memory (from LocalMemoryStore) when available so
+    Workforce recovers cross-restart context the same way Single Agent does
+    via _build_single_agent_context. Durable and in-process history are
+    alternative projections of the same facts; concatenating both duplicates
+    prior turns and gives two components ownership of conversation state.
+    """
+    run_context = getattr(task_lock, "run_context", None)
+    canonical_execution = ""
+    execution_event_ids: tuple[str, ...] = ()
+    project_id = getattr(run_context, "project_id", None)
+    run_id = getattr(run_context, "run_id", None)
+    if isinstance(project_id, str) and isinstance(run_id, str):
+        try:
+            execution_projection = build_project_execution_context_projection(
+                get_default_run_journal(),
+                project_id=project_id,
+                current_run_id=run_id,
+                current_attempt_id=getattr(run_context, "attempt_id", None),
+            )
+            canonical_execution = execution_projection.text
+            execution_event_ids = execution_projection.source_event_ids
+        except ResumeContextError:
+            raise
+        except Exception:
+            logger.warning(
+                "Canonical execution context unavailable; using Memory fallback",
+                extra={"project_id": project_id, "run_id": run_id},
+                exc_info=True,
+            )
+    memory_projection = build_durable_context_projection_for_task_lock(
+        task_lock,
+        mode="workforce_coordinator",
+        current_user_prompt=task_content or "",
+        include_conversation=not bool(canonical_execution),
+    )
+    durable = memory_projection.text if memory_projection is not None else None
+    in_process = build_conversation_context(
         task_lock, header="=== CONVERSATION HISTORY ==="
     )
+
+    def record_projection(projected_text: str) -> str:
+        if isinstance(project_id, str) and isinstance(run_id, str):
+            persist_context_projection_diagnostic(
+                get_default_run_journal(),
+                project_id=project_id,
+                run_id=run_id,
+                projected_text=projected_text,
+                source_event_ids=execution_event_ids,
+                source_memory_ids=(
+                    memory_projection.source_memory_ids
+                    if memory_projection is not None
+                    else ()
+                ),
+            )
+        return projected_text
+
+    durable_parts = [
+        part.strip()
+        for part in (durable, canonical_execution)
+        if isinstance(part, str) and part.strip()
+    ]
+    if durable_parts:
+        projected = "\n\n".join(durable_parts) + "\n\n"
+        return record_projection(projected)
+    return record_projection(in_process)
+
+
+def _build_workforce_resume_context(task_lock: TaskLock) -> str | None:
+    """Validate recovery before any inference; fresh routing stays unchanged.
+
+    The caller holds this projection for one admitted action and passes the
+    same text to routing, direct answering, and coordinator decomposition.
+    Never cache it on the reusable TaskLock across Attempts or Runs.
+    """
+    context = getattr(task_lock, "run_context", None)
+    if not is_explicit_resume_attempt(
+        get_default_run_journal(),
+        attempt_id=getattr(context, "attempt_id", None),
+        run_id=getattr(context, "run_id", None),
+    ):
+        return None
+    return build_context_for_workforce(task_lock)
+
+
+def _auto_starts_plan(request: Request) -> bool:
+    """Whether this Task starts its workforce plan without the app.
+
+    Set by the dispatcher for Tasks the Brain starts itself (``eigent run``,
+    ``eigent send``). A header cannot set it.
+    """
+
+    return getattr(request.state, "auto_start_plan", False) is True
 
 
 @sync_step
 async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
+    """Main task execution loop. Called when POST /chat endpoint
+    is hit to start a new chat session.
+
+    Processes task queue, manages workforce lifecycle, and streams
+    responses back to the client via SSE.
+
+    Args:
+        options (Chat): Chat configuration containing task details and
+            model settings.
+        request (Request): FastAPI request object for client connection
+            management.
+        task_lock (TaskLock): Shared task state and queue for the project.
+
+    Yields:
+        SSE formatted responses for task progress, errors, and results
+    """
     start_event_loop = True
 
     # Initialize task_lock attributes
-    if not hasattr(task_lock, 'conversation_history'):
+    if not hasattr(task_lock, "conversation_history"):
         task_lock.conversation_history = []
-    if not hasattr(task_lock, 'last_task_result'):
-        task_lock.last_task_result = ""
-    if not hasattr(task_lock, 'question_agent'):
+    if not hasattr(task_lock, "agent_memory_history"):
+        task_lock.agent_memory_history = []
+    if not hasattr(task_lock, "memory_summary"):
+        task_lock.memory_summary = ""
+    if not hasattr(task_lock, "question_agent"):
         task_lock.question_agent = None
-    if not hasattr(task_lock, 'summary_generated'):
+    if not hasattr(task_lock, "summary_generated"):
         task_lock.summary_generated = False
 
     # Create or reuse persistent question_agent
@@ -330,8 +688,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     else:
         hist_len = len(task_lock.conversation_history)
         logger.debug(
-            "Reusing existing question_agent "
-            f"with {hist_len} history entries"
+            f"Reusing existing question_agent with {hist_len} history entries"
         )
 
     question_agent = task_lock.question_agent
@@ -339,6 +696,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     # Other variables
     camel_task = None
     workforce = None
+    workforce_options = options
     mcp = None
     last_completed_task_result = ""  # Track the last completed task result
     summary_task_content = ""  # Track task summary
@@ -346,22 +704,34 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     event_loop = asyncio.get_running_loop()
     sub_tasks: list[Task] = []
 
+    # Phase 4: hands from ChannelSessionMiddleware (desktop=full, web=sandbox, etc.)
+    hands = getattr(request.state, "hands", None)
+
     logger.info("=" * 80)
     logger.info(
         "🚀 [LIFECYCLE] step_solve STARTED",
-        extra={
-            "project_id": options.project_id,
-            "task_id": options.task_id
-        }
+        extra={"project_id": options.project_id, "task_id": options.task_id},
     )
     logger.info("=" * 80)
     logger.debug(
         "Step solve options",
         extra={
             "task_id": options.task_id,
-            "model_platform": options.model_platform
-        }
+            "model_platform": options.model_platform,
+            "session_mode": options.session_mode,
+        },
     )
+
+    if options.session_mode == "single-agent":
+        async for chunk in single_agent_solve(
+            options,
+            request,
+            task_lock,
+            hands=hands,
+            summarize_task=partial(_summarize_single_agent_task, options),
+        ):
+            yield chunk
+        return
 
     while True:
         loop_iteration += 1
@@ -369,46 +739,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
             f"[LIFECYCLE] step_solve loop iteration #{loop_iteration}",
             extra={
                 "project_id": options.project_id,
-                "task_id": options.task_id
-            }
+                "task_id": options.task_id,
+            },
         )
 
-        if await request.is_disconnected():
-            logger.warning("=" * 80)
-            logger.warning(
-                "[LIFECYCLE] CLIENT DISCONNECTED "
-                f"for project {options.project_id}"
-            )
-            logger.warning("=" * 80)
-            if workforce is not None:
-                logger.info(
-                    "[LIFECYCLE] Stopping workforce "
-                    "due to client disconnect, "
-                    "workforce._running="
-                    f"{workforce._running}"
-                )
-                if workforce._running:
-                    workforce.stop()
-                workforce.stop_gracefully()
-                logger.info(
-                    "[LIFECYCLE] Workforce stopped after client disconnect"
-                )
-            else:
-                logger.info("[LIFECYCLE] Workforce is None, no need to stop")
-            task_lock.status = Status.done
-            try:
-                await delete_task_lock(task_lock.id)
-                logger.info(
-                    "[LIFECYCLE] Task lock deleted after client disconnect"
-                )
-            except Exception as e:
-                logger.error(f"Error deleting task lock on disconnect: {e}")
-            logger.info(
-                "[LIFECYCLE] Breaking out of "
-                "step_solve loop due to "
-                "client disconnect"
-            )
-            break
         try:
             item = await task_lock.get_queue()
         except Exception as e:
@@ -417,12 +751,20 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 extra={
                     "project_id": options.project_id,
                     "task_id": options.task_id,
-                    "error": str(e)
+                    "error": str(e),
                 },
-                exc_info=True
+                exc_info=True,
             )
             # Continue waiting instead of breaking on queue error
             continue
+
+        if isinstance(item, ActionImproveData):
+            if not await _activate_improve_admission(
+                task_lock,
+                item,
+                project_id=options.project_id,
+            ):
+                continue
 
         try:
             if item.action == Action.improve or start_event_loop:
@@ -432,20 +774,22 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     "received or start_event_loop",
                     extra={
                         "project_id": options.project_id,
-                        "start_event_loop": start_event_loop
-                    }
+                        "start_event_loop": start_event_loop,
+                    },
                 )
                 wf_state = (
-                    'None'
-                    if workforce is None else f'exists(id={id(workforce)})'
+                    "None"
+                    if workforce is None
+                    else f"exists(id={id(workforce)})"
                 )
                 logger.info(
                     "[NEW-QUESTION] Current workforce"
                     f" state: workforce={wf_state}"
                 )
                 ct_state = (
-                    'None'
-                    if camel_task is None else f'exists(id={camel_task.id})'
+                    "None"
+                    if camel_task is None
+                    else f"exists(id={camel_task.id})"
                 )
                 logger.info(
                     "[NEW-QUESTION] Current "
@@ -457,17 +801,30 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                 # tracer = VizTracer()
                 # tracer.start()
-                if start_event_loop is True:
+                # Resolve once before routing (or the attachments shortcut).
+                # Resume uses the controller's queued recovery instruction;
+                # its original objective is already in canonical context.
+                recovery_context = _build_workforce_resume_context(task_lock)
+                if start_event_loop is True and recovery_context is None:
                     question = options.question
+                    attaches_to_use = options.attaches
+                    project_context = options.project_context
                     logger.info(
                         "[NEW-QUESTION] Initial question"
                         " from options.question: "
                         f"'{question[:100]}...'"
                     )
-                    start_event_loop = False
                 else:
                     assert isinstance(item, ActionImproveData)
-                    question = item.data
+                    question = item.data.question
+                    project_context = (
+                        item.data.project_context or options.project_context
+                    )
+                    attaches_to_use = (
+                        item.data.attaches
+                        if item.data.attaches
+                        else options.attaches
+                    )
                     logger.info(
                         "[NEW-QUESTION] Follow-up "
                         "question from "
@@ -475,36 +832,60 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"'{question[:100]}...'"
                     )
 
+                # Warm streams keep the initial Chat; factories need the
+                # admitted task identity to use its immutable clock snapshot.
+                workforce_options = options.model_copy(
+                    update={
+                        "task_id": getattr(item, "new_task_id", None)
+                        or options.task_id
+                    }
+                )
+                start_event_loop = False
+
                 is_exceeded, total_length = check_conversation_history_length(
                     task_lock
                 )
                 if is_exceeded:
+                    # The durable transcript on disk already has everything;
+                    # drop older in-process turns and try again before we
+                    # refuse the user's prompt.
+                    dropped = _trim_in_process_history(task_lock)
+                    if dropped:
+                        is_exceeded, total_length = (
+                            check_conversation_history_length(task_lock)
+                        )
+                if is_exceeded:
                     logger.error(
-                        "Conversation history too long",
+                        "Conversation history too long even after compaction",
                         extra={
                             "project_id": options.project_id,
                             "current_length": total_length,
-                            "max_length": 100000
-                        }
+                            "max_length": 200000,
+                        },
                     )
                     ctx_msg = (
-                        "The conversation history "
-                        "is too long. Please create"
-                        " a new project to continue."
+                        "This single turn is larger than the per-Run budget."
+                        " Try breaking the prompt into smaller steps."
                     )
                     yield sse_json(
-                        "context_too_long", {
+                        "context_too_long",
+                        {
                             "message": ctx_msg,
                             "current_length": total_length,
-                            "max_length": 100000
-                        }
+                            "max_length": 200000,
+                        },
+                    )
+                    finalize_task_lock_run_memory(
+                        task_lock,
+                        state="failed",
+                        error="conversation_history_too_long",
                     )
                     continue
 
                 # Determine task complexity: attachments
                 # mean workforce, otherwise let agent decide
                 is_complex_task: bool
-                if len(options.attaches) > 0:
+                if len(attaches_to_use) > 0:
                     is_complex_task = True
                     logger.info(
                         "[NEW-QUESTION] Has attachments"
@@ -512,7 +893,11 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     )
                 else:
                     is_complex_task = await question_confirm(
-                        question_agent, question, task_lock
+                        question_agent,
+                        question,
+                        task_lock,
+                        project_context=project_context,
+                        recovery_context=recovery_context,
                     )
                     logger.info(
                         "[NEW-QUESTION] question_confirm"
@@ -526,56 +911,59 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         ", providing direct answer "
                         "without workforce"
                     )
-                    conv_ctx = build_conversation_context(
-                        task_lock, header='=== Previous '
-                        'Conversation ==='
-                    )
-                    simple_answer_prompt = (
-                        f"{conv_ctx}"
-                        f"User Query: {question}\n\n"
-                        "Provide a direct, helpful "
-                        "answer to this simple "
-                        "question."
+                    conv_ctx = _build_question_context(
+                        task_lock,
+                        project_context,
+                        recovery_context=recovery_context,
                     )
 
                     try:
-                        simple_resp = question_agent.step(simple_answer_prompt)
-                        if (simple_resp and simple_resp.msgs):
-                            answer_content = (simple_resp.msgs[0].content)
-                        else:
-                            answer_content = (
-                                "I understand your "
-                                "question, but I'm "
-                                "having trouble "
-                                "generating a response "
-                                "right now."
-                            )
+                        answer_content = await _answer_simple_question(
+                            question_agent,
+                            question=question,
+                            context=conv_ctx,
+                            reset_conversation=recovery_context is not None,
+                        )
 
-                        task_lock.add_conversation('assistant', answer_content)
+                        record_agent_memory_snapshot(
+                            task_lock,
+                            question_agent,
+                            scope="question_agent",
+                            task_id=options.task_id,
+                            task_content=question,
+                            task_result=answer_content,
+                        )
+                        task_lock.add_conversation("assistant", answer_content)
+                        task_lock.status = Status.done
+                        finalize_task_lock_run_memory(
+                            task_lock,
+                            state="done",
+                            final_result=answer_content,
+                        )
 
                         yield sse_json(
-                            "wait_confirm", {
-                                "content": answer_content,
-                                "question": question
-                            }
+                            "wait_confirm",
+                            {"content": answer_content, "question": question},
                         )
                     except Exception as e:
-                        logger.error(f"Error generating simple answer: {e}")
+                        logger.exception("Error generating simple answer")
                         yield sse_json(
-                            "wait_confirm", {
-                                "content":
-                                "I encountered an error"
-                                " while processing "
-                                "your question.",
-                                "question":
-                                question
-                            }
+                            "error",
+                            {
+                                "message": "I encountered an error while "
+                                "processing your question.",
+                                "type": "simple_answer_failed",
+                            },
                         )
+                        raise RuntimeError(
+                            "simple answer generation failed"
+                        ) from e
 
                     # Clean up empty folder if it was created for this task
-                    if hasattr(
-                        task_lock, 'new_folder_path'
-                    ) and task_lock.new_folder_path:
+                    if (
+                        hasattr(task_lock, "new_folder_path")
+                        and task_lock.new_folder_path
+                    ):
                         try:
                             folder_path = Path(task_lock.new_folder_path)
                             if folder_path.exists() and folder_path.is_dir():
@@ -617,7 +1005,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         "decomposing"
                     )
                     # Update the sync_step with new task_id
-                    if hasattr(item, 'new_task_id') and item.new_task_id:
+                    if hasattr(item, "new_task_id") and item.new_task_id:
                         set_current_task_id(
                             options.project_id, item.new_task_id
                         )
@@ -625,8 +1013,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                     yield sse_json("confirmed", {"question": question})
 
-                    context_for_coordinator = build_context_for_workforce(
-                        task_lock, options
+                    context_for_coordinator = (
+                        recovery_context
+                        if recovery_context is not None
+                        else build_context_for_workforce(task_lock, options)
                     )
 
                     # Check if workforce exists - reuse
@@ -641,11 +1031,15 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         logger.info(
                             "[NEW-QUESTION] Creating NEW workforce instance"
                         )
-                        (workforce, mcp) = await construct_workforce(options)
+                        (workforce, mcp) = await construct_workforce(
+                            workforce_options, hands=hands
+                        )
                         for new_agent in options.new_agents:
                             workforce.add_single_agent_worker(
-                                format_agent_description(new_agent), await
-                                new_agent_model(new_agent, options)
+                                format_agent_description(new_agent),
+                                await new_agent_model(
+                                    new_agent, workforce_options, hands=hands
+                                ),
                             )
                     task_lock.status = Status.confirmed
 
@@ -654,28 +1048,29 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     camel_task = Task(
                         content=clean_task_content, id=options.task_id
                     )
-                    if len(options.attaches) > 0:
+                    if len(attaches_to_use) > 0:
                         camel_task.additional_info = {
                             Path(file_path).name: file_path
-                            for file_path in options.attaches
+                            for file_path in attaches_to_use
                         }
 
                     # Stream decomposition in background
                     stream_state = {
                         "subtasks": [],
                         "seen_ids": set(),
-                        "last_content": ""
+                        "last_content": "",
                     }
                     state_holder: dict[str, Any] = {
                         "sub_tasks": [],
-                        "summary_task": ""
+                        "summary_task": "",
                     }
 
                     def on_stream_batch(
                         new_tasks: list[Task], is_final: bool = False
                     ):
                         fresh_tasks = [
-                            t for t in new_tasks
+                            t
+                            for t in new_tasks
                             if t.id not in stream_state["seen_ids"]
                         ]
                         for t in fresh_tasks:
@@ -684,16 +1079,19 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                     def on_stream_text(chunk):
                         try:
-                            accumulated_content = chunk.msg.content if hasattr(
-                                chunk, 'msg'
-                            ) and chunk.msg else str(chunk)
+                            accumulated_content = (
+                                _extract_stream_chunk_content(chunk)
+                            )
+                            if not accumulated_content:
+                                return
                             last_content = stream_state["last_content"]
 
                             # Calculate delta: new content
                             # not in the previous chunk
                             if accumulated_content.startswith(last_content):
                                 delta_content = accumulated_content[
-                                    len(last_content):]
+                                    len(last_content) :
+                                ]
                             else:
                                 delta_content = accumulated_content
 
@@ -704,8 +1102,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                     task_lock.put_queue(
                                         ActionDecomposeTextData(
                                             data={
-                                                "project_id":
-                                                options.project_id,
+                                                "project_id": options.project_id,
                                                 "task_id": options.task_id,
                                                 "content": delta_content,
                                             }
@@ -737,9 +1134,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                 f"{len(sub_tasks)} subtasks"
                             )
                             try:
-                                setattr(
-                                    task_lock, "decompose_sub_tasks", sub_tasks
-                                )
+                                task_lock.decompose_sub_tasks = sub_tasks
                             except Exception:
                                 pass
 
@@ -750,53 +1145,38 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                     summary_task(
                                         summary_task_agent, camel_task
                                     ),
-                                    timeout=10
+                                    timeout=10,
                                 )
                                 task_lock.summary_generated = True
-                            except asyncio.TimeoutError:
+                            except TimeoutError:
                                 logger.warning(
                                     "summary_task timeout",
                                     extra={
                                         "project_id": options.project_id,
-                                        "task_id": options.task_id
-                                    }
+                                        "task_id": options.task_id,
+                                    },
                                 )
                                 task_lock.summary_generated = True
-                                content_preview = (
-                                    camel_task.content
-                                    if hasattr(camel_task, "content") else ""
+                                content_preview = getattr(
+                                    camel_task, "content", ""
                                 )
-                                if content_preview is None:
-                                    content_preview = ""
-                                if len(content_preview) > 80:
-                                    cp = content_preview[:80]
-                                    summary_task_content = (cp + "...")
-                                else:
-                                    summary_task_content = (content_preview)
-                                summary_task_content = (
-                                    f"Task|{summary_task_content}"
+                                summary_task_content = normalize_summary_task(
+                                    f"Task|{content_preview}",
+                                    content_preview,
                                 )
                             except Exception:
                                 task_lock.summary_generated = True
-                                content_preview = (
-                                    camel_task.content
-                                    if hasattr(camel_task, "content") else ""
+                                content_preview = getattr(
+                                    camel_task, "content", ""
                                 )
-                                if content_preview is None:
-                                    content_preview = ""
-                                if len(content_preview) > 80:
-                                    cp = content_preview[:80]
-                                    summary_task_content = (cp + "...")
-                                else:
-                                    summary_task_content = (content_preview)
-                                summary_task_content = (
-                                    f"Task|{summary_task_content}"
+                                summary_task_content = normalize_summary_task(
+                                    f"Task|{content_preview}",
+                                    content_preview,
                                 )
 
                             state_holder["summary_task"] = summary_task_content
                             try:
-                                setattr(
-                                    task_lock, "summary_task_content",
+                                task_lock.summary_task_content = (
                                     summary_task_content
                                 )
                             except Exception:
@@ -805,8 +1185,9 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                             payload = {
                                 "project_id": options.project_id,
                                 "task_id": options.task_id,
-                                "sub_tasks":
-                                tree_sub_tasks(camel_task.subtasks),
+                                "sub_tasks": tree_sub_tasks(
+                                    camel_task.subtasks
+                                ),
                                 "delta_sub_tasks": tree_sub_tasks(sub_tasks),
                                 "is_final": True,
                                 "summary_task": summary_task_content,
@@ -817,7 +1198,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         except Exception as e:
                             logger.error(
                                 f"Error in background decomposition: {e}",
-                                exc_info=True
+                                exc_info=True,
                             )
 
                     bg_task = asyncio.create_task(run_decomposition())
@@ -843,13 +1224,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 # Save updated sub_tasks back to
                 # task_lock so Action.start uses
                 # the correct list
-                setattr(task_lock, "decompose_sub_tasks", sub_tasks)
+                task_lock.decompose_sub_tasks = sub_tasks
                 summary_task_content_local = getattr(
                     task_lock, "summary_task_content", summary_task_content
                 )
                 yield to_sub_tasks(camel_task, summary_task_content_local)
             elif item.action == Action.add_task:
-
                 # Check if this might be a misrouted second question
                 if camel_task is None and workforce is None:
                     logger.error(
@@ -859,12 +1239,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"{options.project_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "Cannot add task: task not "
+                        "error",
+                        {
+                            "message": "Cannot add task: task not "
                             "initialized. Please start"
                             " a task first."
-                        }
+                        },
                     )
                     continue
 
@@ -877,12 +1257,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"{options.project_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "Workforce not initialized."
+                        "error",
+                        {
+                            "message": "Workforce not initialized."
                             " Please start the task "
                             "first."
-                        }
+                        },
                     )
                     continue
 
@@ -893,7 +1273,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                 returnData = {
                     "project_id": item.project_id,
-                    "task_id": item.task_id or (len(camel_task.subtasks) + 1)
+                    "task_id": item.task_id or (len(camel_task.subtasks) + 1),
                 }
                 yield sse_json("add_task", returnData)
             elif item.action == Action.remove_task:
@@ -905,22 +1285,33 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"{options.project_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "Workforce not initialized."
+                        "error",
+                        {
+                            "message": "Workforce not initialized."
                             " Please start the task "
                             "first."
-                        }
+                        },
                     )
                     continue
 
                 workforce.remove_task(item.task_id)
                 returnData = {
                     "project_id": item.project_id,
-                    "task_id": item.task_id
+                    "task_id": item.task_id,
                 }
                 yield sse_json("remove_task", returnData)
             elif item.action == Action.skip_task:
+                if not skip_targets_current_turn(task_lock, item):
+                    logger.info(
+                        "Ignoring stop for a task that is no longer current"
+                    )
+                    continue
+                if await abort_pending_warm_admission(task_lock):
+                    yield sse_json(
+                        "end",
+                        "<summary>Task stopped</summary>Task stopped by user",
+                    )
+                    continue
                 logger.info("=" * 80)
                 logger.info(
                     "🛑 [LIFECYCLE] SKIP_TASK action "
@@ -928,8 +1319,8 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     "Stop button)",
                     extra={
                         "project_id": options.project_id,
-                        "item_project_id": item.project_id
-                    }
+                        "item_project_id": item.project_id,
+                    },
                 )
                 logger.info("=" * 80)
 
@@ -962,6 +1353,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         from camel.societies.workforce.workforce import (
                             Workforce as BaseWorkforce,
                         )
+
                         BaseWorkforce.stop(workforce)
                         logger.info(
                             "[LIFECYCLE] "
@@ -992,12 +1384,8 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 # Mark task as done and preserve context (like Action.end does)
                 task_lock.status = Status.done
                 end_message = (
-                    "<summary>Task stopped"
-                    "</summary>Task stopped "
-                    "by user"
+                    "<summary>Task stopped</summary>Task stopped by user"
                 )
-                task_lock.last_task_result = end_message
-
                 # Add to conversation history (like normal end does)
                 if camel_task is not None:
                     task_content: str = camel_task.content
@@ -1008,16 +1396,39 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 else:
                     task_content: str = f"Task {options.task_id}"
 
+                if workforce is not None:
+                    record_workforce_memory_snapshot(
+                        task_lock,
+                        workforce,
+                        task_id=camel_task.id
+                        if camel_task
+                        else options.task_id,
+                        task_content=task_content,
+                        task_result=end_message,
+                    )
+
                 task_lock.add_conversation(
-                    'task_result', {
-                        'task_content':
-                        task_content,
-                        'task_result':
-                        end_message,
-                        'working_directory':
-                        get_working_directory(options, task_lock)
-                    }
+                    "task_result",
+                    {
+                        "task_content": task_content,
+                        "task_result": end_message,
+                        "working_directory": get_working_directory(
+                            options, task_lock
+                        ),
+                    },
                 )
+                finalize_task_lock_run_memory(
+                    task_lock,
+                    state="cancelled",
+                    final_result=end_message,
+                    summary=getattr(task_lock, "summary_task_content", ""),
+                )
+
+                from app.service.run_cancellation import (
+                    cancel_current_turn_durable,
+                )
+
+                await cancel_current_turn_durable(task_lock)
 
                 # Clear camel_task as well
                 # (workforce is cleared, so
@@ -1045,29 +1456,38 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     task_lock
                 )
                 if is_exceeded:
+                    dropped = _trim_in_process_history(task_lock)
+                    if dropped:
+                        is_exceeded, total_length = (
+                            check_conversation_history_length(task_lock)
+                        )
+                if is_exceeded:
                     logger.error(
-                        "Cannot start task: "
-                        "conversation history too "
-                        f"long ({total_length} chars)"
-                        " for project "
-                        f"{options.project_id}"
+                        "Cannot start task: conversation history too long"
+                        f" even after compaction ({total_length} chars)"
+                        f" for project {options.project_id}"
                     )
                     ctx_msg = (
-                        "The conversation history "
-                        "is too long. Please create"
-                        " a new project to continue."
+                        "This single turn is larger than the per-Run budget."
+                        " Try breaking the prompt into smaller steps."
                     )
                     yield sse_json(
-                        "context_too_long", {
+                        "context_too_long",
+                        {
                             "message": ctx_msg,
                             "current_length": total_length,
-                            "max_length": 100000
-                        }
+                            "max_length": 200000,
+                        },
+                    )
+                    finalize_task_lock_run_memory(
+                        task_lock,
+                        state="failed",
+                        error="conversation_history_too_long",
                     )
                     continue
 
                 if workforce is not None:
-                    if workforce._state.name == 'PAUSED':
+                    if workforce._state.name == "PAUSED":
                         # Resume paused workforce -
                         # subtasks should already
                         # be loaded
@@ -1083,27 +1503,26 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 task_lock.add_background_task(task)
             elif item.action == Action.task_state:
                 # Track completed task results for the end event
-                task_id = item.data.get('task_id', 'unknown')
-                task_state = item.data.get('state', 'unknown')
-                task_result = item.data.get('result', '')
+                task_id = item.data.get("task_id", "unknown")
+                task_state = item.data.get("state", "unknown")
+                task_result = item.data.get("result", "")
 
-                if task_state == 'DONE' and task_result:
+                if task_state == "DONE" and task_result:
                     last_completed_task_result = task_result
 
                 yield sse_json("task_state", item.data)
             elif item.action == Action.new_task_state:
                 logger.info("=" * 80)
                 logger.info(
-                    "[LIFECYCLE] NEW_TASK_STATE "
-                    "action received (Multi-turn)",
-                    extra={"project_id": options.project_id}
+                    "[LIFECYCLE] NEW_TASK_STATE action received (Multi-turn)",
+                    extra={"project_id": options.project_id},
                 )
                 logger.info("=" * 80)
 
                 # Log new task state details
-                new_task_id = item.data.get('task_id', 'unknown')
-                new_task_state = item.data.get('state', 'unknown')
-                new_task_result = item.data.get('result', '')
+                new_task_id = item.data.get("task_id", "unknown")
+                new_task_state = item.data.get("state", "unknown")
+                new_task_result = item.data.get("result", "")
                 logger.info(
                     "[LIFECYCLE] New task details"
                     f": task_id={new_task_id}, "
@@ -1119,17 +1538,17 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"task {new_task_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "Cannot process new task "
+                        "error",
+                        {
+                            "message": "Cannot process new task "
                             "state: current task not "
                             "initialized."
-                        }
+                        },
                     )
                     continue
 
                 old_task_content: str = camel_task.content
-                get_result = (get_task_result_with_optional_summary)
+                get_result = get_task_result_with_optional_summary
                 old_task_result: str = await get_result(camel_task, options)
 
                 old_task_content_clean: str = old_task_content
@@ -1138,28 +1557,39 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         "=== CURRENT TASK ==="
                     )[-1].strip()
 
+                if workforce is not None:
+                    record_workforce_memory_snapshot(
+                        task_lock,
+                        workforce,
+                        task_id=camel_task.id,
+                        task_content=old_task_content_clean,
+                        task_result=old_task_result,
+                    )
+
                 task_lock.add_conversation(
-                    'task_result', {
-                        'task_content':
-                        old_task_content_clean,
-                        'task_result':
-                        old_task_result,
-                        'working_directory':
-                        get_working_directory(options, task_lock)
-                    }
+                    "task_result",
+                    {
+                        "task_content": old_task_content_clean,
+                        "task_result": old_task_result,
+                        "working_directory": get_working_directory(
+                            options, task_lock
+                        ),
+                    },
                 )
 
-                new_task_content = item.data.get('content', '')
+                new_task_content = item.data.get("content", "")
 
                 if new_task_content:
                     import time
+
                     task_id = item.data.get(
-                        'task_id', f"{int(time.time() * 1000)}-multi"
+                        "task_id", f"{int(time.time() * 1000)}-multi"
                     )
                     new_camel_task = Task(content=new_task_content, id=task_id)
-                    if hasattr(
-                        camel_task, 'additional_info'
-                    ) and camel_task.additional_info:
+                    if (
+                        hasattr(camel_task, "additional_info")
+                        and camel_task.additional_info
+                    ):
                         new_camel_task.additional_info = (
                             camel_task.additional_info
                         )
@@ -1199,7 +1629,14 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                             "for new task"
                         )
                         is_multi_turn_complex = await question_confirm(
-                            question_agent, new_task_content, task_lock
+                            question_agent,
+                            new_task_content,
+                            task_lock,
+                            project_context=(
+                                item.data.get("project_context")
+                                if isinstance(item.data, dict)
+                                else None
+                            ),
                         )
                         logger.info(
                             "[LIFECYCLE] Multi-turn: "
@@ -1215,67 +1652,66 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                 " direct answer without "
                                 "workforce"
                             )
-                            conv_ctx = (
-                                build_conversation_context(
-                                    task_lock,
-                                    header='=== Previous '
-                                    'Conversation ==='
-                                )
-                            )
-                            simple_answer_prompt = (
-                                f"{conv_ctx}"
-                                "User Query: "
-                                f"{new_task_content}"
-                                "\n\nProvide a direct, "
-                                "helpful answer to this "
-                                "simple question."
+                            conv_ctx = _build_question_context(
+                                task_lock,
+                                (
+                                    item.data.get("project_context")
+                                    if isinstance(item.data, dict)
+                                    else None
+                                ),
                             )
 
                             try:
-                                simple_resp = question_agent.step(
-                                    simple_answer_prompt
+                                answer_content = await _answer_simple_question(
+                                    question_agent,
+                                    question=new_task_content,
+                                    context=conv_ctx,
                                 )
-                                if (simple_resp and simple_resp.msgs):
-                                    answer_content = (
-                                        simple_resp.msgs[0].content
-                                    )
-                                else:
-                                    answer_content = (
-                                        "I understand your "
-                                        "question, but I'm "
-                                        "having trouble "
-                                        "generating a response"
-                                        " right now."
-                                    )
 
+                                record_agent_memory_snapshot(
+                                    task_lock,
+                                    question_agent,
+                                    scope="question_agent",
+                                    task_id=options.task_id,
+                                    task_content=new_task_content,
+                                    task_result=answer_content,
+                                )
                                 task_lock.add_conversation(
-                                    'assistant', answer_content
+                                    "assistant", answer_content
+                                )
+                                task_lock.status = Status.done
+                                finalize_task_lock_run_memory(
+                                    task_lock,
+                                    state="done",
+                                    final_result=answer_content,
                                 )
 
                                 # Send response to user
                                 # (don't send confirmed
                                 # if simple response)
                                 yield sse_json(
-                                    "wait_confirm", {
+                                    "wait_confirm",
+                                    {
                                         "content": answer_content,
-                                        "question": new_task_content
-                                    }
+                                        "question": new_task_content,
+                                    },
                                 )
                             except Exception as e:
-                                logger.error(
-                                    "Error generating simple "
-                                    f"answer in multi-turn: {e}"
+                                logger.exception(
+                                    "Error generating simple answer in "
+                                    "multi-turn"
                                 )
                                 yield sse_json(
-                                    "wait_confirm", {
-                                        "content":
-                                        "I encountered an error "
-                                        "while processing your "
-                                        "question.",
-                                        "question":
-                                        new_task_content
-                                    }
+                                    "error",
+                                    {
+                                        "message": "I encountered an error "
+                                        "while processing your question.",
+                                        "type": "simple_answer_failed",
+                                    },
                                 )
+                                raise RuntimeError(
+                                    "simple answer generation failed"
+                                ) from e
 
                             logger.info(
                                 "[LIFECYCLE] Multi-turn: "
@@ -1320,14 +1756,15 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         stream_state = {
                             "subtasks": [],
                             "seen_ids": set(),
-                            "last_content": ""
+                            "last_content": "",
                         }
 
                         def on_stream_batch(
                             new_tasks: list[Task], is_final: bool = False
                         ):
                             fresh_tasks = [
-                                t for t in new_tasks
+                                t
+                                for t in new_tasks
                                 if t.id not in stream_state["seen_ids"]
                             ]
                             for t in fresh_tasks:
@@ -1336,31 +1773,32 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                         def on_stream_text(chunk):
                             try:
-                                has_msg = (hasattr(chunk, 'msg') and chunk.msg)
                                 accumulated_content = (
-                                    chunk.msg.content
-                                    if has_msg else str(chunk)
+                                    _extract_stream_chunk_content(chunk)
                                 )
+                                if not accumulated_content:
+                                    return
                                 last_content = stream_state["last_content"]
 
                                 if accumulated_content.startswith(
                                     last_content
                                 ):
                                     delta_content = accumulated_content[
-                                        len(last_content):]
+                                        len(last_content) :
+                                    ]
                                 else:
                                     delta_content = accumulated_content
 
-                                stream_state["last_content"
-                                             ] = accumulated_content
+                                stream_state["last_content"] = (
+                                    accumulated_content
+                                )
 
                                 if delta_content:
                                     asyncio.run_coroutine_threadsafe(
                                         task_lock.put_queue(
                                             ActionDecomposeTextData(
                                                 data={
-                                                    "project_id":
-                                                    options.project_id,
+                                                    "project_id": options.project_id,
                                                     "task_id": options.task_id,
                                                     "content": delta_content,
                                                 }
@@ -1401,33 +1839,26 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                 summary_task(
                                     multi_turn_summary_agent, camel_task
                                 ),
-                                timeout=10
+                                timeout=10,
                             )
                             logger.info(
                                 "Generated LLM summary for multi-turn task",
-                                extra={"project_id": options.project_id}
+                                extra={"project_id": options.project_id},
                             )
-                        except asyncio.TimeoutError:
+                        except TimeoutError:
                             logger.warning(
                                 "Multi-turn summary_task timeout",
                                 extra={
                                     "project_id": options.project_id,
-                                    "task_id": task_id
-                                }
+                                    "task_id": task_id,
+                                },
                             )
                             # Fallback to descriptive but not generic summary
                             task_content_for_summary = new_task_content
-                            tc = task_content_for_summary
-                            if len(tc) > 100:
-                                new_summary_content = (
-                                    "Follow-up Task|"
-                                    f"{tc[:97]}..."
-                                )
-                            else:
-                                new_summary_content = (
-                                    "Follow-up Task|"
-                                    f"{tc}"
-                                )
+                            new_summary_content = normalize_summary_task(
+                                f"Follow-up Task|{task_content_for_summary}",
+                                task_content_for_summary,
+                            )
                         except Exception as e:
                             logger.error(
                                 "Error generating multi-turn "
@@ -1435,17 +1866,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                             )
                             # Fallback to descriptive but not generic summary
                             task_content_for_summary = new_task_content
-                            tc = task_content_for_summary
-                            if len(tc) > 100:
-                                new_summary_content = (
-                                    "Follow-up Task|"
-                                    f"{tc[:97]}..."
-                                )
-                            else:
-                                new_summary_content = (
-                                    "Follow-up Task|"
-                                    f"{tc}"
-                                )
+                            new_summary_content = normalize_summary_task(
+                                f"Follow-up Task|{task_content_for_summary}",
+                                task_content_for_summary,
+                            )
 
                         # Emit final subtasks once when
                         # decomposition is complete
@@ -1467,13 +1891,14 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
 
                     except Exception as e:
                         import traceback
+
                         logger.error(
                             f"[TRACE] Traceback: {traceback.format_exc()}"
                         )
                         # Continue with existing context if decomposition fails
                         yield sse_json(
                             "error",
-                            {"message": f"Failed to process task: {str(e)}"}
+                            {"message": f"Failed to process task: {str(e)}"},
                         )
                 else:
                     if workforce is None:
@@ -1489,6 +1914,8 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 yield sse_json("activate_agent", item.data)
             elif item.action == Action.deactivate_agent:
                 yield sse_json("deactivate_agent", dict(item.data))
+            elif item.action == Action.request_usage:
+                yield sse_json("request_usage", dict(item.data))
             elif item.action == Action.assign_task:
                 yield sse_json("assign_task", item.data)
             elif item.action == Action.activate_toolkit:
@@ -1496,23 +1923,11 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
             elif item.action == Action.deactivate_toolkit:
                 yield sse_json("deactivate_toolkit", item.data)
             elif item.action == Action.write_file:
-                yield sse_json(
-                    "write_file",
-                    {
-                        "file_path": item.data,
-                        "process_task_id": item.process_task_id
-                    },
-                )
+                yield sse_json("write_file", write_file_event_payload(item))
             elif item.action == Action.ask:
                 yield sse_json("ask", item.data)
             elif item.action == Action.notice:
-                yield sse_json(
-                    "notice",
-                    {
-                        "notice": item.data,
-                        "process_task_id": item.process_task_id
-                    },
-                )
+                yield sse_json("notice", notice_event_payload(item))
             elif item.action == Action.search_mcp:
                 yield sse_json("search_mcp", item.data)
             elif item.action == Action.install_mcp:
@@ -1524,12 +1939,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"{options.project_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "MCP agent not initialized."
+                        "error",
+                        {
+                            "message": "MCP agent not initialized."
                             " Please start a complex "
                             "task first."
-                        }
+                        },
                     )
                     continue
                 task = asyncio.create_task(install_mcp(mcp, item))
@@ -1539,16 +1954,14 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     "terminal",
                     {
                         "output": item.data,
-                        "process_task_id": item.process_task_id
+                        "process_task_id": item.process_task_id,
                     },
                 )
             elif item.action == Action.pause:
                 if workforce is not None:
                     workforce.pause()
                     logger.info(
-                        "Workforce paused for "
-                        "project "
-                        f"{options.project_id}"
+                        f"Workforce paused for project {options.project_id}"
                     )
                 else:
                     logger.warning(
@@ -1560,9 +1973,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 if workforce is not None:
                     workforce.resume()
                     logger.info(
-                        "Workforce resumed for "
-                        "project "
-                        f"{options.project_id}"
+                        f"Workforce resumed for project {options.project_id}"
                     )
                 else:
                     logger.warning(
@@ -1574,12 +1985,18 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 yield sse_json("decompose_text", item.data)
             elif item.action == Action.decompose_progress:
                 yield sse_json("to_sub_tasks", item.data)
+                if item.data.get("is_final") and _auto_starts_plan(request):
+                    # The app starts a final plan with POST /task/{id}/start.
+                    # A Task the Brain started itself has no app to do that.
+                    await task_lock.put_queue(ActionStartData())
             elif item.action == Action.new_agent:
                 if workforce is not None:
                     workforce.pause()
                     workforce.add_single_agent_worker(
-                        format_agent_description(item), await
-                        new_agent_model(item, options)
+                        format_agent_description(item),
+                        await new_agent_model(
+                            item, workforce_options, hands=hands
+                        ),
                     )
                     workforce.resume()
             elif item.action == Action.timeout:
@@ -1602,15 +2019,16 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 timeout_seconds = item.data.get("timeout_seconds", 0)
 
                 yield sse_json(
-                    "error", {
+                    "error",
+                    {
                         "message": timeout_message,
                         "type": "timeout",
                         "details": {
                             "in_flight_tasks": in_flight,
                             "pending_tasks": pending,
                             "timeout_seconds": timeout_seconds,
-                        }
-                    }
+                        },
+                    },
                 )
 
             elif item.action == Action.end:
@@ -1661,16 +2079,14 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     )
                     # Use item data as final result
                     # if camel_task is None
-                    final_result: str = str(
-                        item.data
-                    ) if item.data else "Task completed"
+                    final_result: str = (
+                        str(item.data) if item.data else "Task completed"
+                    )
                 else:
                     get_result = get_task_result_with_optional_summary
                     final_result: str = await get_result(camel_task, options)
 
                 task_lock.status = Status.done
-
-                task_lock.last_task_result = final_result
 
                 # Handle task content - use fallback if camel_task is None
                 if camel_task is not None:
@@ -1682,15 +2098,32 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 else:
                     task_content: str = f"Task {options.task_id}"
 
+                if workforce is not None:
+                    record_workforce_memory_snapshot(
+                        task_lock,
+                        workforce,
+                        task_id=camel_task.id
+                        if camel_task
+                        else options.task_id,
+                        task_content=task_content,
+                        task_result=final_result,
+                    )
+
                 task_lock.add_conversation(
-                    'task_result', {
-                        'task_content':
-                        task_content,
-                        'task_result':
-                        final_result,
-                        'working_directory':
-                        get_working_directory(options, task_lock)
-                    }
+                    "task_result",
+                    {
+                        "task_content": task_content,
+                        "task_result": final_result,
+                        "working_directory": get_working_directory(
+                            options, task_lock
+                        ),
+                    },
+                )
+                finalize_task_lock_run_memory(
+                    task_lock,
+                    state="done",
+                    final_result=final_result,
+                    summary=getattr(task_lock, "summary_task_content", ""),
                 )
 
                 yield sse_json("end", final_result)
@@ -1731,7 +2164,6 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"{options.project_id}"
                     )
             elif item.action == Action.supplement:
-
                 # Check if this might be a misrouted second question
                 if camel_task is None:
                     logger.warning(
@@ -1740,13 +2172,13 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         f"project {options.project_id}"
                     )
                     yield sse_json(
-                        "error", {
-                            "message":
-                            "Cannot supplement task: "
+                        "error",
+                        {
+                            "message": "Cannot supplement task: "
                             "task not initialized. "
                             "Please start a task "
                             "first."
-                        }
+                        },
                     )
                     continue
                 else:
@@ -1769,6 +2201,9 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     Action.budget_not_enough, {"message": "budget not enouth"}
                 )
             elif item.action == Action.stop:
+                if await abort_pending_warm_admission(task_lock):
+                    await delete_task_lock(task_lock.id)
+                    break
                 logger.info("=" * 80)
                 logger.info(
                     "[LIFECYCLE] STOP action received"
@@ -1807,6 +2242,16 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         " at stop action for project"
                         f" {options.project_id}"
                     )
+                finalize_task_lock_run_memory(
+                    task_lock,
+                    state="cancelled",
+                    final_result="<summary>Task stopped</summary>Task stopped by user",
+                )
+                from app.service.run_cancellation import (
+                    cancel_current_turn_durable,
+                )
+
+                await cancel_current_turn_durable(task_lock)
                 logger.info("[LIFECYCLE] Deleting task lock")
                 await delete_task_lock(task_lock.id)
                 logger.info(
@@ -1834,20 +2279,44 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     "ModelProcessingError for task "
                     f"{options.task_id}, action "
                     f"{item.action}: {e}",
-                    exc_info=True
+                    exc_info=True,
                 )
                 yield sse_json("error", {"message": str(e)})
-                if "workforce" in locals(
-                ) and workforce is not None and workforce._running:
+                finalize_task_lock_run_memory(
+                    task_lock,
+                    state="failed",
+                    error=str(e),
+                )
+                if (
+                    "workforce" in locals()
+                    and workforce is not None
+                    and workforce._running
+                ):
                     workforce.stop()
+        except ResumeContextError as e:
+            logger.error(
+                f"Resume context rejected for task {options.task_id}: {e}",
+                exc_info=True,
+            )
+            yield sse_json("error", {"message": str(e), "reason": e.reason})
+            finalize_task_lock_run_memory(
+                task_lock,
+                state="failed",
+                error=str(e),
+            )
         except Exception as e:
             logger.error(
                 "Unhandled exception for task "
                 f"{options.task_id}, action "
                 f"{item.action}: {e}",
-                exc_info=True
+                exc_info=True,
             )
             yield sse_json("error", {"message": str(e)})
+            finalize_task_lock_run_memory(
+                task_lock,
+                state="failed",
+                error=str(e),
+            )
             # Continue processing other items instead of breaking
 
 
@@ -1855,7 +2324,7 @@ async def install_mcp(
     mcp: ListenChatAgent,
     install_mcp: ActionInstallMcpData,
 ):
-    mcp_keys = list(install_mcp.data.get('mcpServers', {}).keys())
+    mcp_keys = list(install_mcp.data.get("mcpServers", {}).keys())
     logger.info(f"Installing MCP tools: {mcp_keys}")
     try:
         mcp.add_tools(await get_mcp_tools(install_mcp.data))
@@ -1889,23 +2358,24 @@ def tree_sub_tasks(sub_tasks: list[Task], depth: int = 0):
         return []
 
     result = (
-        chain(sub_tasks).filter(lambda x: x.content != "").map(
+        chain(sub_tasks)
+        .filter(lambda x: x.content != "")
+        .map(
             lambda x: {
                 "id": x.id,
                 "content": x.content,
                 "state": x.state,
                 "subtasks": tree_sub_tasks(x.subtasks, depth + 1),
             }
-        ).value()
+        )
+        .value()
     )
 
     return result
 
 
 def update_sub_tasks(
-    sub_tasks: list[Task],
-    update_tasks: dict[str, TaskContent],
-    depth: int = 0
+    sub_tasks: list[Task], update_tasks: dict[str, TaskContent], depth: int = 0
 ):
     if depth > 5:  # limit the depth of the recursion
         return []
@@ -1922,8 +2392,9 @@ def update_sub_tasks(
     return sub_tasks
 
 
-def add_sub_tasks(camel_task: Task,
-                  update_tasks: list[TaskContent]) -> list[Task]:
+def add_sub_tasks(
+    camel_task: Task, update_tasks: list[TaskContent]
+) -> list[Task]:
     """Add new tasks (with empty id) to camel_task
     and return the list of added tasks."""
     added_tasks = []
@@ -1941,16 +2412,30 @@ def add_sub_tasks(camel_task: Task,
 async def question_confirm(
     agent: ListenChatAgent,
     prompt: str,
-    task_lock: TaskLock | None = None
+    task_lock: TaskLock | None = None,
+    *,
+    project_context: str | None = None,
+    recovery_context: str | None = None,
 ) -> bool:
     """Simple question confirmation - returns True
     for complex tasks, False for simple questions."""
 
     context_prompt = ""
     if task_lock:
-        context_prompt = build_conversation_context(
-            task_lock, header="=== Previous Conversation ==="
+        if recovery_context is None:
+            recovery_context = _build_workforce_resume_context(task_lock)
+        context_prompt = _build_question_context(
+            task_lock,
+            project_context,
+            recovery_context=recovery_context,
         )
+
+    if recovery_context is not None:
+        # A warm routing agent may retain the prior Attempt. The next direct
+        # answer also resets before receiving this projection, exactly once.
+        reset = getattr(agent, "reset", None)
+        if callable(reset):
+            reset()
 
     full_prompt = f"""{context_prompt}User Query: {prompt}
 
@@ -1966,44 +2451,39 @@ with knowledge or conversation history, no action needed
 - Examples: greetings ("hello", "hi"), \
 fact queries ("what is X?"), clarifications, status checks
 
+A follow-up that asks you to inspect, review, optimize, fix, or modify an \
+existing Project artifact is a complex task, even when it is phrased as a \
+question. If the intent is ambiguous but may require reading files or using \
+tools, answer "yes".
+
 Answer only "yes" or "no". Do not provide any explanation.
 
 Is this a complex task? (yes/no):"""
 
     try:
-        resp = agent.step(full_prompt)
+        resp = await _run_agent_step(agent, full_prompt)
 
-        if not resp or not resp.msgs or len(resp.msgs) == 0:
-            logger.warning(
-                "No response from agent, defaulting to complex task"
-            )
-            return True
-
-        content = resp.msgs[0].content
+        content = _extract_agent_response_content(resp)
         if not content:
             logger.warning(
-                "Empty content from agent, defaulting to complex task"
+                "No response from agent, defaulting to complex task"
             )
             return True
 
         normalized = content.strip().lower()
         is_complex = "yes" in normalized
 
-        result_str = ('complex task' if is_complex else 'simple question')
+        result_str = "complex task" if is_complex else "simple question"
         logger.info(
-            "Question confirm result: "
-            f"{result_str}",
-            extra={
-                "response": content,
-                "is_complex": is_complex
-            }
+            f"Question confirm result: {result_str}",
+            extra={"response": content, "is_complex": is_complex},
         )
 
         return is_complex
 
     except Exception as e:
         logger.error(f"Error in question_confirm: {e}")
-        return True
+        raise
 
 
 async def summary_task(agent: ListenChatAgent, task: Task) -> str:
@@ -2012,24 +2492,27 @@ async def summary_task(agent: ListenChatAgent, task: Task) -> str:
 {task.to_string()}
 ---
 Your instructions are:
-1.  Come up with a short and descriptive name for this task.
-2.  Create a concise summary of the task's main points and objectives.
+1.  Come up with a short and descriptive name for this task, max {SUMMARY_TASK_NAME_MAX_LENGTH} characters.
+2.  Create a concise summary of the task's main points and objectives, max {SUMMARY_TASK_SUMMARY_MAX_LENGTH} characters.
 3.  Return the task name and the summary, separated by a vertical bar (|).
 
 Example format: "Task Name|This is the summary of the task."
-Do not include any other text or formatting.
+Do not include any other text or formatting. Keep the output on one line.
 """
     logger.debug("Generating task summary", extra={"task_id": task.id})
     try:
-        res = agent.step(prompt)
-        summary = res.msgs[0].content
+        res = await _run_agent_step(agent, prompt)
+        summary = normalize_summary_task(
+            _extract_agent_response_content(res) or "",
+            getattr(task, "content", ""),
+        )
         logger.info("Task summary generated", extra={"summary": summary})
         return summary
     except Exception as e:
         logger.error(
             "Error generating task summary",
             extra={"error": str(e)},
-            exc_info=True
+            exc_info=True,
         )
         raise
 
@@ -2073,8 +2556,8 @@ Instructions:
 Summary:
 """
 
-    res = agent.step(prompt)
-    summary = res.msgs[0].content
+    res = await _run_agent_step(agent, prompt)
+    summary = _extract_agent_response_content(res) or ""
 
     logger.info(
         "Generated subtasks summary for "
@@ -2083,6 +2566,147 @@ Summary:
     )
 
     return summary
+
+
+def _extract_agent_response_content(resp) -> str | None:
+    if resp is None:
+        return None
+
+    msg = getattr(resp, "msg", None)
+    if msg is not None:
+        content = getattr(msg, "content", None)
+        if content:
+            return content
+
+    msgs = getattr(resp, "msgs", None)
+    if msgs:
+        first = msgs[0]
+        content = getattr(first, "content", None)
+        if content:
+            return content
+
+    return None
+
+
+def _response_with_content(resp, content: str):
+    if not content:
+        return resp
+
+    msg = getattr(resp, "msg", None)
+    if msg is not None:
+        try:
+            msg.content = content
+            return resp
+        except Exception:
+            pass
+
+    msgs = getattr(resp, "msgs", None)
+    if msgs:
+        try:
+            msgs[0].content = content
+            return resp
+        except Exception:
+            pass
+
+    msg = SimpleNamespace(content=content)
+    return SimpleNamespace(
+        msg=msg,
+        msgs=[msg],
+        info=getattr(resp, "info", {}),
+    )
+
+
+async def _materialize_agent_step_result(result):
+    if asyncio.iscoroutine(result):
+        result = await result
+
+    if not is_streaming_response(result):
+        return result
+
+    from camel.agents.chat_agent import AsyncStreamingChatAgentResponse
+
+    if isinstance(result, AsyncStreamingChatAgentResponse):
+        response, content = await consume_response_content_async(result)
+    else:
+        response, content = await asyncio.to_thread(
+            consume_response_content,
+            result,
+        )
+
+    return _response_with_content(response, content)
+
+
+async def _run_agent_step(agent: ListenChatAgent, prompt: str):
+    """Run one model step with backward-compatible priority.
+
+    Some call sites and tests still stub synchronous ``step`` while newer paths
+    provide ``astep``. Prefer ``step`` when available to preserve existing
+    behavior, but run it off the event loop because real model calls are
+    blocking. Fall back to ``astep``.
+    """
+    step_fn = getattr(agent, "step", None)
+    if callable(step_fn):
+        result = await asyncio.to_thread(step_fn, prompt)
+        return await _materialize_agent_step_result(result)
+
+    astep_fn = getattr(agent, "astep", None)
+    if callable(astep_fn):
+        return await _materialize_agent_step_result(astep_fn(prompt))
+
+    raise AttributeError("Agent has neither step nor astep")
+
+
+def _render_subtask_report(task: Task, *, is_failure: bool) -> str:
+    """Build a per-subtask report.
+
+    Used in two places:
+    - Partial-failure aggregation when Workforce stops on a failed subtask --
+      ``task.result`` is often empty there and the UI would otherwise render
+      nothing. ``is_failure=True`` adds the warning banner.
+    - Successful single-subtask fallback when Workforce leaves ``task.result``
+      empty even though the lone subtask succeeded. ``is_failure=False``
+      keeps the banner off so the user does not see a misleading
+      "partially failed" header on a healthy run.
+    """
+
+    def _state_name(state: object) -> str:
+        if state is None:
+            return "UNKNOWN"
+        return str(getattr(state, "name", state) or "UNKNOWN")
+
+    def _is_failed(state: object) -> bool:
+        return "fail" in _state_name(state).lower()
+
+    subtasks = list(task.subtasks or [])
+    lines: list[str] = []
+    if is_failure:
+        lines.append(
+            "⚠️ Task partially failed — showing the subtasks that did finish:"
+        )
+        lines.append("")
+    for idx, subtask in enumerate(subtasks, 1):
+        state = getattr(subtask, "state", None)
+        state_label = _state_name(state)
+        emoji = "❌" if _is_failed(state) else "✅"
+        content = str(getattr(subtask, "content", "") or "").strip()
+        sub_result = str(getattr(subtask, "result", "") or "").strip()
+        lines.append(f"{emoji} **Subtask {idx} ({state_label})**")
+        if content:
+            preview = content if len(content) <= 200 else content[:200] + "…"
+            lines.append(f"_Task:_ {preview}")
+        if sub_result:
+            lines.append("")
+            lines.append(sub_result)
+        else:
+            lines.append("_No output captured._")
+        lines.append("")
+    parent_result = str(task.result or "").strip()
+    if parent_result:
+        lines.append("---")
+        lines.append("**Overall task result**")
+        lines.append("")
+        lines.append(parent_result)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 async def get_task_result_with_optional_summary(
@@ -2099,6 +2723,24 @@ async def get_task_result_with_optional_summary(
         The task result (summarized if multiple subtasks, raw otherwise)
     """
     result = str(task.result or "")
+
+    def _is_failed_state(state) -> bool:
+        if state is None:
+            return False
+        state_name = getattr(state, "name", str(state))
+        return "fail" in str(state_name).lower()
+
+    has_failed_subtask = any(
+        _is_failed_state(getattr(subtask, "state", None))
+        for subtask in (task.subtasks or [])
+    )
+
+    if has_failed_subtask:
+        logger.info(
+            "Task %s has failed subtasks, concatenating per-subtask results",
+            task.id,
+        )
+        return _render_subtask_report(task, is_failure=True)
 
     if task.subtasks and len(task.subtasks) > 1:
         logger.info(
@@ -2121,25 +2763,36 @@ async def get_task_result_with_optional_summary(
             parts = result.split("Result ---", 1)
             if len(parts) > 1:
                 result = parts[1].strip()
+        if not result.strip():
+            # Workforce sometimes leaves task.result empty even when the lone
+            # subtask succeeded -- the user then sees a "Done 1" task card with
+            # no body text and memory skips the assistant turn. Fall back to
+            # the per-subtask render so the UI always gets something.
+            logger.info(
+                "Task %s has empty task.result; falling back to subtask render",
+                task.id,
+            )
+            result = _render_subtask_report(task, is_failure=False)
 
     return result
 
 
 async def construct_workforce(
-    options: Chat
+    options: Chat,
+    hands: IHands | None = None,
 ) -> tuple[Workforce, ListenChatAgent]:
     """Construct a workforce with all required agents.
 
     This function creates all agents in PARALLEL to minimize startup time.
     Sync functions are run in thread pool, async functions
     are awaited concurrently.
+
+    When hands is passed, base agents add tools based on Brain capabilities:
+    hands.can_execute_terminal(), hands.can_use_browser(), etc. determine whether terminal/browser hands are enabled.
     """
     logger.debug(
         "construct_workforce started",
-        extra={
-            "project_id": options.project_id,
-            "task_id": options.task_id
-        }
+        extra={"project_id": options.project_id, "task_id": options.task_id},
     )
 
     # Store main event loop reference for thread-safe async task scheduling
@@ -2148,6 +2801,11 @@ async def construct_workforce(
     set_main_event_loop(asyncio.get_running_loop())
 
     working_directory = get_working_directory(options)
+    remote_sub_agent_planning_notice = (
+        build_remote_sub_agent_planning_notice()
+        if remote_sub_agent_enabled(options, working_directory)
+        else ""
+    )
 
     # ========================================================================
     # Define agent creation functions
@@ -2160,23 +2818,10 @@ async def construct_workforce(
                 key,
                 prompt,
                 options,
-                [
-                    *(
-                        ToolkitMessageIntegration(
-                            message_handler=HumanToolkit(
-                                options.project_id, key
-                            ).send_message_to_user
-                        ).register_toolkits(
-                            NoteTakingToolkit(
-                                options.project_id,
-                                working_directory=working_directory
-                            )
-                        )
-                    ).get_tools()
-                ],
-            ) for key, prompt in {
-                Agents.coordinator_agent:
-                f"""
+                [],
+            )
+            for key, prompt in {
+                Agents.coordinator_agent: f"""
 You are a helpful coordinator.
 - You are now working in system {platform.system()} with architecture
 {platform.machine()} at working directory \
@@ -2185,12 +2830,12 @@ must occur here, but you can access files from any \
 place in the file system. For all file system \
 operations, you MUST use absolute paths to ensure \
 precision and avoid ambiguity.
-The current date is {datetime.date.today()}. \
+The current date is {agent_current_time(options)}. \
 For any date-related tasks, you MUST use this as \
 the current date.
+{remote_sub_agent_planning_notice}
             """,
-                Agents.task_agent:
-                f"""
+                Agents.task_agent: f"""
 You are a helpful task planner.
 - You are now working in system {platform.system()} with architecture
 {platform.machine()} at working directory \
@@ -2199,18 +2844,46 @@ must occur here, but you can access files from any \
 place in the file system. For all file system \
 operations, you MUST use absolute paths to ensure \
 precision and avoid ambiguity.
-The current date is {datetime.date.today()}. \
+The current date is {agent_current_time(options)}. \
 For any date-related tasks, you MUST use this as \
 the current date.
+{remote_sub_agent_planning_notice}
         """,
             }.items()
         ]
 
     def _create_new_worker_agent() -> ListenChatAgent:
         """Create new worker agent (sync, runs in thread pool)."""
-        return agent_model(
+        message_integration = ToolkitMessageIntegration(
+            message_handler=HumanToolkit(
+                options.project_id, Agents.new_worker_agent
+            ).send_message_to_user
+        )
+        note_toolkit = NoteTakingToolkit(
+            options.project_id,
+            agent_name=Agents.new_worker_agent,
+            working_directory=working_directory,
+        )
+        note_toolkit = message_integration.register_toolkits(note_toolkit)
+        skill_toolkit = SkillToolkit(
+            options.project_id,
             Agents.new_worker_agent,
-            f"""
+            working_directory=working_directory,
+            user_id=options.skill_config_user_id(),
+        )
+        tools = [
+            *HumanToolkit.get_can_use_tools(
+                options.project_id, Agents.new_worker_agent
+            ),
+            *note_toolkit.get_tools(),
+            *skill_toolkit.get_tools(),
+        ]
+        tool_names = [
+            HumanToolkit.toolkit_name(),
+            NoteTakingToolkit.toolkit_name(),
+            SkillToolkit.toolkit_name(),
+        ]
+        system_message = f"""
         You are a helpful assistant.
 - You are now working in system {platform.system()} with architecture
 {platform.machine()} at working directory \
@@ -2219,27 +2892,26 @@ must occur here, but you can access files from any \
 place in the file system. For all file system \
 operations, you MUST use absolute paths to ensure \
 precision and avoid ambiguity.
-The current date is {datetime.date.today()}. \
+The current date is {agent_current_time(options)}. \
 For any date-related tasks, you MUST use this as \
 the current date.
-        """,
+        """
+        system_message = attach_remote_sub_agent_if_enabled(
+            options=options,
+            agent_name=Agents.new_worker_agent,
+            working_directory=working_directory,
+            tools=tools,
+            tool_names=tool_names,
+            system_message=system_message,
+            local_tool_description="local note, terminal, or skill tools",
+            message_integration=message_integration,
+        )
+        return agent_model(
+            Agents.new_worker_agent,
+            system_message,
             options,
-            [
-                *HumanToolkit.
-                get_can_use_tools(options.project_id, Agents.new_worker_agent),
-                *(
-                    ToolkitMessageIntegration(
-                        message_handler=HumanToolkit(
-                            options.project_id, Agents.new_worker_agent
-                        ).send_message_to_user
-                    ).register_toolkits(
-                        NoteTakingToolkit(
-                            options.project_id,
-                            working_directory=working_directory
-                        )
-                    )
-                ).get_tools(),
-            ],
+            tools,
+            tool_names=tool_names,
         )
 
     # ========================================================================
@@ -2253,10 +2925,12 @@ the current date.
         results = await asyncio.gather(
             asyncio.to_thread(_create_coordinator_and_task_agents),
             asyncio.to_thread(_create_new_worker_agent),
-            asyncio.to_thread(browser_agent, options),
-            developer_agent(options),
-            document_agent(options),
-            asyncio.to_thread(multi_modal_agent, options),
+            asyncio.to_thread(partial(browser_agent, options, hands=hands)),
+            developer_agent(options, hands=hands),
+            document_agent(options, hands=hands),
+            asyncio.to_thread(
+                partial(multi_modal_agent, options, hands=hands)
+            ),
             mcp_agent(options),
         )
     except Exception as e:
@@ -2264,13 +2938,6 @@ the current date.
             f"Failed to create agents in parallel: {e}", exc_info=True
         )
         raise
-    finally:
-        # Always clear event loop reference after
-        # parallel agent creation completes.
-        # This prevents stale references and
-        # potential cross-request interference
-        set_main_event_loop(None)
-
     # Unpack results
     (
         coord_task_agents,
@@ -2297,6 +2964,10 @@ the current date.
     workforce_metrics = WorkforceMetricsCallback(
         project_id=options.project_id, task_id=options.task_id
     )
+    use_native_structured_output = (
+        model_platform_enum == ModelPlatformType.OPENAI
+        and not is_subscription_auth(options)
+    )
 
     workforce = Workforce(
         options.project_id,
@@ -2306,8 +2977,7 @@ the current date.
         coordinator_agent=coordinator_agent,
         task_agent=task_agent,
         new_worker_agent=new_worker_agent,
-        use_structured_output_handler=False
-        if model_platform_enum == ModelPlatformType.OPENAI else True,
+        use_structured_output_handler=not use_native_structured_output,
     )
 
     # Register workforce metrics callback
@@ -2315,8 +2985,7 @@ the current date.
     workforce.add_single_agent_worker(
         "Developer Agent: A master-level coding assistant with a powerful "
         "terminal. It can write and execute code, manage files, automate "
-        "desktop tasks, and deploy web applications to solve complex "
-        "technical challenges.",
+        "desktop tasks, and solve complex technical challenges.",
         developer,
     )
     workforce.add_single_agent_worker(
@@ -2373,35 +3042,55 @@ def format_agent_description(agent_data: NewAgent | ActionNewAgent) -> str:
     return " ".join(description_parts)
 
 
-async def new_agent_model(data: NewAgent | ActionNewAgent, options: Chat):
+async def new_agent_model(
+    data: NewAgent | ActionNewAgent,
+    options: Chat,
+    hands: IHands | None = None,
+):
     logger.info(
         "Creating new agent",
         extra={
             "agent_name": data.name,
             "project_id": options.project_id,
-            "task_id": options.task_id
-        }
+            "task_id": options.task_id,
+        },
     )
     logger.debug(
-        "New agent data", extra={"agent_data": data.model_dump_json()}
+        "New agent data",
+        extra={
+            "agent_name": data.name,
+            "tools": list(data.tools),
+            "has_mcp_tools": bool(data.mcp_tools),
+            "has_custom_model_config": (
+                getattr(data, "custom_model_config", None) is not None
+            ),
+        },
     )
     working_directory = get_working_directory(options)
     tool_names = []
-    tools = [*await get_toolkits(data.tools, data.name, options.project_id)]
-    for item in data.tools:
+    requested_tools = [
+        item for item in data.tools if item != "remote_sub_agent_toolkit"
+    ]
+    tools = [
+        *await get_toolkits(
+            requested_tools, data.name, options.project_id, hands=hands
+        )
+    ]
+    for item in requested_tools:
         tool_names.append(titleize(item))
-    # Always include terminal_toolkit with proper working directory
-    terminal_toolkit = TerminalToolkit(
-        options.project_id,
-        agent_name=data.name,
-        working_directory=working_directory,
-        safe_mode=True,
-        clone_current_env=True,
-    )
-    tools.extend(terminal_toolkit.get_tools())
-    tool_names.append(titleize("terminal_toolkit"))
+    # Add terminal_toolkit when terminal hand is available
+    if hands is None or hands.can_execute_terminal():
+        terminal_toolkit = TerminalToolkit(
+            options.project_id,
+            agent_name=data.name,
+            working_directory=working_directory,
+            safe_mode=True,
+            clone_current_env=True,
+        )
+        tools.extend(terminal_toolkit.get_tools())
+        tool_names.append(titleize("terminal_toolkit"))
     if data.mcp_tools is not None:
-        tools = [*tools, *await get_mcp_tools(data.mcp_tools)]
+        tools = [*tools, *await get_mcp_tools(data.mcp_tools, hands=hands)]
         for item in data.mcp_tools["mcpServers"].keys():
             tool_names.append(titleize(item))
     for item in tools:
@@ -2418,13 +3107,31 @@ must occur here, but you can access files from any \
 place in the file system. For all file system \
 operations, you MUST use absolute paths to ensure \
 precision and avoid ambiguity.
-The current date is {datetime.date.today()}. \
+The current date is {agent_current_time(options)}. \
 For any date-related tasks, you MUST use this as \
 the current date.
 """
+    enhanced_description = append_connected_app_mcp_notice(
+        enhanced_description
+    )
+    message_integration = ToolkitMessageIntegration(
+        message_handler=HumanToolkit(
+            options.project_id, data.name
+        ).send_message_to_user
+    )
+    enhanced_description = attach_remote_sub_agent_if_enabled(
+        options=options,
+        agent_name=data.name,
+        working_directory=working_directory,
+        tools=tools,
+        tool_names=tool_names,
+        system_message=enhanced_description,
+        local_tool_description="local custom-agent tools or terminal actions",
+        message_integration=message_integration,
+    )
 
     # Pass per-agent custom model config if available
-    custom_model_config = getattr(data, 'custom_model_config', None)
+    custom_model_config = getattr(data, "custom_model_config", None)
     return agent_model(
         data.name,
         enhanced_description,

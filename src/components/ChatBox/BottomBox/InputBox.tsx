@@ -13,24 +13,30 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { Button } from '@/components/ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { Textarea } from '@/components/ui/textarea';
+import { DsIcon } from '@/components/ui/ds-icon';
+import { ShortcutTooltipContent } from '@/components/ui/shortcut-tooltip';
+import { TooltipSimple } from '@/components/ui/tooltip';
+import { useDesktopShortcutPlatform } from '@/hooks/useDesktopShortcutPlatform';
+import { processDroppedFiles, processPastedFiles } from '@/lib/fileUtils';
 import { cn } from '@/lib/utils';
-import {
-  ArrowRight,
-  FileText,
-  Image,
-  Plus,
-  UploadCloud,
-  X,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { getEnterKeyLabel } from '@/shared/keyboardShortcuts';
+import type { TriggerInput } from '@/types';
+import { ArrowRight, Play, Plus, Square, UploadCloud } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { BoxHeaderDisplay } from './BoxHeader';
+import { getRichInputSelection, RichChatInput } from './RichChatInput';
+import type { BottomBoxHeaderContent } from './types';
+import { useInlineFileChips } from './useInlineFileChips';
+import { useInlineFileTokens } from './useInlineFileTokens';
+
+const PRIMARY_ACTION_ICON_MOTION_CLASS =
+  'absolute inset-0 size-ds-icon-md text-current transition-[transform,opacity] motion-reduce:transition-none';
+const PRIMARY_ACTION_ICON_MOTION_STYLE: React.CSSProperties = {
+  transitionDuration: '160ms',
+  transitionTimingFunction: 'cubic-bezier(0.77, 0, 0.175, 1)',
+};
 
 /**
  * File attachment object
@@ -38,6 +44,8 @@ import { toast } from 'sonner';
 export interface FileAttachment {
   fileName: string;
   filePath: string;
+  fileId?: string;
+  source?: 'local' | 'upload';
 }
 
 /**
@@ -48,41 +56,81 @@ export interface InputboxProps {
   value?: string;
   /** Callback when text changes */
   onChange?: (value: string) => void;
-  /** Callback when send button is clicked (only fires when value is not empty) */
+  /** Callback when the send action is clicked. Text or attachments make it available. */
   onSend?: () => void;
-  /** Array of file attachments */
+  queuesFollowUp?: boolean;
+  /** Task state shown by the primary action when the composer has no draft. */
+  taskControlState?: 'idle' | 'running' | 'paused';
+  onPauseTask?: () => void;
+  onResumeTask?: () => void;
+  taskControlLoading?: boolean;
+  /**
+   * Attached files. Each shows inline in the text as a chip (a thumbnail for
+   * an image, an icon and name for a file or folder) at the `[name]` token
+   * the composer keeps in `value`; removing the chip detaches the file.
+   */
   files?: FileAttachment[];
+  /** Input-required question, details, and non-file context (layer 1). */
+  header?: BottomBoxHeaderContent;
   /** Callback when files are modified */
   onFilesChange?: (files: FileAttachment[]) => void;
   /** Callback when add file button is clicked */
   onAddFile?: () => void;
-  /** Placeholder text for empty state */
+  /** Static placeholder when empty (no rotation). RichChatInput defaults to rotating product hints when omitted. */
   placeholder?: string;
+  /** Rotating placeholders when empty; takes precedence over `placeholder` when non-empty. */
+  placeholders?: readonly string[];
   /** Disable all interactions */
   disabled?: boolean;
   /** Additional CSS classes */
   className?: string;
-  /** Ref for textarea */
-  textareaRef?: React.RefObject<HTMLTextAreaElement>;
+  /** Ref for the rich text input surface (contenteditable) */
+  textareaRef?: React.RefObject<HTMLDivElement | null>;
   /** Allow drag and drop */
   allowDragDrop?: boolean;
+  /** Restricted execution surfaces disable every file ingestion path. */
+  attachmentsEnabled?: boolean;
+  onUnsupportedAttachment?: () => void;
   /** Privacy mode enabled */
   privacy?: boolean;
   /** Use cloud model in dev */
   useCloudModelInDev?: boolean;
+  /**
+   * The floating "add context" panel (files, skills, connectors) that the "+"
+   * button opens. Omit it and "+" opens the file picker directly.
+   */
+  contextPanel?: ComposerContextPanelControl;
+  /** Extra controls after the "+" button, for example Workforce's agents. */
+  leadingActions?: React.ReactNode;
+  /** Callback when trigger is being created (for placeholder) */
+  onTriggerCreating?: (triggerData: TriggerInput) => void;
+  /** Callback when trigger is created successfully */
+  onTriggerCreated?: (triggerData: TriggerInput) => void;
+}
+
+/** How the composer drives the floating "add context" panel above it. */
+export interface ComposerContextPanelControl {
+  open: boolean;
+  onToggle: () => void;
+  /**
+   * Panel keys typed in the text field, which doubles as the panel's search
+   * box (arrows, Enter, Escape). Returns true when the panel consumed the key.
+   */
+  onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => boolean;
+  /** DOM id of the panel's list. */
+  listId: string;
+  /** DOM id of the highlighted row, if any. */
+  activeRowId?: string;
 }
 
 /**
  * Inputbox Component
  *
- * A multi-state input component with two visual states:
- * - **Default**: Empty state with placeholder text and disabled send button
- * - **Focus/Input**: Active state with content, file attachments, and active send button
- *
- * Features:
- * - Auto-expanding textarea (up to 100px height)
- * - File attachment display (shows up to 5 files + count indicator)
- * - Action buttons (add file on left, send on right)
+ * A multi-state input component with three stacked layers:
+ * - **Layer 1**: Input-required question / details (when provided)
+ * - **Layer 2**: Auto-expanding rich text input, with attached files, skills
+ *   and connectors inline in the text as chips
+ * - **Layer 3**: Action buttons ("+" menu for files, skills and connectors; send)
  * - Send button changes color based on content (gray when empty, green when has content)
  * - Arrow icon rotates when there's content
  * - Supports Enter to send, Shift+Enter for new line
@@ -105,7 +153,7 @@ export interface InputboxProps {
  *   onAddFile={() => {
  *     // Open file picker
  *   }}
- *   placeholder="What do you need to achieve today?"
+ *   placeholder="Ask a follow-up"
  *   allowDragDrop={true}
  * />
  * ```
@@ -115,45 +163,48 @@ export const Inputbox = ({
   value = '',
   onChange,
   onSend,
+  queuesFollowUp = false,
+  taskControlState = 'idle',
+  onPauseTask,
+  onResumeTask,
+  taskControlLoading = false,
   files = [],
+  header,
   onFilesChange,
   onAddFile,
-  placeholder: _placeholder = 'Ask Eigent to automate your tasks',
+  placeholder,
+  placeholders,
   disabled = false,
   className,
   textareaRef: externalTextareaRef,
   allowDragDrop = false,
+  attachmentsEnabled = true,
+  onUnsupportedAttachment,
   privacy = true,
   useCloudModelInDev = false,
+  contextPanel,
+  leadingActions,
+  onTriggerCreating: _onTriggerCreating,
+  onTriggerCreated: _onTriggerCreated,
 }: InputboxProps) => {
   const { t } = useTranslation();
-  const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const enterLabel = getEnterKeyLabel(useDesktopShortcutPlatform());
+  const internalTextareaRef = useRef<HTMLDivElement>(null);
   const textareaRef = externalTextareaRef || internalTextareaRef;
   const [isFocused, setIsFocused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
-  const [hoveredFilePath, setHoveredFilePath] = useState<string | null>(null);
-  const [isRemainingOpen, setIsRemainingOpen] = useState(false);
-  const hoverCloseTimerRef = useRef<number | null>(null);
   const [isComposing, setIsComposing] = useState(false);
 
-  const openRemainingPopover = () => {
-    if (hoverCloseTimerRef.current) {
-      window.clearTimeout(hoverCloseTimerRef.current);
-      hoverCloseTimerRef.current = null;
-    }
-    setIsRemainingOpen(true);
-  };
-
-  const scheduleCloseRemainingPopover = () => {
-    if (hoverCloseTimerRef.current) {
-      window.clearTimeout(hoverCloseTimerRef.current);
-    }
-    hoverCloseTimerRef.current = window.setTimeout(() => {
-      setIsRemainingOpen(false);
-      hoverCloseTimerRef.current = null;
-    }, 150);
-  };
+  // Attached files live inline in the text as `[name]` chips.
+  const inlineFiles = useInlineFileTokens({
+    value,
+    files,
+    onChange,
+    onFilesChange,
+    editorRef: textareaRef,
+  });
+  const fileChips = useInlineFileChips(files);
 
   // Auto-resize textarea on value changes (hug content up to max height)
   useEffect(() => {
@@ -165,40 +216,60 @@ export const Inputbox = ({
 
   // Determine if we're in the "Input" state (has content or files)
   const hasContent = value.trim().length > 0 || files.length > 0;
-  const isActive = isFocused || hasContent;
-
-  const handleTextChange = (newValue: string) => {
-    onChange?.(newValue);
-  };
 
   const handleSend = () => {
-    if (value.trim().length > 0 && !disabled) {
+    if (hasContent && !disabled) {
       onSend?.();
-    } else if (value.trim().length === 0) {
-      toast.error('Message cannot be empty', {
+    } else if (!hasContent) {
+      toast.error(t('chat.message-cannot-be-empty'), {
         closeButton: true,
       });
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+  const uploadDisabled =
+    !attachmentsEnabled ||
+    !privacy ||
+    useCloudModelInDev ||
+    typeof onAddFile !== 'function';
+  const addContextLabel = contextPanel
+    ? t('chat.input-add-context')
+    : t('chat.input-attach-add-files-or-photos');
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isComposing && contextPanel?.onKeyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !disabled && !isComposing) {
       e.preventDefault();
       handleSend();
     }
   };
 
-  const handleRemoveFile = (filePath: string) => {
-    const newFiles = files.filter((f) => f.filePath !== filePath);
-    onFilesChange?.(newFiles);
-  };
+  const primaryAction = hasContent
+    ? 'send'
+    : taskControlState === 'running'
+      ? 'pause'
+      : taskControlState === 'paused'
+        ? 'resume'
+        : 'idle';
+  const showArrow = primaryAction === 'idle' || primaryAction === 'send';
+  const primaryActionLabel =
+    primaryAction === 'pause'
+      ? t('chat.pause')
+      : primaryAction === 'resume'
+        ? t('layout.continue', { defaultValue: 'Continue' })
+        : t(queuesFollowUp ? 'chat.queue-add' : 'chat.send-message');
+  const primaryActionDisabled =
+    primaryAction === 'idle' ||
+    taskControlLoading ||
+    (primaryAction === 'send' && disabled) ||
+    (primaryAction === 'pause' && !onPauseTask) ||
+    (primaryAction === 'resume' && !onResumeTask);
 
-  const getFileIcon = (fileName: string) => {
-    const ext = fileName.split('.').pop()?.toLowerCase() || '';
-    if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext)) {
-      return <Image className="h-4 w-4 text-icon-primary" />;
-    }
-    return <FileText className="h-4 w-4 text-icon-primary" />;
+  const handlePrimaryAction = () => {
+    if (primaryActionDisabled) return;
+    if (primaryAction === 'send') handleSend();
+    if (primaryAction === 'pause') onPauseTask?.();
+    if (primaryAction === 'resume') onResumeTask?.();
   };
 
   // Drag & drop handlers
@@ -211,7 +282,8 @@ export const Inputbox = ({
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!allowDragDrop || !privacy || useCloudModelInDev) return;
+    if (!attachmentsEnabled || !allowDragDrop || !privacy || useCloudModelInDev)
+      return;
     if (!isFileDrag(e)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -220,7 +292,8 @@ export const Inputbox = ({
   };
 
   const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!allowDragDrop || !privacy || useCloudModelInDev) return;
+    if (!attachmentsEnabled || !allowDragDrop || !privacy || useCloudModelInDev)
+      return;
     if (!isFileDrag(e)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -235,43 +308,97 @@ export const Inputbox = ({
     if (dragCounter.current === 0) setIsDragging(false);
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
     dragCounter.current = 0;
-    if (!allowDragDrop || !privacy || useCloudModelInDev) return;
+    if (!attachmentsEnabled) {
+      onUnsupportedAttachment?.();
+      return;
+    }
+    if (!attachmentsEnabled || !allowDragDrop || !privacy || useCloudModelInDev)
+      return;
+
     try {
       const dropped = Array.from(e.dataTransfer?.files || []);
       if (dropped.length === 0) return;
-      const mapped = dropped.map((f: File) => ({
-        fileName: f.name,
-        filePath: (f as any).path || f.name,
-      }));
-      const newFiles = [
-        ...files.filter(
-          (f: FileAttachment) => !mapped.find((m) => m.filePath === f.filePath)
-        ),
-        ...mapped.filter((m) => !files.find((f) => f.filePath === m.filePath)),
-      ];
-      onFilesChange?.(newFiles);
+      console.log('[Drag-Drop] Processing dropped files:', dropped.length);
+
+      const result = await processDroppedFiles(dropped, files);
+
+      if (result.success) {
+        // Resolve the end when the chips render, even if the user kept typing.
+        inlineFiles.insertNextFilesAt('end');
+        onFilesChange?.(result.files);
+        toast.success(
+          t('chat.files-added', {
+            count: result.added,
+            defaultValue_one: 'Added {{count}} file',
+            defaultValue_other: 'Added {{count}} files',
+          })
+        );
+      } else {
+        toast.error(result.error);
+      }
     } catch (error) {
-      console.error('Drop File Error:', error);
+      console.error('[Drag-Drop] Error:', error);
+      toast.error(
+        t('chat.dropped-files-failed', {
+          defaultValue: 'Failed to process dropped files',
+        })
+      );
     }
   };
 
-  // Determine remaining files count (show max 5 files + count tag)
-  const maxVisibleFiles = 5;
-  const visibleFiles = files.slice(0, maxVisibleFiles);
-  const remainingCount =
-    files.length > maxVisibleFiles ? files.length - maxVisibleFiles : 0;
+  const handlePasteFiles = async (pasted: File[]) => {
+    if (!attachmentsEnabled) {
+      onUnsupportedAttachment?.();
+      return;
+    }
+    // Mirror the drag-and-drop gating: attachments are unavailable in
+    // privacy-off / cloud-model-in-dev states.
+    if (!attachmentsEnabled || !privacy || useCloudModelInDev) return;
+    // Pasted files land at the caret.
+    inlineFiles.insertNextFilesAt(
+      getRichInputSelection(textareaRef.current).end
+    );
+    try {
+      const result = await processPastedFiles(pasted, files);
+      if (result.success) {
+        onFilesChange?.(result.files);
+        toast.success(
+          t('chat.files-added', {
+            count: result.added,
+            defaultValue_one: 'Added {{count}} file',
+            defaultValue_other: 'Added {{count}} files',
+          })
+        );
+      } else {
+        toast.error(result.error);
+      }
+    } catch (error) {
+      console.error('[Paste] Error:', error);
+      toast.error(
+        t('chat.pasted-files-failed', {
+          defaultValue: 'Failed to process pasted files',
+        })
+      );
+    }
+  };
 
   return (
     <div
+      data-bottom-box-input-surface
       className={cn(
-        'relative box-border flex w-full flex-col items-start rounded-2xl border border-solid border-input-border-default bg-input-bg-input px-2 pb-2 pt-0 transition-colors',
-        isFocused && 'border-input-border-focus',
-        isDragging && 'border-info-primary bg-info-primary/10',
+        // The edge is a 1px inset ring rather than a border: it composites
+        // with the soft shadow and follows the theme's hairline color.
+        'relative flex w-full flex-col items-start rounded-ds-24 bg-ds-neutral-subtle-default px-ds-panel-inset py-ds-12 shadow-ds-elevation-card-subtle ring-1 ring-ds-hairline-subtle-default transition-[box-shadow,background-color] ring-inset',
+        !disabled &&
+          (isFocused || hasContent) &&
+          'ring-ds-border-information-default-default',
+        isDragging &&
+          'bg-ds-bg-information-subtle-default ring-ds-hairline-strong-default',
         className
       )}
       onDragEnter={handleDragEnter}
@@ -280,202 +407,169 @@ export const Inputbox = ({
       onDrop={handleDrop}
     >
       {isDragging && (
-        <div className="border-info-primary bg-info-primary/10 text-info-primary pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed backdrop-blur-sm">
-          <UploadCloud className="h-8 w-8" />
-          <div className="text-sm font-semibold">Drop files to attach</div>
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 rounded-ds-24 border-2 border-x-2 border-y-2 border-dashed border-ds-hairline-strong-default bg-ds-bg-information-subtle-default text-ds-ink-default-default backdrop-blur-sm">
+          <DsIcon icon={UploadCloud} recipe="illustration" />
+          <span className="block text-ds-text-base font-semibold">
+            {t('chat.drop-files-to-attach')}
+          </span>
         </div>
       )}
-      {/* Text Input Area */}
-      <div className="relative box-border flex w-full items-center justify-center gap-2.5 px-0 pb-2 pt-2.5">
-        <div className="relative mx-2 box-border flex min-h-px min-w-px flex-1 items-center justify-center gap-2.5 py-0">
-          <Textarea
-            variant="none"
-            size="default"
-            ref={textareaRef}
-            value={value}
-            onChange={(e) => handleTextChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onCompositionStart={() => setIsComposing(true)}
-            onCompositionEnd={() => setIsComposing(false)}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
-            disabled={disabled}
-            placeholder={t('chat.ask-placeholder')}
-            className={cn(
-              'flex-1 resize-none',
-              'border-none shadow-none focus-visible:outline-none focus-visible:ring-0',
-              'max-h-[200px] min-h-[40px] px-0 py-0',
-              'scrollbar overflow-auto',
-              isActive ? 'text-input-text-focus' : 'text-input-text-default'
-            )}
-            style={{
-              fontFamily: 'Inter',
-            }}
-            rows={1}
-            onInput={(e) => {
-              const el = e.currentTarget;
-              el.style.height = 'auto';
-              el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-            }}
-          />
-        </div>
+      {/* Layer 1: Input-required question / details */}
+      {header && <BoxHeaderDisplay {...header} className="px-0 pt-0 pb-2" />}
+      {/* Layer 2: Text input area, with files, skills and connectors inline */}
+      <div
+        data-text-input
+        className="relative flex w-full flex-1 items-start justify-center gap-2.5 pb-3"
+      >
+        <RichChatInput
+          ref={textareaRef as React.RefObject<HTMLDivElement>}
+          value={value}
+          onChange={(next) => inlineFiles.handleTextChange(next)}
+          onKeyDown={handleKeyDown}
+          ariaControls={contextPanel?.open ? contextPanel.listId : undefined}
+          ariaActiveDescendant={
+            contextPanel?.open ? contextPanel.activeRowId : undefined
+          }
+          onCompositionStart={() => setIsComposing(true)}
+          onCompositionEnd={() => setIsComposing(false)}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => {
+            inlineFiles.rememberCaret();
+            setIsFocused(false);
+          }}
+          onPasteFiles={handlePasteFiles}
+          fileChips={fileChips}
+          onRemoveFileChip={inlineFiles.removeFileChip}
+          disabled={disabled}
+          placeholder={placeholder}
+          placeholders={placeholders}
+          className={cn(
+            'border-none shadow-none focus-visible:ring-0',
+            'max-h-[200px] min-h-[40px]'
+          )}
+          textClassName="text-ds-ink-default-default"
+          style={{
+            fontFamily: 'Inter',
+            fontSize: '13px',
+            lineHeight: '20px',
+          }}
+          maxHeightPx={200}
+        />
       </div>
 
-      {/* File Attachments (only show if has files) */}
-      {files.length > 0 && (
-        <div className="relative box-border flex w-full flex-wrap items-start gap-1 px-2 pb-2 pt-0">
-          {visibleFiles.map((file) => {
-            const isHovered = hoveredFilePath === file.filePath;
-            return (
-              <div
-                key={file.filePath}
-                className={cn(
-                  'relative box-border flex h-auto max-w-32 items-center gap-0.5 rounded-lg bg-tag-surface'
-                )}
-                onMouseEnter={() => setHoveredFilePath(file.filePath)}
-                onMouseLeave={() =>
-                  setHoveredFilePath((prev) =>
-                    prev === file.filePath ? null : prev
-                  )
+      {/* Layer 3: Action buttons */}
+      <div
+        data-input-actions
+        className="flex w-full flex-wrap items-center justify-between gap-y-2"
+      >
+        {/* Left: one "+" for files, skills and connectors */}
+        <div className="flex min-w-0 items-center gap-1">
+          <TooltipSimple content={addContextLabel} side="top">
+            <Button
+              type="button"
+              data-context-panel-trigger
+              variant="ghost"
+              size="sm"
+              buttonContent="icon-only"
+              textWeight="bold"
+              buttonRadius="lg"
+              disabled={disabled || (!contextPanel && uploadDisabled)}
+              aria-label={addContextLabel}
+              aria-haspopup={contextPanel ? 'listbox' : undefined}
+              aria-expanded={contextPanel ? contextPanel.open : undefined}
+              aria-controls={
+                contextPanel?.open ? contextPanel.listId : undefined
+              }
+              className={cn(
+                contextPanel?.open &&
+                  'bg-ds-neutral-strong-default hover:bg-ds-neutral-strong-default'
+              )}
+              onClick={() =>
+                contextPanel ? contextPanel.onToggle() : onAddFile?.()
+              }
+            >
+              <DsIcon icon={Plus} />
+            </Button>
+          </TooltipSimple>
+          {leadingActions}
+        </div>
+
+        {/* Right: send or control the current task when the draft is empty. */}
+        <div className="flex shrink-0 items-center gap-2">
+          <TooltipSimple
+            content={
+              <ShortcutTooltipContent
+                label={primaryActionLabel}
+                shortcutLabel={
+                  primaryAction === 'send' ? enterLabel : undefined
                 }
-              >
-                {/* File icon as a link that turns into remove on hover */}
-                <a
-                  href="#"
-                  className={cn(
-                    'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md'
-                  )}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    handleRemoveFile(file.filePath);
-                  }}
-                  title={isHovered ? 'Remove file' : file.fileName}
-                >
-                  {isHovered ? (
-                    <X className="size-4 text-icon-secondary" />
-                  ) : (
-                    getFileIcon(file.fileName)
-                  )}
-                </a>
-
-                {/* File Name */}
-                <p
-                  className={cn(
-                    "relative my-0 min-h-px min-w-px flex-1 overflow-hidden overflow-ellipsis whitespace-nowrap font-['Inter'] text-xs font-bold leading-tight text-text-body"
-                  )}
-                  title={file.fileName}
-                >
-                  {file.fileName}
-                </p>
-              </div>
-            );
-          })}
-          {/* Show remaining count if more than 5 files */}
-          {remainingCount > 0 && (
-            <Popover open={isRemainingOpen} onOpenChange={setIsRemainingOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="relative box-border flex h-auto items-center rounded-lg bg-tag-surface"
-                  onMouseEnter={openRemainingPopover}
-                  onMouseLeave={scheduleCloseRemainingPopover}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                  }}
-                >
-                  <p className="my-0 whitespace-nowrap font-['Inter'] text-xs font-bold leading-tight text-text-body">
-                    {remainingCount}+
-                  </p>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent
-                align="end"
-                sideOffset={4}
-                className="!w-auto max-w-40 rounded-md border border-dropdown-border bg-dropdown-bg p-1 shadow-perfect"
-                onMouseEnter={openRemainingPopover}
-                onMouseLeave={scheduleCloseRemainingPopover}
-              >
-                <div className="scrollbar-hide flex max-h-[176px] flex-col gap-1 overflow-auto">
-                  {files.slice(maxVisibleFiles).map((file) => {
-                    const isHovered = hoveredFilePath === file.filePath;
-                    return (
-                      <div
-                        key={file.filePath}
-                        className="flex cursor-pointer items-center gap-1 rounded-lg bg-tag-surface px-1 py-0.5 transition-colors duration-300 hover:bg-tag-surface-hover"
-                        onMouseEnter={() => setHoveredFilePath(file.filePath)}
-                        onMouseLeave={() =>
-                          setHoveredFilePath((prev) =>
-                            prev === file.filePath ? null : prev
-                          )
-                        }
-                      >
-                        <a
-                          href="#"
-                          className={cn(
-                            'flex h-6 w-6 cursor-pointer items-center justify-center rounded-md'
-                          )}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleRemoveFile(file.filePath);
-                            setIsRemainingOpen(false);
-                          }}
-                          title={isHovered ? 'Remove file' : file.fileName}
-                        >
-                          {isHovered ? (
-                            <X className="size-4 text-icon-secondary" />
-                          ) : (
-                            getFileIcon(file.fileName)
-                          )}
-                        </a>
-                        <p className="my-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-['Inter'] text-xs font-bold leading-tight text-text-body">
-                          {file.fileName}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
-          )}
-        </div>
-      )}
-
-      {/* Action Buttons */}
-      <div className="relative flex w-full items-center justify-between">
-        {/* Left: Add File Button */}
-        <div className="relative flex items-center">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="rounded-full"
-            onClick={onAddFile}
-            disabled={disabled || !privacy || useCloudModelInDev}
+              />
+            }
+            compact
+            side="top"
+            variant="instant"
           >
-            <Plus size={16} className="text-icon-primary" />
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              buttonContent="icon-only"
+              textWeight="bold"
+              buttonRadius="full"
+              variant="primary"
+              tone={
+                primaryAction === 'send' || primaryAction === 'resume'
+                  ? 'success'
+                  : 'default'
+              }
+              aria-label={primaryActionLabel}
+              aria-busy={taskControlLoading || undefined}
+              data-composer-primary-action={primaryAction}
+              onClick={handlePrimaryAction}
+              disabled={primaryActionDisabled}
+            >
+              <span
+                className="relative grid size-ds-icon-md place-items-center leading-none"
+                aria-hidden
+              >
+                <DsIcon
+                  icon={ArrowRight}
+                  data-composer-primary-icon="arrow"
+                  style={PRIMARY_ACTION_ICON_MOTION_STYLE}
+                  className={cn(
+                    PRIMARY_ACTION_ICON_MOTION_CLASS,
+                    showArrow
+                      ? primaryAction === 'send'
+                        ? '-rotate-90 opacity-100'
+                        : 'rotate-0 opacity-100'
+                      : 'rotate-0 opacity-0'
+                  )}
+                />
+                <DsIcon
+                  icon={Square}
+                  data-composer-primary-icon="pause"
+                  style={PRIMARY_ACTION_ICON_MOTION_STYLE}
+                  className={cn(
+                    PRIMARY_ACTION_ICON_MOTION_CLASS,
+                    primaryAction === 'pause'
+                      ? 'rotate-0 opacity-100'
+                      : 'rotate-90 opacity-0'
+                  )}
+                />
+                <DsIcon
+                  icon={Play}
+                  data-composer-primary-icon="play"
+                  style={PRIMARY_ACTION_ICON_MOTION_STYLE}
+                  className={cn(
+                    PRIMARY_ACTION_ICON_MOTION_CLASS,
+                    primaryAction === 'resume'
+                      ? 'rotate-0 opacity-100'
+                      : '-rotate-90 opacity-0'
+                  )}
+                />
+              </span>
+            </Button>
+          </TooltipSimple>
         </div>
-
-        {/* Right: Send Button */}
-        <Button
-          size="icon"
-          variant={value.trim().length > 0 ? 'success' : 'secondary'}
-          className="rounded-full"
-          onClick={handleSend}
-          disabled={disabled || value.trim().length === 0}
-        >
-          <ArrowRight
-            size={16}
-            className={cn(
-              'text-button-primary-icon-default transition-transform duration-200',
-              value.trim().length > 0 && 'rotate-[-90deg]'
-            )}
-          />
-          {/* Inner shadow highlight (from Figma design) */}
-          <div className="pointer-events-none absolute inset-0 shadow-[0px_1px_0px_0px_inset_rgba(255,255,255,0.33)]" />
-        </Button>
       </div>
     </div>
   );

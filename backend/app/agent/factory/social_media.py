@@ -12,26 +12,36 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 from camel.messages import BaseMessage
+from camel.toolkits import ToolkitMessageIntegration
 
 from app.agent.agent_model import agent_model
+from app.agent.factory.remote_sub_agent import (
+    attach_remote_sub_agent_if_enabled,
+)
 from app.agent.listen_chat_agent import logger
-from app.agent.prompt import SOCIAL_MEDIA_SYS_PROMPT
-from app.agent.utils import NOW_STR
+from app.agent.prompt import (
+    SOCIAL_MEDIA_SYS_PROMPT,
+    append_connected_app_mcp_notice,
+)
+from app.agent.toolkit.google_calendar_toolkit import GoogleCalendarToolkit
+from app.agent.toolkit.google_gmail_mcp_toolkit import GoogleGmailMCPToolkit
+from app.agent.toolkit.human_toolkit import HumanToolkit
+from app.agent.toolkit.linkedin_toolkit import LinkedInToolkit
+from app.agent.toolkit.memory_toolkit import add_memory_tools
+
+# TODO: Remove NoteTakingToolkit and use TerminalToolkit instead
+from app.agent.toolkit.note_taking_toolkit import NoteTakingToolkit
+from app.agent.toolkit.notion_mcp_toolkit import NotionMCPToolkit
+from app.agent.toolkit.reddit_toolkit import RedditToolkit
+from app.agent.toolkit.search_toolkit import SearchToolkit
+from app.agent.toolkit.skill_toolkit import SkillToolkit
+from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.twitter_toolkit import TwitterToolkit
+from app.agent.toolkit.whatsapp_toolkit import WhatsAppToolkit
+from app.agent.utils import agent_current_time
 from app.model.chat import Chat
 from app.service.task import Agents
 from app.utils.file_utils import get_working_directory
-from app.utils.toolkit.google_calendar_toolkit import GoogleCalendarToolkit
-from app.utils.toolkit.google_gmail_mcp_toolkit import GoogleGmailMCPToolkit
-from app.utils.toolkit.human_toolkit import HumanToolkit
-from app.utils.toolkit.linkedin_toolkit import LinkedInToolkit
-
-# TODO: Remove NoteTakingToolkit and use TerminalToolkit instead
-from app.utils.toolkit.note_taking_toolkit import NoteTakingToolkit
-from app.utils.toolkit.notion_mcp_toolkit import NotionMCPToolkit
-from app.utils.toolkit.reddit_toolkit import RedditToolkit
-from app.utils.toolkit.terminal_toolkit import TerminalToolkit
-from app.utils.toolkit.twitter_toolkit import TwitterToolkit
-from app.utils.toolkit.whatsapp_toolkit import WhatsAppToolkit
 
 
 async def social_media_agent(options: Chat):
@@ -45,6 +55,11 @@ async def social_media_agent(options: Chat):
         f"Creating social media agent for project: {options.project_id} "
         f"in directory: {working_directory}"
     )
+    message_integration = ToolkitMessageIntegration(
+        message_handler=HumanToolkit(
+            options.project_id, Agents.social_media_agent
+        ).send_message_to_user
+    )
     tools = [
         *WhatsAppToolkit.get_can_use_tools(options.project_id),
         *TwitterToolkit.get_can_use_tools(options.project_id),
@@ -52,11 +67,13 @@ async def social_media_agent(options: Chat):
         *RedditToolkit.get_can_use_tools(options.project_id),
         *await NotionMCPToolkit.get_can_use_tools(options.project_id),
         # *SlackToolkit.get_can_use_tools(options.project_id),
-        *await GoogleGmailMCPToolkit.
-        get_can_use_tools(options.project_id, options.get_bun_env()),
+        *await GoogleGmailMCPToolkit.get_can_use_tools(
+            options.project_id, options.get_bun_env()
+        ),
         *GoogleCalendarToolkit.get_can_use_tools(options.project_id),
-        *HumanToolkit.
-        get_can_use_tools(options.project_id, Agents.social_media_agent),
+        *HumanToolkit.get_can_use_tools(
+            options.project_id, Agents.social_media_agent
+        ),
         *TerminalToolkit(
             options.project_id,
             agent_name=Agents.social_media_agent,
@@ -68,29 +85,62 @@ async def social_media_agent(options: Chat):
             Agents.social_media_agent,
             working_directory=working_directory,
         ).get_tools(),
+        *SkillToolkit(
+            options.project_id,
+            Agents.social_media_agent,
+            working_directory=working_directory,
+            user_id=options.skill_config_user_id(),
+        ).get_tools(),
+        *SearchToolkit.get_can_use_tools(
+            options.project_id, agent_name=Agents.social_media_agent
+        ),
         # *DiscordToolkit(options.project_id).get_tools(),
         # *GoogleSuiteToolkit(options.project_id).get_tools(),
     ]
+    tool_names = [
+        WhatsAppToolkit.toolkit_name(),
+        TwitterToolkit.toolkit_name(),
+        LinkedInToolkit.toolkit_name(),
+        RedditToolkit.toolkit_name(),
+        NotionMCPToolkit.toolkit_name(),
+        GoogleGmailMCPToolkit.toolkit_name(),
+        GoogleCalendarToolkit.toolkit_name(),
+        HumanToolkit.toolkit_name(),
+        TerminalToolkit.toolkit_name(),
+        NoteTakingToolkit.toolkit_name(),
+        SkillToolkit.toolkit_name(),
+        SearchToolkit.toolkit_name(),
+    ]
+    add_memory_tools(
+        tools=tools,
+        tool_names=tool_names,
+        api_task_id=options.project_id,
+        agent_name=Agents.social_media_agent,
+    )
+    system_message = SOCIAL_MEDIA_SYS_PROMPT.format(
+        working_directory=working_directory,
+        now_str=agent_current_time(options),
+    )
+    system_message = append_connected_app_mcp_notice(system_message)
+    system_message = attach_remote_sub_agent_if_enabled(
+        options=options,
+        agent_name=Agents.social_media_agent,
+        working_directory=working_directory,
+        tools=tools,
+        tool_names=tool_names,
+        system_message=system_message,
+        local_tool_description=(
+            "local social, calendar, email, terminal, or search tools"
+        ),
+        message_integration=message_integration,
+    )
     return agent_model(
         Agents.social_media_agent,
         BaseMessage.make_assistant_message(
             role_name="Social Media Agent",
-            content=SOCIAL_MEDIA_SYS_PROMPT.format(
-                working_directory=working_directory, now_str=NOW_STR
-            ),
+            content=system_message,
         ),
         options,
         tools,
-        tool_names=[
-            WhatsAppToolkit.toolkit_name(),
-            TwitterToolkit.toolkit_name(),
-            LinkedInToolkit.toolkit_name(),
-            RedditToolkit.toolkit_name(),
-            NotionMCPToolkit.toolkit_name(),
-            GoogleGmailMCPToolkit.toolkit_name(),
-            GoogleCalendarToolkit.toolkit_name(),
-            HumanToolkit.toolkit_name(),
-            TerminalToolkit.toolkit_name(),
-            NoteTakingToolkit.toolkit_name(),
-        ],
+        tool_names=tool_names,
     )

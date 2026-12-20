@@ -1,10 +1,8 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
+[![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-[![][image-seperator]][eigent-site]
-
-### Eigent：全球首个多智能体工作流，释放卓越生产力
+### 打造属于你的 AI 工作空间，按你的方式运行
 
 <!-- SHIELD GROUP -->
 
@@ -23,28 +21,34 @@
 <hr/>
 <div align="center">
 
-[English](./README.md) · [Português](./README_PT-BR.md) · **简体中文** · [日本語](./README_JA.md) · [官方网站][eigent-site] · [文档][docs-site] · [反馈][github-issue-link]
+[官方网站][eigent-site] · [Eigent CLI](#eigent-cli) · [演示](#演示) · [文档][docs-site] · [反馈][github-issue-link]
+
+[English](./README.md) · [Português](./README_PT-BR.md) · **简体中文** · [日本語](./README_JA.md) · [Español](./README_ES.md) · [Deutsch](./README_DE.md)
 
 </div>
 <br/>
 
-**Eigent** 是全球首个 **多智能体工作流** 桌面应用程序，帮助您构建、管理和部署定制化的 AI 工作团队，将最复杂的工作流程转化为自动化任务。作为领先的开源 Cowork产品，Eigent融合了开源 Cowork 和AI驱动自动化的优势。
+**Eigent** 是一款开源Cowork 产品，让你在同一个工作空间里与 AI 智能体协作。你可以先用 **单智能体（Single Agent）** 查资料、编辑文件或调试代码。
 
-基于 [CAMEL-AI][camel-site] 广受赞誉的开源项目，我们的系统引入了 **多智能体工作流**，通过并行执行、定制化和隐私保护 **提升生产力**。
+遇到更复杂的任务时，切换到 **多智能体团队（Workforce）**。基于 [CAMEL-AI][camel-site] 构建的 Workforce 可以让不同的智能体并行收集资料、分析数据，再把结果整理成一份报告。
 
 ### ⭐ 100% 开源 - 🥇 本地部署 - 🏆 MCP 集成
 
+- ✅ **单智能体** - 与一个智能体协作完成具体任务
+- ✅ **多智能体团队** - 由多个智能体分工协作
 - ✅ **零配置** - 无需技术设置
-- ✅ **多智能体协作** - 处理复杂的多智能体工作流
-- ✅ **企业级功能** - SSO/访问控制
 - ✅ **本地部署**
 - ✅ **开源**
-- ✅ **支持自定义模型**
+- ✅ **自由选择模型** - 使用云端托管模型、自带 API 密钥（BYOK）或在本地运行模型
 - ✅ **MCP 集成**
+- ✅ **技能集成**
+- ✅ **内置浏览器与终端工具包**
+- ⏳ **团队功能** - 即将推出
+- ✅ **企业版功能** - 单点登录（SSO）、访问控制、监控、评估和定制环境搭建服务
 
 <br/>
 
-[![][image-join-us]][join-us]
+[![加入 Eigent 团队][image-join-us]][join-us]
 
 <details>
 <summary><kbd>目录</kbd></summary>
@@ -52,27 +56,23 @@
 #### 目录
 
 - [🚀 快速开始 - 开源 Cowork](#-快速开始---开源 Cowork)
-  - [☁️ 云版本](#️-云版本)
-  - [🏠 自托管（社区版）](#-自托管社区版)
-  - [🏢 企业版](#-企业版)
-- [✨ 核心功能 - 开源 Cowork](#-核心功能---开源 Cowork)
-  - [🏭 工作流](#-工作流)
-  - [🧠 全面模型支持](#-全面模型支持)
-  - [🔌 MCP 工具集成](#-mcp-工具集成)
-  - [✋ 人工介入](#-人工介入)
-  - [👐 100% 开源](#-100-开源)
-- [🧩 使用案例 - 开源 Cowork](#-使用案例---开源 Cowork)
-- [🛠️ 技术栈](#️-技术栈)
-  - [后端](#后端)
-  - [前端](#前端)
+  - [☁️ 云版本](#%EF%B8%8F-%E4%BA%91%E7%89%88%E6%9C%AC)
+  - [🏠 自托管（社区版）](#-%E8%87%AA%E6%89%98%E7%AE%A1%E7%A4%BE%E5%8C%BA%E7%89%88)
+  - [🏢 企业版](#-%E4%BC%81%E4%B8%9A%E7%89%88)
+- [Eigent CLI](#eigent-cli)
+- [核心功能](#核心功能)
+- [演示](#演示)
+- [🛠️ 技术栈](#%EF%B8%8F-%E6%8A%80%E6%9C%AF%E6%A0%88)
+  - [后端](#%E5%90%8E%E7%AB%AF)
+  - [前端](#%E5%89%8D%E7%AB%AF)
 - [🌟 保持领先 - 开源 Cowork](#保持领先---开源 Cowork)
 - [🗺️ 路线图 - 开源 Cowork](#️-路线图---开源 Cowork)
-- [📖 贡献](#-贡献)
-  - [核心贡献者](#核心贡献者)
-  - [杰出大使](#杰出大使)
-- [生态系统](#生态系统)
-- [📄 开源许可证](#-开源许可证)
-- [🌐 社区与联系](#-社区与联系)
+- [📖 贡献](#-%E8%B4%A1%E7%8C%AE)
+  - [贡献者](#贡献者)
+  - [杰出大使](#%E6%9D%B0%E5%87%BA%E5%A4%A7%E4%BD%BF)
+- [生态系统](#%E7%94%9F%E6%80%81%E7%B3%BB%E7%BB%9F)
+- [📄 开源许可证](#-%E5%BC%80%E6%BA%90%E8%AE%B8%E5%8F%AF%E8%AF%81)
+- [🌐 社区与联系](#-%E7%A4%BE%E5%8C%BA%E4%B8%8E%E8%81%94%E7%B3%BB)
 
 ####
 
@@ -91,10 +91,6 @@
 - **即时访问** - 几分钟内开始构建多智能体工作流。
 - **托管基础设施** - 我们负责扩展、更新和维护。
 - **优先支持** - 订阅后获得工程团队的优先协助。
-
-<br/>
-
-[![image-public-beta]][eigent-download]
 
 <div align="right">
 <a href="https://www.eigent.ai">Get started at Eigent.ai →</a>
@@ -140,164 +136,145 @@ uv sync
 
 ### 🏢 企业版
 
-适合需要最高安全性、定制化和控制的组织：
+我们可以根据企业的实际工作流程搭建定制环境，用于测试和评估智能体。
 
-- **商业许可证** - [查看许可证 →](LICENSE)
-- **独家功能**（如 SSO 和定制开发）
+- **企业版功能** - 单点登录（SSO）、访问控制、监控、评估和定制环境搭建服务
 - **可扩展的企业部署**
 - **协商的 SLA** 和实施服务
 
-📧 更多详情，请联系 [info@eigent.ai](mailto:info@eigent.ai)。
+📧 如需了解更多详情，请[联系我们的销售团队](https://www.eigent.ai/contact-sales)。
 
-## **✨ 核心功能 - 开源 Cowork**
+## Eigent CLI
 
-通过 Eigent 开源 Cowork的强大功能释放卓越生产力的全部潜力——专为无缝集成、智能任务执行和无边界自动化而设计。
+关掉桌面应用后，也能在终端运行任务。Eigent 会在后台启动，并在终端实时显示进度。
 
-### 🏭 工作流
+**安装 CLI。** 先启动一次 [Eigent 桌面应用][eigent-download]。在 macOS 或 Linux 上运行以下命令，按提示设置 PATH。使用 [Windows](docs/cli.md#with-the-desktop-app) 或想[从源码安装](docs/cli.md#without-the-desktop-app)时，请参阅 CLI 指南。
 
-部署一支专业 AI 智能体团队，协作解决复杂任务。Eigent 开源 Cowork动态分解任务并激活多个智能体 **并行工作**。
+```bash
+~/.eigent/bin/eigent install-path
+```
 
-Eigent 预定义了以下智能体工作者：
+**运行第一个任务。** [配置模型](docs/cli.md#with-no-app-open)后退出桌面应用，在代码仓库目录打开一个新终端。
 
-- **开发智能体**：编写和执行代码，运行终端命令。
-- **搜索智能体**：搜索网络并提取内容。
-- **文档智能体**：创建和管理文档。
-- **多模态智能体**：处理图像和音频。
+```bash
+eigent run "列出 TODO" --space .
+```
 
-![Workforce](https://eigent-ai.github.io/.github/assets/gif/feature_dynamic_workforce.gif)
+`--space .` 指定当前目录为工作目录。默认由单个智能体执行任务，加上 `--mode workforce` 即可让多个智能体分工协作。
 
-<br/>
+**配合桌面应用使用。** 打开**设置 → 通用 → 命令行访问**，重启应用。运行 `eigent tasks` 查看活跃任务，再用 `eigent follow TASK_ID` 跟踪其中一个任务的进度。
 
-### 🧠 全面模型支持
+[CLI 指南](docs/cli.md) · [权限](docs/cli.md#permissions-and-protected-files) · [JSON 输出和退出码](docs/cli.md#scripts)
 
-使用您偏好的模型本地部署 Eigent 开源 Cowork桌面应用。
+## 核心功能
 
-![Model](https://eigent-ai.github.io/.github/assets/gif/feature_local_model.gif)
+Eigent 完全开源。你可以[查看源码][eigent-github]，也可以[自行部署](https://www.eigent.ai/docs/self-hosting)。
 
-<br/>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="新会话中已选择单智能体模式"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">单智能体</a></strong>
+      <br>让一个智能体对比文件并总结改动。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="会话中生成的报告和电子表格"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">多智能体团队</a></strong>
+      <br>让多个智能体分别收集资料、分析数据，再汇总结果。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="每周竞品简报及运行记录"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">自动化</a></strong>
+      <br>定时生成周报，或通过 Webhook 触发任务。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="已安装的技能及智能体访问权限"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">技能</a></strong>
+      <br>将工作流程保存为技能，指定哪些智能体可以使用。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="从本地文件夹创建空间"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">本地工作空间</a></strong>
+      <br>使用本地文件夹创建空间，设置智能体的操作权限。</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="模型提供商和默认模型设置"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">模型选择</a></strong>
+      <br>使用自己的 API 密钥连接云端模型，或通过 Ollama 运行本地模型。</p>
+    </td>
+  </tr>
+</table>
 
-### 🔌 MCP 工具集成
+## 演示
 
-Eigent 内置大量 **模型上下文协议（MCP）** 工具（用于网页浏览、代码执行、Notion、Google 套件、Slack 等），并允许您 **安装自己的工具**。为智能体配备适合您场景的工具——甚至集成内部 API 或自定义功能——以增强其能力。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video"><img src="https://cdn.eigent.ai/usecase/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/assets/monthly_dev_reports_automated_eigent_with_deepseek_v4_pro_via_ollama.png" alt="用拉取请求生成开发月报"></a>
+      <p><strong>用拉取请求生成开发月报</strong>
+      <br><a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama">看教程</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video"><img src="https://cdn.eigent.ai/usecase/eigent-gemini-managed-agents/assets/eigent-gemini-managed-agents.png" alt="排查 CI 测试失败的原因"></a>
+      <p><strong>排查 CI 测试失败的原因</strong>
+      <br><a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents">看教程</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/organize-desktop-files/video"><img src="https://cdn.eigent.ai/usecase/organize-desktop-files/assets/cowork_organise_folder.png" alt="整理桌面文件"></a>
+      <p><strong>整理桌面文件</strong>
+      <br><a href="https://www.eigent.ai/use-cases/organize-desktop-files/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/organize-desktop-files">看教程</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video"><img src="https://cdn.eigent.ai/usecase/ticket-management-system-integration-and-reporting/assets/ticket_management_system_integration_and_reporting.png" alt="将工单数据整理成图表"></a>
+      <p><strong>将工单数据整理成图表</strong>
+      <br><a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting">看教程</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video"><img src="https://cdn.eigent.ai/usecase/build-10-cny-horse-themed-html5-games/assets/build_10_cny_horse_themed_html5_games.png" alt="制作 10 款春节 HTML5 游戏"></a>
+      <p><strong>制作 10 款春节 HTML5 游戏</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games">看教程</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video"><img src="https://cdn.eigent.ai/usecase/build-3d-snow-bros-platformer-gemini/assets/build_3d_snow_bros_platformer_gemini.png" alt="开发 3D 平台跳跃游戏"></a>
+      <p><strong>开发 3D 平台跳跃游戏</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video">▶ 看视频</a> · <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini">看教程</a></p>
+    </td>
+  </tr>
+</table>
 
-![MCP](https://eigent-ai.github.io/.github/assets/gif/feature_add_mcps.gif)
-
-<br/>
-
-### ✋ 人工介入
-
-如果任务卡住或遇到不确定性，Eigent 会自动请求人工输入。
-
-![Human-in-the-loop](https://eigent-ai.github.io/.github/assets/gif/feature_human_in_the_loop.gif)
-
-<br/>
-
-### 👐 100% 开源
-
-Eigent 完全开源。您可以下载、检查和修改代码，确保透明度并促进多智能体创新的社区驱动生态系统。
-
-![Opensource][image-opensource]
-
-<br/>
-
-## 🧩 使用案例 - 开源 Cowork
-
-了解全球开发者如何利用 Eigent 的开源 Cowork能力，在各行各业自动化复杂工作流程并提升生产力。
-
-### 1. 棕榈泉网球旅行行程与 Slack 摘要 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTM0MzUxNTEzMzctNzExMyI.aIeysw.MUeG6ZcBxI1GqvPDvn4dcv-CDWw__1753435151337-7113)
-
-<details>
-<summary><strong>提示：</strong> <kbd>我们是两个网球爱好者，想去观看 2026 年棕榈泉的网球比赛... <kbd></summary>
-<br>
-我们是两个网球爱好者，想去观看 2026 年棕榈泉的网球比赛。我住在旧金山——请准备一个详细的行程，包括航班、酒店、为期 3 天的活动安排——围绕半决赛/决赛的时间。我们喜欢徒步、素食和 Spa。预算为 5,000 美元。行程应是一个详细的时间表，包括时间、活动、费用、其他细节，以及购买门票/预订的链接（如适用）。完成后，请生成一份关于此次旅行的 HTML 报告；编写此计划的摘要，并将文本摘要和报告 HTML 链接发送到 Slack #tennis-trip-sf 频道。
-</details>
-
-<br>
-
-### 2. 从 CSV 银行数据生成 Q2 报告 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTM1MjY4OTE4MDgtODczOSI.aIjJmQ.WTdoX9mATwrcBr_w53BmGEHPo8U__1753526891808-8739)
-
-<details>
-<summary><strong>提示：</strong> <kbd>请根据我桌面上的银行转账记录文件 bank_transacation.csv... <kbd></summary>
-<br>
-请根据我桌面上的银行转账记录文件 bank_transacation.csv，帮我准备一份 Q2 财务报表，生成带图表的 HTML 报告，向投资者展示我们的支出情况。
-</details>
-
-<br>
-
-### 3. 英国医疗市场调研报告自动化 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTMzOTM1NTg3OTctODcwNyI.aIey-Q.Jh9QXzYrRYarY0kz_qsgoj3ewX0__1753393558797-8707)
-
-<details>
-<summary><strong>提示：</strong> <kbd>分析英国医疗保健行业以支持我下一家公司的规划... <kbd></summary>
-<br>
-分析英国医疗保健行业以支持我下一家公司的规划。提供全面的市场概览，包括当前趋势、增长预测和相关法规。识别市场中5-10个主要机会、缺口或服务不足的细分领域。将所有发现整理成结构清晰、专业的HTML报告。完成后，向Slack的#eigentr-product-test频道发送消息，以便与团队成员对齐报告内容。。
-</details>
-
-<br>
-
-### 4. 德国电动滑板市场可行性 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTM2NTI4MjY3ODctNjk2Ig.aIjGiA.t-qIXxk_BZ4ENqa-yVIm0wMVyXU__1753652826787-696)
-
-<details>
-<summary><strong>提示：</strong> <kbd>我们是一家生产高端电动滑板的公司... <kbd></summary>
-<br>
-我们是一家生产高端电动滑板的公司，正在考虑进入德国市场。请为我准备一份详细的市场进入可行性报告。报告需涵盖以下方面：1. 市场规模与法规；2. 消费者画像；3. 渠道与分销；4. 成本与定价；5. 综合报告与演示。
-</details>
-
-<br>
-
-### 5. 多智能体产品发布的 SEO 审计 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTM2OTk5NzExNDQtNTY5NiI.aIex0w.jc_NIPmfIf9e3zGt-oG9fbMi3K4__1753699971144-5696)
-
-<details>
-<summary><strong>提示：</strong> <kbd>为了支持我们新的多智能体产品发布... <kbd></summary>
-<br>
-为了支持我们新的多智能体产品发布，请对我们的官方网站 (https://www.camel-ai.org/) 进行全面的 SEO 审计，并提供带有可操作建议的详细优化报告。
-</details>
-
-<br>
-
-### 6. 识别下载文件夹中的重复文件 [回放 ▶️](https://www.eigent.ai/download?share_token=IjE3NTM3NjAzODgxNzEtMjQ4Ig.aIhKLQ.epOG--0Nj0o4Bqjtdqm9OZdaqRQ__1753760388171-248)
-
-<details>
-<summary><strong>提示：</strong> <kbd>我的 Documents 目录中有一个名为 mydocs 的文件夹... <kbd></summary>
-<br>
-我的 Documents 目录中有一个名为 mydocs 的文件夹。请扫描并识别所有完全或近似重复的文件——包括内容相同、文件大小或格式相同的文件（即使文件名或扩展名不同）。清晰列出它们，按相似性分组。
-</details>
-
-<br>
-
-### 7. 添加签名到 PDF [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTQwOTU0ODM0NTItNTY2MSI.aJCHrA.Mg5yPOFqj86H_GQvvRNditzepXc__1754095483452-5661)
-
-<details>
-<summary><strong>提示:</strong> <kbd>请将此签名图片添加到 PDF 中的签名区域 ... <kbd></summary>
-<br>
-请将此签名图片添加到 PDF 中的签名区域。你可以安装命令行工具 “tesseract”（该工具通过 OCR 技术可可靠定位“签名区域”），以帮助完成此任务。
-</details>
-
-<br>
+[探索更多使用案例 →](https://www.eigent.ai/use-cases)
 
 ## 🛠️ 技术栈
 
-Eigent 开源 Cowork桌面应用基于现代、可靠的技术构建，确保可扩展性、性能和可扩展性。
-
 ### 后端
 
-- **框架：** FastAPI
-- **包管理器：** uv
-- **异步服务器：** Uvicorn
-- **认证：** OAuth 2.0, Passlib
-- **多智能体框架：** CAMEL
+- **智能体运行环境** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **本地存储** — SQLite
+- **Python 包管理** — uv
+- **自托管服务端** — FastAPI, SQLModel, PostgreSQL
+- **服务端认证** — OAuth 2.0, PyJWT, Passlib
 
 ### 前端
 
-- **框架：** React
-- **桌面应用框架：** Electron
-- **语言：** TypeScript
-- **UI：** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **状态管理：** Zustand
-- **流程编辑器：** React Flow
+- **桌面应用** — Electron
+- **界面** — React, TypeScript, Vite
+- **UI 组件** — Tailwind CSS, Radix UI, Lucide React
+- **动画** — Motion, Framer Motion
+- **客户端状态** — Zustand
+- **自动化数据与缓存** — TanStack Query
 
 ## 🌟 保持领先 - 开源 Cowork
 
-> \[!重要]
+> [!重要]
 >
 > **给 Eigent 加星标**，您将通过 GitHub 及时收到所有发布通知 ⭐️
 
@@ -321,13 +298,13 @@ Eigent 开源 Cowork桌面应用基于现代、可靠的技术构建，确保可
 
 我们相信通过开源 Cowork建立信任。您的创意贡献将推动 `Eigent` 的创新。探索我们的 GitHub 问题与项目，加入我们 🤝❤️ [贡献指南][contribution-link]
 
-## Contributors
+## 贡献者
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Eigent 贡献者" />
 </a>
 
-Made with [contrib.rocks](https://contrib.rocks).
+贡献者图片由 [contrib.rocks](https://contrib.rocks) 生成。
 
 <br>
 
@@ -356,51 +333,40 @@ Eigent 基于 [CAMEL-AI.org][camel-ai-org-github] 的研究和基础设施构建
 </div>
 
 <!-- LINK GROUP -->
-<!-- Social -->
 
-[discord-url]: https://discord.com/invite/CNcNpquyDc
-[discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
-[built-with-camel]: https://img.shields.io/badge/-Built--with--CAMEL-4C19E8.svg?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQ4IiBoZWlnaHQ9IjI3MiIgdmlld0JveD0iMCAwIDI0OCAyNzIiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGQ9Ik04LjgzMTE3IDE4LjU4NjVMMCAzMC44MjY3QzUuNDY2OTIgMzUuMDQzMiAxNS4xMzkxIDM4LjgyNTggMjQuODExNCAzNi4yOTU5QzMwLjY5ODggNDAuOTM0MSAzOS42NzAyIDQwLjIzMTMgNDQuMTU1OSA0MC4wOTA4QzQzLjQ1NSA0Ny4zOTk0IDQyLjQ3MzcgNzAuOTU1OCA0NC4xNTU5IDEwNi43MTJDNDUuODM4IDE0Mi40NjggNzEuNzcwOCAxNjYuODY4IDg0LjUyNjkgMTc0LjU5OEw3Ni4wMDAyIDIyMEw4NC41MjY5IDI3MkgxMDguOTE4TDk4LjAwMDIgMjIwTDEwOC45MTggMTc0LjU5OEwxMjkuOTQ0IDI3MkgxNTQuNzU2TDEzNC4xNSAxNzQuNTk4SDE4Ny4xMzdMMTY2LjUzMSAyNzJIMTkxLjc2M0wyMTIuMzY5IDE3NC41OThMMjI2IDIyMEwyMTIuMzY5IDI3MkgyMzcuNjAxTDI0OC4wMDEgMjIwTDIzNy4xOCAxNzQuNTk4QzIzOS4yODMgMTY5LjExNyAyNDAuNDAxIDE2Ni45NzYgMjQxLjgwNiAxNjEuMTA1QzI0OS4zNzUgMTI5LjQ4MSAyMzUuMDc3IDEwMy45MDEgMjI2LjY2NyA5NC40ODRMMjA2LjQ4MSA3My44MjNDMTk3LjY1IDY0Ljk2ODMgMTgyLjUxMSA2NC41NDY3IDE3Mi44MzkgNzIuNTU4MUMxNjUuNzI4IDc4LjQ0NzcgMTYxLjcwMSA3OC43NzI3IDE1NC43NTYgNzIuNTU4MUMxNTEuODEyIDcwLjAyODEgMTQ0LjUzNSA2MS40ODg5IDEzNC45OTEgNTMuNTgzN0MxMjUuMzE5IDQ1LjU3MjMgMTA4LjQ5NyA0OC45NDU1IDEwMi4xODkgNTUuNjkxOUw3My41OTMxIDg0LjM2NDRWNy42MjM0OUw3OS4xMjczIDBDNjAuOTA0MiAzLjY1NDMzIDIzLjgwMjEgOS41NjMwOSAxOS43NjUgMTAuNTc1MUMxNS43Mjc5IDExLjU4NyAxMC43OTM3IDE2LjMzNzcgOC44MzExNyAxOC41ODY1WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTQzLjIwMzggMTguNzE4N0w0OS4wOTEyIDEzLjA0OTNMNTQuOTc4NyAxOC43MTg3TDQ5LjA5MTIgMjQuODI0Mkw0My4yMDM4IDE4LjcxODdaIiBmaWxsPSIjNEMxOUU4Ii8+Cjwvc3ZnPgo=
-[eigent-github]: https://github.com/eigent-ai/eigent
-[github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[camel-ai-org-github]: https://github.com/camel-ai
-[camel-github]: https://github.com/camel-ai/camel
-[eigent-github]: https://github.com/eigent-ai/eigent
-[contribution-link]: https:/github.com/eigent-ai/eigent/blob/master/CONTRIBUTING.md
-[social-x-link]: https://x.com/Eigent_AI
-[social-x-shield]: https://img.shields.io/badge/-%40Eigent_AI-white?labelColor=gray&logo=x&logoColor=white&style=plastic
-[reddit-url]: https://www.reddit.com/r/CamelAI/
-[reddit-image]: https://img.shields.io/reddit/subreddit-subscribers/CamelAI?style=plastic&logo=reddit&label=r%2FCAMEL&labelColor=white
-[wechat-url]: https://ghli.org/camel/wechat.png
-[wechat-image]: https://img.shields.io/badge/WeChat-CamelAIOrg-brightgreen?logo=wechat&logoColor=white
-[sponsor-link]: https://github.com/sponsors/camel-ai
-[sponsor-shield]: https://img.shields.io/badge/-Sponsor%20CAMEL--AI-1d1d1d?logo=github&logoColor=white&style=plastic
-[eigent-download]: https://www.eigent.ai/download
-[download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
-[join-us]: https://eigent-ai.notion.site/eigent-ai-careers
-[join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
+<!-- Social -->
 
 <!-- camel & eigent -->
 
-[camel-site]: https://www.camel-ai.org
-[eigent-site]: https://www.eigent.ai
-[docs-site]: https://docs.eigent.ai
-[github-issue-link]: https://github.com/eigent-ai/eigent/issues
-
 <!-- marketing -->
-
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
-[image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
-[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-wechat]: https://eigent-ai.github.io/.github/assets/wechat.png
-[image-join-us]: https://camel-ai.github.io/camel_asset/graphics/join_us.png
 
 <!-- feature -->
 
-[image-workforce]: https://eigent-ai.github.io/.github/assets/feature_dynamic_workforce.gif
-[image-human-in-the-loop]: https://eigent-ai.github.io/.github/assets/feature_human_in_the_loop.gif
-[image-customise-workers]: https://eigent-ai.github.io/.github/assets/feature_customise_workers.gif
-[image-add-mcps]: https://eigent-ai.github.io/.github/assets/feature_add_mcps.gif
-[image-local-model]: https://eigent-ai.github.io/.github/assets/feature_local_model.gif
+[built-with-camel]: https://img.shields.io/badge/-Built--with--CAMEL-4C19E8.svg?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQ4IiBoZWlnaHQ9IjI3MiIgdmlld0JveD0iMCAwIDI0OCAyNzIiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGQ9Ik04LjgzMTE3IDE4LjU4NjVMMCAzMC44MjY3QzUuNDY2OTIgMzUuMDQzMiAxNS4xMzkxIDM4LjgyNTggMjQuODExNCAzNi4yOTU5QzMwLjY5ODggNDAuOTM0MSAzOS42NzAyIDQwLjIzMTMgNDQuMTU1OSA0MC4wOTA4QzQzLjQ1NSA0Ny4zOTk0IDQyLjQ3MzcgNzAuOTU1OCA0NC4xNTU5IDEwNi43MTJDNDUuODM4IDE0Mi40NjggNzEuNzcwOCAxNjYuODY4IDg0LjUyNjkgMTc0LjU5OEw3Ni4wMDAyIDIyMEw4NC41MjY5IDI3MkgxMDguOTE4TDk4LjAwMDIgMjIwTDEwOC45MTggMTc0LjU5OEwxMjkuOTQ0IDI3MkgxNTQuNzU2TDEzNC4xNSAxNzQuNTk4SDE4Ny4xMzdMMTY2LjUzMSAyNzJIMTkxLjc2M0wyMTIuMzY5IDE3NC41OThMMjI2IDIyMEwyMTIuMzY5IDI3MkgyMzcuNjAxTDI0OC4wMDEgMjIwTDIzNy4xOCAxNzQuNTk4QzIzOS4yODMgMTY5LjExNyAyNDAuNDAxIDE2Ni45NzYgMjQxLjgwNiAxNjEuMTA1QzI0OS4zNzUgMTI5LjQ4MSAyMzUuMDc3IDEwMy45MDEgMjI2LjY2NyA5NC40ODRMMjA2LjQ4MSA3My44MjNDMTk3LjY1IDY0Ljk2ODMgMTgyLjUxMSA2NC41NDY3IDE3Mi44MzkgNzIuNTU4MUMxNjUuNzI4IDc4LjQ0NzcgMTYxLjcwMSA3OC43NzI3IDE1NC43NTYgNzIuNTU4MUMxNTEuODEyIDcwLjAyODEgMTQ0LjUzNSA2MS40ODg5IDEzNC45OTEgNTMuNTgzN0MxMjUuMzE5IDQ1LjU3MjMgMTA4LjQ5NyA0OC45NDU1IDEwMi4xODkgNTUuNjkxOUw3My41OTMxIDg0LjM2NDRWNy42MjM0OUw3OS4xMjczIDBDNjAuOTA0MiAzLjY1NDMzIDIzLjgwMjEgOS41NjMwOSAxOS43NjUgMTAuNTc1MUMxNS43Mjc5IDExLjU4NyAxMC43OTM3IDE2LjMzNzcgOC44MzExNyAxOC41ODY1WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTQzLjIwMzggMTguNzE4N0w0OS4wOTEyIDEzLjA0OTNMNTQuOTc4NyAxOC43MTg3TDQ5LjA5MTIgMjQuODI0Mkw0My4yMDM4IDE4LjcxODdaIiBmaWxsPSIjNEMxOUU4Ii8+Cjwvc3ZnPgo=
+[camel-ai-org-github]: https://github.com/camel-ai
+[camel-github]: https://github.com/camel-ai/camel
+[camel-site]: https://www.camel-ai.org
+[contribution-link]: https:/github.com/eigent-ai/eigent/blob/master/CONTRIBUTING.md
+[discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
+[discord-url]: https://discord.com/invite/CNcNpquyDc
+[docs-site]: https://www.eigent.ai/docs
+[download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
+[eigent-download]: https://www.eigent.ai/download
+[eigent-github]: https://github.com/eigent-ai/eigent
+[eigent-site]: https://www.eigent.ai
+[github-issue-link]: https://github.com/eigent-ai/eigent/issues
+[github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
+[image-head]: ./docs/assets/workspace.png
+[image-join-us]: ./docs/assets/careers.webp
+[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
+[image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
+[join-us]: https://www.eigent.ai/careers
+[join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
+[reddit-image]: https://img.shields.io/reddit/subreddit-subscribers/CamelAI?style=plastic&logo=reddit&label=r%2FCAMEL&labelColor=white
+[reddit-url]: https://www.reddit.com/r/CamelAI/
+[social-x-link]: https://x.com/Eigent_AI
+[social-x-shield]: https://img.shields.io/badge/-%40Eigent_AI-white?labelColor=gray&logo=x&logoColor=white&style=plastic
+[sponsor-link]: https://github.com/sponsors/camel-ai
+[sponsor-shield]: https://img.shields.io/badge/-Sponsor%20CAMEL--AI-1d1d1d?logo=github&logoColor=white&style=plastic
+[wechat-image]: https://img.shields.io/badge/WeChat-CamelAIOrg-brightgreen?logo=wechat&logoColor=white
+[wechat-url]: https://ghli.org/camel/wechat.png

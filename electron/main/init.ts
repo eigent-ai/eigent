@@ -22,22 +22,37 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
+import {
+  backendExitMessage,
+  lastPythonException,
+} from './utils/backendStartupError';
+import { writeCliLauncher } from './utils/cliLauncher';
 import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
 import {
+  ensureBackendVenvAtUserPath,
+  ensureTerminalVenvAtUserPath,
+  findNodejsWheelBinPath,
+  findNodejsWheelNpmPath,
   getBackendPath,
   getBinaryPath,
+  getBundledGitPath,
   getCachePath,
   getPrebuiltPythonDir,
-  getPrebuiltVenvPath,
   getUvEnv,
   getVenvPath,
+  getVenvPythonPath,
   isBinaryExists,
   killProcessByName,
 } from './utils/process';
 
 const execAsync = promisify(exec);
 
-const DEFAULT_SERVER_URL = 'https://dev.eigent.ai/api';
+const DEFAULT_SERVER_URL = 'https://dev.eigent.ai';
+// Starts after the backend process is spawned; uv/Python dependency repair runs before this.
+const BACKEND_READY_TIMEOUT_MS = 5 * 60 * 1000;
+const BACKEND_HEALTH_CHECK_INTERVAL_MS = 1000;
+const BACKEND_HEALTH_REQUEST_TIMEOUT_MS = 1000;
+const BACKEND_INITIAL_HEALTH_DELAY_MS = 2000;
 
 function readEnvValue(filePath: string, key: string): string | undefined {
   try {
@@ -78,9 +93,8 @@ function buildLocalServerUrl(proxyUrl: string | undefined): string | undefined {
   if (!proxyUrl) return undefined;
   const trimmed = proxyUrl.trim().replace(/\/+$/, '');
   if (!trimmed) return undefined;
-  // Avoid double /api suffix
-  if (trimmed.endsWith('/api')) return trimmed;
-  return `${trimmed}/api`;
+  // Keep SERVER_URL as host/base only; API version belongs to concrete endpoints.
+  return trimmed.replace(/\/api\/v[12]$/i, '');
 }
 
 // helper function to get main window
@@ -187,13 +201,17 @@ export async function checkToolInstalled() {
 // }
 
 export async function startBackend(
-  setPort?: (port: number) => void
+  setPort?: (port: number) => void,
+  extraEnv: Record<string, string> = {}
 ): Promise<any> {
   console.log('start fastapi');
   const uv_path = await getBinaryPath('uv');
   const backendPath = getBackendPath();
   const userData = app.getPath('userData');
   const currentVersion = app.getVersion();
+  // On the first launch of a version this copies the bundled runtime to
+  // ~/.eigent/venvs. It takes a while, so wait for it without blocking.
+  await ensureBackendVenvAtUserPath(currentVersion);
   const venvPath = getVenvPath(currentVersion);
   console.log('userData', userData);
   console.log('Using venv path:', venvPath);
@@ -268,9 +286,8 @@ export async function startBackend(
     }
   }
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
-  if (!resolvedServerUrl && devServerUrl) {
-    const devEnvPath = path.join(app.getAppPath(), '.env.development');
+  const devEnvPath = path.join(app.getAppPath(), '.env.development');
+  if (!resolvedServerUrl && fs.existsSync(devEnvPath)) {
     const devProxyEnabled =
       readEnvValue(devEnvPath, 'VITE_USE_LOCAL_PROXY') === 'true';
     const devProxyUrl = readEnvValue(devEnvPath, 'VITE_PROXY_URL');
@@ -283,6 +300,15 @@ export async function startBackend(
           `VITE_USE_LOCAL_PROXY is true in ${devEnvPath} but VITE_PROXY_URL is empty or invalid, ignoring`
         );
       }
+    }
+  }
+
+  // In dev mode, also check .env.development for SERVER_URL
+  if (!resolvedServerUrl && fs.existsSync(devEnvPath)) {
+    const devFileServerUrl = readEnvValue(devEnvPath, 'SERVER_URL');
+    if (devFileServerUrl) {
+      resolvedServerUrl = devFileServerUrl;
+      resolvedSource = `dev env file SERVER_URL (${devEnvPath})`;
     }
   }
 
@@ -304,14 +330,41 @@ export async function startBackend(
     `Backend SERVER_URL resolved to: ${serverUrl} (source: ${resolvedSource})`
   );
 
+  // Ensure prebuilt terminal venv is copied to ~/.eigent/venvs for terminal toolkit
+  await ensureTerminalVenvAtUserPath(currentVersion);
+
+  // Add nodejs-wheel paths for browser toolkit (needs npm, npx, and node)
+  const npmWrapperDir = findNodejsWheelNpmPath(venvPath);
+  const nodejsWheelBin = findNodejsWheelBinPath(venvPath);
+  const bundledGitPath = getBundledGitPath();
+  const pathEnv = process.env.PATH || '';
+  const pathParts: string[] = [];
+  if (bundledGitPath) {
+    pathParts.push(path.dirname(bundledGitPath));
+    log.info(`[BACKEND] Using bundled Git: ${bundledGitPath}`);
+  }
+  if (npmWrapperDir) pathParts.push(npmWrapperDir);
+  if (nodejsWheelBin && nodejsWheelBin !== npmWrapperDir) {
+    pathParts.push(nodejsWheelBin);
+  }
+  const updatedPath =
+    pathParts.length > 0
+      ? pathParts.join(path.delimiter) + path.delimiter + pathEnv
+      : pathEnv;
+
   const env = {
     ...process.env,
     ...uvEnv,
     ...proxyEnv,
     SERVER_URL: serverUrl,
+    EIGENT_RUNTIME: 'electron',
+    EIGENT_APP_VERSION: currentVersion,
     PYTHONIOENCODING: 'utf-8',
     PYTHONUNBUFFERED: '1',
     npm_config_cache: npmCacheDir,
+    PATH: updatedPath,
+    ...(bundledGitPath ? { EIGENT_BUNDLED_GIT: bundledGitPath } : {}),
+    ...extraEnv,
   };
 
   const displayFilteredLogs = (data: String) => {
@@ -332,21 +385,35 @@ export async function startBackend(
     }
   };
 
+  const pythonPath = getVenvPythonPath(venvPath);
+  try {
+    // Keeps `~/.eigent/bin/eigent` pointing at this version's Python and
+    // backend. Optional: the app works the same without it.
+    const launcher = writeCliLauncher({ pythonPath, backendPath });
+    if (launcher) log.info(`[CLI] Launcher written: ${launcher}`);
+  } catch (launcherError) {
+    log.warn('[CLI] Could not write the eigent launcher:', launcherError);
+  }
+  // Use venv's python directly when venv exists (avoids uv run hang in some terminals/Electron spawn).
+  // Packaged: always direct. Dev: use direct when venv exists, else uv run for first-time sync.
+  const venvExists = fs.existsSync(path.join(venvPath, 'pyvenv.cfg'));
+  const useDirectPython = app.isPackaged || venvExists;
+
   return new Promise(async (resolve, reject) => {
-    log.info(
-      `Spawning backend process: ${uv_path} run uvicorn main:api --port ${port} --loop asyncio`
-    );
+    const spawnCmd = useDirectPython
+      ? `${pythonPath} -m uvicorn main:api --port ${port} --loop asyncio`
+      : `${uv_path} run python -m uvicorn main:api --port ${port} --loop asyncio`;
+    log.info(`Spawning backend process: ${spawnCmd}`);
     log.info(`Backend working directory: ${backendPath}`);
-    log.info(`Using venv: ${venvPath}`);
 
     try {
-      const { stdout: uvVersion } = await execAsync(`${uv_path} --version`);
-      log.info(`UV version check: ${uvVersion.trim()}`);
-
-      const { stdout: pythonTest } = await execAsync(
-        `${uv_path} run python -c "print('Python OK')"`,
-        { cwd: backendPath, env: env }
-      );
+      const pythonTestCmd = useDirectPython
+        ? `"${pythonPath}" -c "print('Python OK')"`
+        : `"${uv_path}" run python -c "print('Python OK')"`;
+      const { stdout: pythonTest } = await execAsync(pythonTestCmd, {
+        cwd: backendPath,
+        env: env,
+      });
       log.info(`Python test output: ${pythonTest.trim()}`);
     } catch (testErr: any) {
       log.warn(`Pre-flight check failed, attempting repair: ${testErr}`);
@@ -392,18 +459,9 @@ export async function startBackend(
         }
 
         // Cleanup corrupted venv (pyvenv.cfg may reference non-existent Python version)
-        // This is especially important for prebuilt venvs with hardcoded paths from CI
-        const prebuiltVenvPath = getPrebuiltVenvPath();
         try {
-          // If the broken venv is the prebuilt venv, we need to remove it
-          // and let UV recreate it from the bundled Python
           if (fs.existsSync(venvPath)) {
             log.info(`Removing potentially corrupted venv: ${venvPath}`);
-            if (venvPath === prebuiltVenvPath) {
-              log.info(
-                `This is the prebuilt venv with hardcoded paths - will recreate from bundled Python`
-              );
-            }
             fs.rmSync(venvPath, { recursive: true, force: true });
           }
         } catch (e) {
@@ -425,7 +483,7 @@ export async function startBackend(
 
         // Step 1: Ensure Python is installed (fixes corrupted/missing Python)
         log.info('Step 1: Ensuring Python is installed...');
-        await execAsync(`${uv_path} python install 3.10`, {
+        await execAsync(`${uv_path} python install 3.11`, {
           cwd: backendPath,
           env: env,
         });
@@ -439,10 +497,13 @@ export async function startBackend(
         });
 
         // Retry the check
-        const { stdout: pythonTest } = await execAsync(
-          `${uv_path} run python -c "print('Python OK')"`,
-          { cwd: backendPath, env: env }
-        );
+        const retryTestCmd = useDirectPython
+          ? `"${pythonPath}" -c "print('Python OK')"`
+          : `"${uv_path}" run python -c "print('Python OK')"`;
+        const { stdout: pythonTest } = await execAsync(retryTestCmd, {
+          cwd: backendPath,
+          env: env,
+        });
         log.info(`Python test output after repair: ${pythonTest.trim()}`);
       } catch (repairErr) {
         log.error(`Repair failed: ${repairErr}`);
@@ -455,24 +516,45 @@ export async function startBackend(
       }
     }
 
-    const node_process = spawn(
-      uv_path,
-      [
-        'run',
-        'uvicorn',
-        'main:api',
-        '--port',
-        port.toString(),
-        '--loop',
-        'asyncio',
-      ],
-      {
-        cwd: backendPath,
-        env: env,
-        detached: process.platform !== 'win32',
-        stdio: ['ignore', 'ignore', 'pipe'], // stdin=ignore, stdout=ignore, stderr=pipe (Python logs to stderr)
-      }
-    );
+    const node_process = useDirectPython
+      ? spawn(
+          pythonPath,
+          [
+            '-m',
+            'uvicorn',
+            'main:api',
+            '--port',
+            port.toString(),
+            '--loop',
+            'asyncio',
+          ],
+          {
+            cwd: backendPath,
+            env: env,
+            detached: process.platform !== 'win32',
+            stdio: ['ignore', 'ignore', 'pipe'],
+          }
+        )
+      : spawn(
+          uv_path,
+          [
+            'run',
+            'python',
+            '-m',
+            'uvicorn',
+            'main:api',
+            '--port',
+            port.toString(),
+            '--loop',
+            'asyncio',
+          ],
+          {
+            cwd: backendPath,
+            env: env,
+            detached: process.platform !== 'win32',
+            stdio: ['ignore', 'ignore', 'pipe'],
+          }
+        );
 
     // NOTE: Do NOT use unref() - we need to maintain the process reference
     // to properly capture stdout/stderr and manage the process lifecycle
@@ -493,21 +575,30 @@ export async function startBackend(
 
     let started = false;
     let healthCheckInterval: NodeJS.Timeout | null = null;
+    // Shown in the startup error instead of a bare exit code.
+    let lastException: string | null = null;
 
     const startTimeout = setTimeout(() => {
       if (!started) {
+        started = true;
         if (healthCheckInterval) clearInterval(healthCheckInterval);
         killBackendProcess(node_process);
-        reject(new Error('Backend failed to start within timeout'));
+        reject(
+          new Error(
+            `Backend failed to start within ${Math.round(
+              BACKEND_READY_TIMEOUT_MS / 1000
+            )} seconds`
+          )
+        );
       }
-    }, 65000);
+    }, BACKEND_READY_TIMEOUT_MS);
 
     const initialDelay = setTimeout(() => {
       if (!started) {
         log.info('Starting backend health check polling...');
         pollHealthEndpoint();
       }
-    }, 2000);
+    }, BACKEND_INITIAL_HEALTH_DELAY_MS);
 
     const killBackendProcess = (proc: any) => {
       if (!proc || !proc.pid) return;
@@ -536,8 +627,9 @@ export async function startBackend(
 
     const pollHealthEndpoint = (): void => {
       let attempts = 0;
-      const maxAttempts = 240;
-      const intervalMs = 250;
+      const maxAttempts = Math.ceil(
+        BACKEND_READY_TIMEOUT_MS / BACKEND_HEALTH_CHECK_INTERVAL_MS
+      );
 
       healthCheckInterval = setInterval(() => {
         attempts++;
@@ -546,29 +638,37 @@ export async function startBackend(
           `Health check attempt ${attempts}/${maxAttempts}: ${healthUrl}`
         );
 
-        const req = http.get(healthUrl, { timeout: 1000 }, (res) => {
-          if (res.statusCode === 200) {
-            log.info(`Backend health check passed after ${attempts} attempts`);
-            started = true;
-            clearTimeout(startTimeout);
-            if (healthCheckInterval) clearInterval(healthCheckInterval);
-            resolve(node_process);
-          } else {
-            // Non-200 status (e.g., 404), continue polling unless max attempts reached
-            if (attempts >= maxAttempts) {
-              log.error(
-                `Backend health check failed after ${attempts} attempts with status ${res.statusCode}`
+        const req = http.get(
+          healthUrl,
+          { timeout: BACKEND_HEALTH_REQUEST_TIMEOUT_MS },
+          (res) => {
+            if (res.statusCode === 200) {
+              log.info(
+                `Backend health check passed after ${attempts} attempts`
               );
               started = true;
               clearTimeout(startTimeout);
               if (healthCheckInterval) clearInterval(healthCheckInterval);
-              killBackendProcess(node_process);
-              reject(
-                new Error(`Backend health check failed: HTTP ${res.statusCode}`)
-              );
+              resolve(node_process);
+            } else {
+              // Non-200 status (e.g., 404), continue polling unless max attempts reached
+              if (attempts >= maxAttempts) {
+                log.error(
+                  `Backend health check failed after ${attempts} attempts with status ${res.statusCode}`
+                );
+                started = true;
+                clearTimeout(startTimeout);
+                if (healthCheckInterval) clearInterval(healthCheckInterval);
+                killBackendProcess(node_process);
+                reject(
+                  new Error(
+                    `Backend health check failed: HTTP ${res.statusCode}`
+                  )
+                );
+              }
             }
           }
-        });
+        );
 
         req.on('error', () => {
           // Connection error - backend might not be ready yet, continue polling
@@ -597,11 +697,12 @@ export async function startBackend(
             reject(new Error('Backend health check timed out'));
           }
         });
-      }, intervalMs);
+      }, BACKEND_HEALTH_CHECK_INTERVAL_MS);
     };
 
     node_process.stderr.on('data', (data) => {
       displayFilteredLogs(data);
+      lastException = lastPythonException(data.toString()) ?? lastException;
 
       if (
         data.toString().includes('Address already in use') ||
@@ -638,7 +739,7 @@ export async function startBackend(
       if (!started) {
         log.info(`Backend exited before ready, cleaning up port ${port}...`);
         await killProcessOnPort(port);
-        reject(new Error(`Backend exited prematurely with code ${code}`));
+        reject(new Error(backendExitMessage(code, lastException)));
       }
     });
   });
@@ -762,7 +863,8 @@ export async function killProcessOnPort(port: number): Promise<boolean> {
 
 export async function findAvailablePort(
   startPort: number,
-  maxAttempts = 50
+  maxAttempts = 50,
+  { killExisting = true }: { killExisting?: boolean } = {}
 ): Promise<number> {
   const triedPorts = new Set<number>();
 
@@ -773,6 +875,9 @@ export async function findAvailablePort(
     const available = await checkPortAvailable(port);
     if (available) {
       return port;
+    }
+    if (!killExisting) {
+      return null;
     }
 
     const killed = await killProcessOnPort(port);

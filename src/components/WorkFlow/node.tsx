@@ -12,907 +12,905 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { Handle, Position, useReactFlow, NodeResizer } from "@xyflow/react";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { AddWorker } from '@/components/AddWorker';
+import { Button } from '@/components/ui/button';
+import { DsIcon } from '@/components/ui/ds-icon';
+import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
+import { useHost } from '@/host';
+import { getToolkitIcon } from '@/lib/toolkitIcons';
+import { useAuthStore, useWorkerList } from '@/store/authStore';
 import {
-	FileText,
-	Globe,
-	Bird,
-	CodeXml,
-	Image,
-	Bot,
-	SquareCode,
-	Ellipsis,
-	LoaderCircle,
-	CircleCheckBig,
-	Circle,
-	CircleSlash,
-	TriangleAlert,
-	Trash2,
-	SquareChevronLeft,
-	CircleSlash2,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import Folder from "../Folder";
-import Terminal from "../Terminal";
-import { useAuthStore, useWorkerList } from "@/store/authStore";
-import ShinyText from "../ui/ShinyText/ShinyText";
-import { MarkDown } from "./MarkDown";
-import { Tooltip, TooltipTrigger } from "../ui/tooltip";
-import { TooltipContent } from "@radix-ui/react-tooltip";
-import { TaskState, TaskStateType } from "../TaskState";
+  AgentStatusValue,
+  ChatTaskStatus,
+  TaskStatus,
+} from '@/types/constants';
+import { Handle, NodeResizer, Position, useReactFlow } from '@xyflow/react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-	Popover,
-	PopoverClose,
-	PopoverContent,
-	PopoverTrigger,
-} from "../ui/popover";
-import { AddWorker } from "@/components/AddWorker";
-import useChatStoreAdapter from "@/hooks/useChatStoreAdapter";
+  Circle,
+  CircleCheckBig,
+  CircleSlash,
+  CircleSlash2,
+  Ellipsis,
+  LoaderCircle,
+  SquareChevronLeft,
+  SquareCode,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import Folder from '../Folder';
+import { TaskState, TaskStateType } from '../TaskState';
+import Terminal from '../Terminal';
+import {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverTrigger,
+} from '../ui/popover';
+import ShinyText from '../ui/ShinyText/ShinyText';
+import { agentMap, type WorkflowAgentType } from './agents';
+import { getAgentToolkitLabels } from './agentToolkitLabels';
+import { TaskLogPanelContent } from './TaskLogPanelContent';
 
 interface NodeProps {
-	id: string;
-	data: {
-		img: ActiveWebView[];
-		agent?: Agent;
-		type: AgentNameType;
-		isExpanded: boolean;
-		onExpandChange: (nodeId: string, isExpanded: boolean) => void;
-		isEditMode: boolean;
-		workerInfo: {
-			name: string;
-			description: string;
-			tools: any;
-			mcp_tools: any;
-			selectedTools: any;
-		};
-	};
+  id: string;
+  data: {
+    img: ActiveWebView[];
+    agent?: Agent;
+    type: AgentNameType;
+    isExpanded: boolean;
+    onExpandChange: (nodeId: string, isExpanded: boolean) => void;
+    isEditMode: boolean;
+    workerInfo: {
+      name: string;
+      description: string;
+      tools: any;
+      mcp_tools: any;
+      selectedTools: any;
+    };
+  };
 }
 
 export function Node({ id, data }: NodeProps) {
-	const [isExpanded, setIsExpanded] = useState(data.isExpanded);
-	const [selectedTask, setSelectedTask] = useState<any>(null);
-	const [selectedState, setSelectedState] = useState<TaskStateType>("all");
+  const { t } = useTranslation();
+  const shouldReduceMotion = useReducedMotion();
+  const host = useHost();
+  const electronAPI = host?.electronAPI;
+  const [isExpanded, setIsExpanded] = useState(data.isExpanded);
+  const [selectedTask, setSelectedTask] = useState<any>(null);
+  const [selectedState, setSelectedState] = useState<TaskStateType>('all');
 
-	const [filterTasks, setFilterTasks] = useState<any[]>([]);
-	useEffect(() => {
-		const tasks = data.agent?.tasks || [];
+  const [filterTasks, setFilterTasks] = useState<any[]>([]);
+  useEffect(() => {
+    const tasks = data.agent?.tasks || [];
 
-		if (selectedState === "all") {
-			setFilterTasks(tasks);
-		} else {
-			const newFiltered = tasks.filter((task) => {
-				switch (selectedState) {
-					case "done":
-						return task.status === "completed" && !task.reAssignTo;
-					case "reassigned":
-						return !!task.reAssignTo;
-					case "ongoing":
-						return (
-							task.status !== "failed" &&
-							task.status !== "completed" &&
-							task.status !== "skipped" &&
-							task.status !== "waiting" &&
-							task.status !== "" &&
-							!task.reAssignTo
-						);
-					case "pending":
-						return (
-							(task.status === "skipped" ||
-								task.status === "waiting" ||
-								task.status === "") &&
-							!task.reAssignTo
-						);
-					case "failed":
-						return task.status === "failed";
-					default:
-						return false;
-				}
-			});
-			setFilterTasks(newFiltered);
-		}
-	}, [selectedState, data.agent?.tasks]);
+    if (selectedState === 'all') {
+      setFilterTasks(tasks);
+    } else {
+      const newFiltered = tasks.filter((task) => {
+        switch (selectedState) {
+          case 'done':
+            return task.status === TaskStatus.COMPLETED && !task.reAssignTo;
+          case 'reassigned':
+            return !!task.reAssignTo;
+          case 'ongoing':
+            return (
+              task.status !== TaskStatus.FAILED &&
+              task.status !== TaskStatus.COMPLETED &&
+              task.status !== TaskStatus.SKIPPED &&
+              task.status !== TaskStatus.WAITING &&
+              task.status !== TaskStatus.EMPTY &&
+              !task.reAssignTo
+            );
+          case 'pending':
+            return (
+              (task.status === TaskStatus.SKIPPED ||
+                task.status === TaskStatus.WAITING ||
+                task.status === TaskStatus.EMPTY) &&
+              !task.reAssignTo
+            );
+          case 'failed':
+            return task.status === TaskStatus.FAILED;
+          default:
+            return false;
+        }
+      });
+      setFilterTasks(newFiltered);
+    }
+  }, [selectedState, data.agent?.tasks]);
 
-	//Get Chatstore for the active project's task
-	const { chatStore } = useChatStoreAdapter();
-	if (!chatStore) {
-		return <div>Loading...</div>;
-	}
+  //Get Chatstore for the active project's task
+  const { chatStore } = useChatStoreAdapter();
+  const { getNode, setViewport, setNodes } = useReactFlow();
+  const workerList = useWorkerList();
+  const { setWorkerList } = useAuthStore();
+  const nodeRef = useRef<HTMLDivElement>(null);
+  const lastAutoExpandedTaskIdRef = useRef<string | null>(null);
+  const onExpandChange = data.onExpandChange;
+  const agentTasks = useMemo(
+    () => data.agent?.tasks || [],
+    [data.agent?.tasks]
+  );
+  const runningTask = agentTasks.find(
+    (task) => task.status === TaskStatus.RUNNING
+  );
+  const runningTaskId = runningTask?.id;
+  const runningTaskToolkitsLength = runningTask?.toolkits?.length;
+  const activeTaskId = chatStore?.activeTaskId as string;
+  const activeAgent = activeTaskId
+    ? chatStore?.tasks?.[activeTaskId]?.activeAgent
+    : undefined;
 
-	const { setCenter, getNode, setViewport, setNodes } = useReactFlow();
-	const workerList = useWorkerList();
-	const { setWorkerList } = useAuthStore();
-	const nodeRef = useRef<HTMLDivElement>(null);
-	const lastAutoExpandedTaskIdRef = useRef<string | null>(null);
+  // Helper to safely access task properties
+  const getCurrentTask = () =>
+    activeTaskId ? chatStore?.tasks?.[activeTaskId] : undefined;
 
-	useEffect(() => {
-		setIsExpanded(data.isExpanded);
-	}, [data.isExpanded]);
+  useEffect(() => {
+    setIsExpanded(data.isExpanded);
+  }, [data.isExpanded]);
 
-	// Auto-expand when a task is running with toolkits
-	useEffect(() => {
-		const tasks = data.agent?.tasks || [];
+  // Auto-expand when a task is running with toolkits
+  useEffect(() => {
+    const tasks = agentTasks;
 
-		// Find running task with active toolkits
-		const runningTaskWithToolkits = tasks.find(
-			(task) =>
-				task.status === "running" &&
-				task.toolkits &&
-				task.toolkits.length > 0
-		);
+    // Find running task with active toolkits
+    const runningTaskWithToolkits = tasks.find(
+      (task) =>
+        task.status === TaskStatus.RUNNING &&
+        task.toolkits &&
+        task.toolkits.length > 0
+    );
 
-		// Reset tracking when no tasks are running
-		const hasRunningTasks = tasks.some((task) => task.status === "running");
-		if (!hasRunningTasks && lastAutoExpandedTaskIdRef.current) {
-			lastAutoExpandedTaskIdRef.current = null;
-		}
+    // Reset tracking when no tasks are running
+    const hasRunningTasks = tasks.some(
+      (task) => task.status === TaskStatus.RUNNING
+    );
+    if (!hasRunningTasks && lastAutoExpandedTaskIdRef.current) {
+      lastAutoExpandedTaskIdRef.current = null;
+    }
 
-		// Auto-expand for new running task
-		if (runningTaskWithToolkits && runningTaskWithToolkits.id !== lastAutoExpandedTaskIdRef.current) {
-			// Always select the new task
-			setSelectedTask(runningTaskWithToolkits);
+    // Auto-expand for new running task
+    if (
+      runningTaskWithToolkits &&
+      runningTaskWithToolkits.id !== lastAutoExpandedTaskIdRef.current
+    ) {
+      // Always select the new task
+      setSelectedTask(runningTaskWithToolkits);
 
-			// Expand if not already expanded
-			if (!isExpanded) {
-				setIsExpanded(true);
-				data.onExpandChange(id, true);
-			}
+      // Expand if not already expanded
+      if (!isExpanded) {
+        setIsExpanded(true);
+        onExpandChange(id, true);
+      }
 
-			lastAutoExpandedTaskIdRef.current = runningTaskWithToolkits.id;
-		}
-	}, [
-		data.agent?.tasks,
-		// Add specific dependencies that actually change
-		data.agent?.tasks?.length,
-		data.agent?.tasks?.find((t) => t.status === "running")?.id,
-		data.agent?.tasks?.find((t) => t.status === "running")?.toolkits?.length,
-		id,
-		data.onExpandChange,
-		isExpanded,
-	]);
+      lastAutoExpandedTaskIdRef.current = runningTaskWithToolkits.id;
+    }
+  }, [
+    agentTasks,
+    runningTaskId,
+    runningTaskToolkitsLength,
+    id,
+    onExpandChange,
+    isExpanded,
+  ]);
 
-	// manually control node size
-	useEffect(() => {
-		if (data.isEditMode) {
-			const targetWidth = isExpanded ? 684 : 342;
-			const targetHeight = 600;
+  // manually control node size
+  useEffect(() => {
+    if (data.isEditMode) {
+      const targetWidth = isExpanded ? 684 : 342;
+      const targetHeight = 600;
 
-			setNodes((nodes) =>
-				nodes.map((node) => {
-					if (node.id === id) {
-						return {
-							...node,
-							style: {
-								...node.style,
-								width: targetWidth,
-								height: targetHeight,
-							},
-						};
-					}
-					return node;
-				})
-			);
-		}
-	}, [isExpanded, data.isEditMode, id, setNodes]);
+      setNodes((nodes) =>
+        nodes.map((node) => {
+          if (node.id === id) {
+            return {
+              ...node,
+              style: {
+                ...node.style,
+                width: targetWidth,
+                height: targetHeight,
+              },
+            };
+          }
+          return node;
+        })
+      );
+    }
+  }, [isExpanded, data.isEditMode, id, setNodes]);
 
-	const handleShowLog = () => {
-		if (!isExpanded) {
-			setSelectedTask(
-				data.agent?.tasks.find((task) => task.status === "running") ||
-				data.agent?.tasks[0]
-			);
-		}
-		setIsExpanded(!isExpanded);
-		data.onExpandChange(id, !isExpanded);
-	};
+  const handleShowLog = () => {
+    if (!isExpanded) {
+      setSelectedTask(
+        data.agent?.tasks.find((task) => task.status === TaskStatus.RUNNING) ||
+          data.agent?.tasks[0]
+      );
+    }
+    setIsExpanded(!isExpanded);
+    onExpandChange(id, !isExpanded);
+  };
 
-	useEffect(() => {
-		if (chatStore.tasks[chatStore.activeTaskId as string]?.activeAgent === id) {
-			const node = getNode(id);
-			if (node) {
-				setTimeout(() => {
-					setViewport(
-						{ x: -node.position.x, y: 0, zoom: 1 },
-						{
-							duration: 500,
-						}
-					);
-				}, 100);
-			}
-		}
-	}, [
-		chatStore.tasks[chatStore.activeTaskId as string]?.activeAgent,
-		id,
-		setCenter,
-		getNode,
-	]);
+  useEffect(() => {
+    if (activeAgent !== id) {
+      return;
+    }
 
-	const wrapperRef = useRef<HTMLDivElement>(null);
-	const toolsRef = useRef<HTMLDivElement>(null);
-	const [shouldScroll, setShouldScroll] = useState(false);
-	const [toolsHeight, setToolsHeight] = useState(0);
+    const node = getNode(id);
+    if (!node) {
+      return;
+    }
 
-	useEffect(() => {
-		if (wrapperRef.current) {
-			const { scrollHeight, clientHeight } = wrapperRef.current;
-			setShouldScroll(scrollHeight > clientHeight);
-		}
-	}, [data.agent?.tasks, toolsHeight]);
+    setTimeout(() => {
+      setViewport(
+        { x: -node.position.x, y: 0, zoom: 1 },
+        {
+          duration: shouldReduceMotion ? 0 : 250,
+        }
+      );
+    }, 100);
+  }, [activeAgent, id, getNode, setViewport, shouldReduceMotion]);
 
-	// dynamically calculate tool label height
-	useEffect(() => {
-		if (toolsRef.current) {
-			const height = toolsRef.current.offsetHeight;
-			setToolsHeight(height);
-		}
-	}, [data.agent?.tools]);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [toolsHeight, setToolsHeight] = useState(0);
 
-	const logRef = useRef<HTMLDivElement>(null);
-	const rePortRef = useRef<HTMLDivElement>(null);
+  // dynamically calculate tool label height
+  useEffect(() => {
+    if (toolsRef.current) {
+      const height = toolsRef.current.offsetHeight;
+      setToolsHeight(height);
+    }
+  }, [data.agent?.tools]);
 
-	const wheelHandler = useCallback((e: WheelEvent) => {
-		e.stopPropagation();
-	}, []);
+  const logRef = useRef<HTMLDivElement>(null);
+  const rePortRef = useRef<HTMLDivElement>(null);
+  const wasAtBottomRef = useRef(true);
+  const scrollThresholdPx = 60;
 
-	useEffect(() => {
-		const wrapper = wrapperRef.current;
-		const log = logRef.current;
+  const wheelHandler = useCallback((e: WheelEvent) => {
+    e.stopPropagation();
+  }, []);
 
-		if (wrapper) {
-			wrapper.addEventListener("wheel", wheelHandler, { passive: false });
-		}
+  // Auto-scroll log panel to latest when toolkits update (only if user was already at bottom)
+  const scrollLogToBottom = useCallback(() => {
+    const el = logRef.current;
+    if (!el || !wasAtBottomRef.current) return;
+    setTimeout(() => {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: shouldReduceMotion ? 'auto' : 'smooth',
+      });
+    }, 50);
+  }, [shouldReduceMotion]);
 
-		if (log) {
-			log.addEventListener("wheel", wheelHandler, { passive: false });
-		}
+  const toolkits = selectedTask?.toolkits;
+  const lastToolkit = toolkits?.[toolkits.length - 1];
+  const toolkitChangeKey = `${selectedTask?.id ?? ''}:${toolkits?.length ?? 0}:${lastToolkit?.toolkitId ?? ''}:${lastToolkit?.toolkitStatus ?? ''}:${lastToolkit?.message?.slice(-30) ?? ''}`;
 
-		return () => {
-			if (wrapper) {
-				wrapper.removeEventListener("wheel", wheelHandler);
-			}
-			if (log) {
-				log.removeEventListener("wheel", wheelHandler);
-			}
-		};
-	}, [
-		wheelHandler,
-		isExpanded,
-		selectedTask,
-		selectedTask?.report?.rePort?.content,
-	]);
+  useEffect(() => {
+    if (!isExpanded || !toolkits?.length) return;
+    scrollLogToBottom();
+  }, [isExpanded, toolkits?.length, toolkitChangeKey, scrollLogToBottom]);
 
-	const agentMap = {
-		developer_agent: {
-			name: "Developer Agent",
-			icon: <CodeXml size={16} className="text-text-primary" />,
-			textColor: "text-text-developer",
-			bgColor: "bg-bg-fill-coding-active",
-			shapeColor: "bg-bg-fill-coding-default",
-			borderColor: "border-bg-fill-coding-active",
-			bgColorLight: "bg-emerald-200",
-		},
-		browser_agent: {
-			name: "Browser Agent",
-			icon: <Globe size={16} className="text-text-primary" />,
-			textColor: "text-blue-700",
-			bgColor: "bg-bg-fill-browser-active",
-			shapeColor: "bg-bg-fill-browser-default",
-			borderColor: "border-bg-fill-browser-active",
-			bgColorLight: "bg-blue-200",
-		},
-		document_agent: {
-			name: "Document Agent",
-			icon: <FileText size={16} className="text-text-primary" />,
-			textColor: "text-yellow-700",
-			bgColor: "bg-bg-fill-writing-active",
-			shapeColor: "bg-bg-fill-writing-default",
-			borderColor: "border-bg-fill-writing-active",
-			bgColorLight: "bg-yellow-200",
-		},
-		multi_modal_agent: {
-			name: "Multi Modal Agent",
-			icon: <Image size={16} className="text-text-primary" />,
-			textColor: "text-fuchsia-700",
-			bgColor: "bg-bg-fill-multimodal-active",
-			shapeColor: "bg-bg-fill-multimodal-default",
-			borderColor: "border-bg-fill-multimodal-active",
-			bgColorLight: "bg-fuchsia-200",
-		},
-		social_medium_agent: {
-			name: "Social Media Agent",
-			icon: <Bird size={16} className="text-text-primary" />,
-			textColor: "text-purple-700",
-			bgColor: "bg-violet-700",
-			shapeColor: "bg-violet-300",
-			borderColor: "border-violet-700",
-			bgColorLight: "bg-purple-50",
-		},
-	};
+  // Scroll to bottom when a report appears
+  useEffect(() => {
+    if (!isExpanded || !selectedTask?.report) return;
+    scrollLogToBottom();
+  }, [isExpanded, selectedTask?.report, scrollLogToBottom]);
 
-	const agentToolkits = {
-		developer_agent: [
-			"# Terminal & Shell ",
-			"# Web Deployment ",
-			"# Screen Capture ",
-		],
-		browser_agent: ["# Web Browser ", "# Search Engines "],
-		multi_modal_agent: [
-			"# Image Analysis ",
-			"# Video Processing ",
-			"# Audio Processing ",
-			"# Image Generation ",
-		],
-		document_agent: [
-			"# File Management ",
-			"# Data Processing ",
-			"# Document Creation ",
-		],
-	};
+  // Reset scroll-to-bottom flag when switching tasks or when panel opens
+  useEffect(() => {
+    wasAtBottomRef.current = true;
+  }, [selectedTask?.id]);
 
-	const getTaskId = (taskId: string) => {
-		const list = taskId.split(".");
-		let idStr = "";
-		list.shift();
-		list.map((i: string, index: number) => {
-			idStr += Number(i) + (index === list.length - 1 ? "" : ".");
-		});
-		return idStr;
-	};
-	return (
-		<>
-			<NodeResizer
-				minWidth={isExpanded ? 684 : 342}
-				minHeight={300}
-				isVisible={data.isEditMode}
-				keepAspectRatio={false}
-				color="transparent"
-				lineStyle={{ stroke: "transparent" }}
-			/>
-			<Handle
-				className="opacity-0 !h-0 !w-0 !min-h-0 !min-w-0"
-				type="target"
-				position={Position.Top}
-				id="top"
-			/>
-			<div
-				ref={nodeRef}
-				className={`${data.isEditMode
-					? `w-full ${isExpanded ? "min-w-[560px]" : "min-w-[342px]"}`
-					: isExpanded
-						? "w-[684px]"
-						: "w-[342px]"
-					} ${data.isEditMode ? "h-full" : "max-h-[calc(100vh-200px)]"
-					}  border-worker-border-default flex border border-solid rounded-xl overflow-hidden bg-worker-surface-primary ${chatStore.tasks[chatStore.activeTaskId as string].activeAgent === id
-						? `${agentMap[data.type]?.borderColor} z-50`
-						: "border-worker-border-default z-10"
-					} transition-all duration-300 ease-in-out ${(data.agent?.tasks?.length ?? 0) === 0 && "opacity-30"
-					}`}
-			>
-				<div
-					className={`py-2 px-3 pr-0 flex flex-col ${data.isEditMode ? "flex-1 min-w-[342px]" : "w-[342px] "
-						}`}
-				>
-					<div className=" flex items-center justify-between gap-sm pr-3">
-						<div className="flex items-center justify-between gap-md">
-							<div
-								className={`text-base leading-relaxed font-bold ${agentMap[data.type]?.textColor
-									}`}
-							>
-								{agentMap[data.type]?.name || data.agent?.name}
-							</div>
-						</div>
-						<div className="flex items-center gap-xs">
-							<Button onClick={handleShowLog} variant="ghost" size="icon">
-								{isExpanded ? <SquareChevronLeft /> : <SquareCode />}
-							</Button>
-							{!Object.keys(agentMap).find((key) => key === data.type) &&
-								chatStore.tasks[chatStore.activeTaskId as string].messages
-									.length === 0 && (
-									<Popover>
-										<PopoverTrigger asChild>
-											<Button
-												onClick={(e) => e.stopPropagation()}
-												variant="ghost"
-												size="icon"
-											>
-												<Ellipsis />
-											</Button>
-										</PopoverTrigger>
-										<PopoverContent className="w-[98px]  p-sm rounded-[12px] bg-dropdown-bg border border-solid border-dropdown-border">
-											<div className="space-y-1">
-												<PopoverClose asChild>
-													<AddWorker
-														edit={true}
-														workerInfo={data.agent as Agent}
-													/>
-												</PopoverClose>
-												<PopoverClose asChild>
-													<Button
-														variant="ghost"
-														size="sm"
-														className="w-full justify-start gap-2"
-														onClick={(e) => {
-															e.stopPropagation();
-															const newWorkerList = workerList.filter(
-																(worker) => worker.type !== data.workerInfo.name
-															);
-															setWorkerList(newWorkerList);
-														}}
-													>
-														<Trash2
-															size={16}
-															className="text-icon-primary group-hover:text-icon-cuation"
-														/>
-														Delete
-													</Button>
-												</PopoverClose>
-											</div>
-										</PopoverContent>
-									</Popover>
-								)}
-						</div>
-					</div>
-					<div
-						ref={toolsRef}
-						className="flex-shrink-0 text-text-label text-xs leading-tight min-h-4 font-normal mb-sm pr-3"
-					>
-						{/* {JSON.stringify(data.agent)} */}
-						{agentToolkits[
-							data.agent?.type as keyof typeof agentToolkits
-						]?.join(" ") ||
-							data.agent?.tools
-								?.map((tool) => (tool ? "# " + tool.replace(/_/g, " ") : ""))
-								.filter(Boolean)
-								.join(" ") ||
-							"No Toolkits"}
-					</div>
-					<div
-						className="max-h-[180px]"
-						onClick={() => {
-							chatStore.setActiveWorkSpace(
-								chatStore.activeTaskId as string,
-								data.agent?.agent_id as string
-							);
+  useEffect(() => {
+    if (isExpanded) {
+      wasAtBottomRef.current = true;
+    }
+  }, [isExpanded]);
 
-							window.electronAPI.hideAllWebview();
-						}}
-					>
-						{/* {data.img.length} */}
-						{data.img && data.img.filter((img) => img?.img).length > 0 && (
-							<div className="max-w-[260px] h-[180px] overflow-hidden relative flex items-center justify-start gap-1 flex-wrap">
-								{data.img
-									.filter((img) => img?.img)
-									.slice(0, 4)
-									.map(
-										(img, index) =>
-											img.img && (
-												<img
-													key={index}
-													className={`${data.img.length === 1
-														? "flex-1"
-														: data.img.length === 2
-															? "max-w-[calc(50%-8px)] h-full"
-															: "max-w-[calc(50%-8px)] h-[calc(50%-8px)]"
-														}  min-w-[calc(50%-8px)] rounded-sm object-cover`}
-													src={img.img}
-													alt={data.type}
-												/>
-											)
-									)}
-							</div>
-						)}
-						{data.type === "document_agent" &&
-							data?.agent?.tasks &&
-							data.agent.tasks.length > 0 && (
-								<div className="overflow-hidden w-full h-[180px] rounded-sm relative">
-									<div className="absolute left-0 top-0  scale-[0.3] w-[500px] h-[500px] origin-top-left">
-										<Folder data={data.agent as Agent} />
-									</div>
-								</div>
-							)}
+  // Track whether user has scrolled up so we don't override manual reading
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el || !isExpanded) return;
+    const onScroll = () => {
+      const { scrollTop, clientHeight, scrollHeight } = el;
+      wasAtBottomRef.current =
+        scrollTop + clientHeight >= scrollHeight - scrollThresholdPx;
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [isExpanded, selectedTask?.id]);
 
-						{data.type === "developer_agent" &&
-							data?.agent?.tasks &&
-							data?.agent?.tasks?.filter(
-								(task) => task.terminal && task.terminal.length > 0
-							)?.length > 0 && (
-								<div className="w-full h-[180px] overflow-hidden relative flex items-center justify-start gap-1 flex-wrap">
-									{data.agent?.tasks
-										.filter((task) => task.terminal && task.terminal.length > 0)
-										.slice(0, 4)
-										.map((task) => {
-											return (
-												<div
-													key={task.id}
-													className={`${data.agent?.tasks.filter(
-														(task) =>
-															task.terminal && task.terminal.length > 0
-													).length === 1
-														? "min-w-full h-full"
-														: "min-w-[calc(50%-8px)] h-[calc(50%-8px)]"
-														}  flex-1 rounded-sm object-cover relative overflow-hidden`}
-												>
-													<div className="absolute left-0 top-0 scale-x-[0.4]  scale-y-[0.3] w-[800px] h-[500px] origin-top-left">
-														<Terminal content={task.terminal} />
-													</div>
-												</div>
-											);
-										})}
-								</div>
-							)}
-					</div>
-					{data.agent?.tasks && data.agent?.tasks.length > 0 && (
-						<div className="flex flex-col items-start justify-between gap-1 pt-sm border-[0px] border-t border-solid border-task-border-default pr-3">
-							{/* <div className="font-bold leading-tight text-xs">Subtasks</div> */}
-							<div className="flex-1 flex justify-end">
-								<TaskState
-									all={data.agent.tasks?.length || 0}
-									done={
-										data.agent?.tasks?.filter(
-											(task) => task.status === "completed" && !task.reAssignTo
-										).length || 0
-									}
-									reAssignTo={
-										data.agent.tasks?.filter((task) => task.reAssignTo)
-											?.length || 0
-									}
-									progress={
-										data.agent?.tasks?.filter(
-											(task) =>
-												task.status !== "failed" &&
-												task.status !== "completed" &&
-												task.status !== "skipped" &&
-												task.status !== "waiting" &&
-												task.status !== "" &&
-												!task.reAssignTo
-										).length || 0
-									}
-									skipped={
-										data.agent?.tasks?.filter(
-											(task) =>
-												(task.status === "skipped" ||
-													task.status === "waiting" ||
-													task.status === "") &&
-												!task.reAssignTo
-										).length || 0
-									}
-									failed={
-										data.agent?.tasks?.filter(
-											(task) => task.status === "failed"
-										).length || 0
-									}
-									selectedState={selectedState}
-									onStateChange={setSelectedState}
-									clickable={true}
-								/>
-							</div>
-						</div>
-					)}
-					<div
-						ref={wrapperRef}
-						onWheel={(e) => {
-							e.stopPropagation();
-						}}
-						className={`mt-sm flex flex-col gap-2 animate-in fade-in-0 slide-in-from-bottom-4 duration-500 ease-out overflow-y-auto scrollbar pr-3 ${shouldScroll && "!overflow-y-scroll scrollbar "
-							}`}
-						style={{
-							maxHeight:
-								data.img && data.img.length > 0
-									? `calc(100vh - 200px - 180px - 60px - ${toolsHeight}px)`
-									: `calc(100vh - 200px - 60px - ${toolsHeight}px)`,
-						}}
-					>
-						{data.agent?.tasks &&
-							filterTasks.map((task, index) => {
-								return (
-									<div
-										onClick={() => {
-											setSelectedTask(task);
-											setIsExpanded(true);
-											data.onExpandChange(id, true);
-											if (task.agent) {
-												chatStore.setActiveWorkSpace(
-													chatStore.activeTaskId as string,
-													"workflow"
-												);
-												chatStore.setActiveAgent(
-													chatStore.activeTaskId as string,
-													task.agent?.agent_id
-												);
-												window.electronAPI.hideAllWebview();
-											}
-										}}
-										key={`taskList-${task.id}-${task.failure_count}`}
-										className={`rounded-lg flex gap-2 py-sm px-sm transition-all duration-300 ease-in-out animate-in fade-in-0 slide-in-from-left-2 ${task.reAssignTo
-											? "bg-task-fill-warning"
-											: task.status === "completed"
-												? "bg-task-fill-success"
-												: task.status === "failed"
-													? "bg-task-fill-error"
-													: task.status === "running"
-														? "bg-task-fill-running"
-														: task.status === "blocked"
-															? "bg-task-fill-warning"
-															: "bg-task-fill-running"
-											} border border-solid border-transparent cursor-pointer ${task.status === "completed"
-												? "hover:border-bg-fill-success-primary"
-												: task.status === "failed"
-													? "hover:border-task-border-focus-error"
-													: task.status === "running"
-														? "hover:border-border-primary"
-														: task.status === "blocked"
-															? "hover:border-task-border-focus-warning"
-															: "border-transparent"
-											} ${selectedTask?.id === task.id
-												? task.status === "completed"
-													? "!border-bg-fill-success-primary"
-													: task.status === "failed"
-														? "!border-text-cuation-primary"
-														: task.status === "running"
-															? "!border-border-primary"
-															: task.status === "blocked"
-																? "!border-text-warning-primary"
-																: "border-transparent"
-												: "border-transparent"
-											}`}
-									>
-										<div className="">
-											{task.reAssignTo ? (
-												//  reassign to other agent
-												<CircleSlash2 size={16} className="text-icon-warning" />
-											) : (
-												// normal task
-												<>
-													{task.status === "running" && (
-														<LoaderCircle
-															size={16}
-															className={`text-icon-information ${chatStore.tasks[
-																chatStore.activeTaskId as string
-															].status === "running" && "animate-spin"
-																}`}
-														/>
-													)}
-													{task.status === "skipped" && (
-														<LoaderCircle
-															size={16}
-															className={`text-icon-secondary `}
-														/>
-													)}
-													{task.status === "completed" && (
-														<CircleCheckBig
-															size={16}
-															className="text-icon-success"
-														/>
-													)}
-													{task.status === "failed" && (
-														<CircleSlash
-															size={16}
-															className="text-icon-cuation"
-														/>
-													)}
-													{task.status === "blocked" && (
-														<TriangleAlert
-															size={16}
-															className="text-icon-warning"
-														/>
-													)}
-													{(task.status === "" ||
-														task.status === "waiting") && (
-															<Circle size={16} className="text-slate-400" />
-														)}
-												</>
-											)}
-										</div>
-										<div className="flex-1 flex flex-col items-start justify-center">
-											<div
-												className={`w-full flex-grow-0 ${task.status === "failed"
-													? "text-text-cuation-default"
-													: task.status === "blocked"
-														? "text-text-body"
-														: "text-text-primary"
-													} text-xs font-medium leading-13 select-text pointer-events-auto break-all text-wrap whitespace-pre-line`}
-											>
-												<div className="flex items-center gap-sm">
-													<div className="text-text-body text-xs font-bold leading-13">
-														No. {getTaskId(task.id)}
-													</div>
-													{task.reAssignTo ? (
-														<div className="text-text-warning text-xs font-bold leading-none rounded-lg px-1 py-0.5 bg-tag-fill-document">
-															Reassigned to {task.reAssignTo}
-														</div>
-													) : (
-														(task.failure_count ?? 0) > 0 && (
-															<div
-																className={`${task.status === "failed"
-																	? "bg-surface-error-subtle text-text-cuation"
-																	: task.status === "completed"
-																		? "bg-tag-fill-developer text-text-success-default"
-																		: "bg-tag-surface-hover text-text-label"
-																	}  text-xs font-bold leading-none rounded-lg px-1 py-0.5`}
-															>
-																Attempt {task.failure_count}
-															</div>
-														)
-													)}
-												</div>
-												<div>{task.content}</div>
-											</div>
-											{task?.status === "running" && (
-												<div className="flex items-center gap-2 mt-xs animate-in fade-in-0 slide-in-from-bottom-2 duration-400">
-													{/* active toolkit */}
-													{task.toolkits &&
-														task.toolkits.length > 0 &&
-														task.toolkits
-															.filter(
-																(tool: any) => tool.toolkitName !== "notice"
-															)
-															.at(-1)?.toolkitStatus === "running" && (
-															<div className="flex-1 min-w-0 flex justify-start items-center gap-sm animate-in fade-in-0 slide-in-from-right-2 duration-300">
-																{agentMap[data.type]?.icon ?? (
-																	<Bot className="w-3 h-3" />
-																)}
-																<div
-																	className={`${chatStore.tasks[
-																		chatStore.activeTaskId as string
-																	].activeWorkSpace
-																		? "!w-[100px]"
-																		: "!w-[500px]"
-																		} pt-1 flex-shrink-0 flex-grow-0 min-w-0 text-text-primary text-xs leading-17 overflow-hidden text-ellipsis whitespace-nowrap`}
-																>
-																	<ShinyText
-																		text={task.toolkits?.[0].toolkitName}
-																		className="select-text pointer-events-auto w-full text-text-primary text-xs leading-17 font-bold overflow-hidden text-ellipsis whitespace-nowrap"
-																	/>
-																</div>
-															</div>
-														)}
-												</div>
-											)}
-										</div>
-									</div>
-								);
-							})}
-					</div>
-				</div>
-				{isExpanded && (
-					<div
-						key={selectedTask?.id || "empty"}
-						className={`${data.isEditMode ? "flex-1" : "w-[342px]"
-							}  flex flex-col gap-sm border-l  bg-worker-surface-secondary rounded-r-xl px-sm pr-0 py-3 pt-sm animate-in fade-in-0 slide-in-from-right-2 duration-300 `}
-					>
-						<div
-							ref={logRef}
-							key={selectedTask?.id + "-log" || "empty"}
-							onWheel={(e) => {
-								e.stopPropagation();
-							}}
-							className=" flex flex-col gap-sm  my-2 scrollbar max-h-[calc(100vh-200px)] scrollbar-gutter-stable overflow-y-auto pr-sm"
-						>
-							{selectedTask &&
-								selectedTask.toolkits &&
-								selectedTask.toolkits.length > 0 &&
-								selectedTask.toolkits.map((toolkit: any, index: number) => (
-									<div key={`toolkit-${toolkit.toolkitId}`}>
-										{toolkit.toolkitName === "notice" ? (
-											<div
-												key={`notice-${index}`}
-												className="!w-[calc(100%-10px)] flex flex-col gap-sm pl-1 py-2 "
-											>
-												<MarkDown
-													content={toolkit?.message}
-													enableTypewriter={false}
-													pTextSize="text-[10px]"
-													olPadding="pl-0"
-												/>
-											</div>
-										) : (
-											<Tooltip>
-												<TooltipTrigger asChild>
-													<div
-														key={`toolkit-${index}`}
-														onClick={(e) => {
-															e.stopPropagation();
-															if (toolkit.toolkitMethods === "write to file") {
-																chatStore.tasks[
-																	chatStore.activeTaskId as string
-																].activeWorkSpace = "documentWorkSpace";
-															} else if (
-																toolkit.toolkitMethods === "visit page"
-															) {
-																const parts = toolkit.message.split("\n");
-																const url = parts[0]; // the first line is the URL
-																window.location.href = url;
-															} else if (toolkit.toolkitMethods === "scrape") {
-																window.location.href = toolkit.message;
-															}
-														}}
-														className="py-0.5 px-xs bg-log-default rounded-sm flex gap-xs items-start hover:opacity-50 transition-all duration-300"
-													>
-														{/* {toolkit.toolkitStatus} */}
-														<div>
-															{toolkit.toolkitStatus === "running" ? (
-																<LoaderCircle
-																	size={16}
-																	className={`${chatStore.tasks[
-																		chatStore.activeTaskId as string
-																	].status === "running" && "animate-spin"
-																		}`}
-																/>
-															) : (
-																agentMap[data.type]?.icon
-															)}
-														</div>
-														<div className="flex-1 flex flex-col items-start overflow-hidden select-text pointer-events-auto">
-															<span className="text-xs text-text-primary font-bold flex items-center gap-sm text-nowrap ">
-																{toolkit.toolkitName}
-															</span>
-															<div className="flex-1 flex items-start gap-sm max-w-full">
-																<div className=" flex-1 text-xs text-text-primary font-medium flex items-center gap-sm">
-																	<div className="text-nowrap font-bold">
-																		{toolkit.toolkitMethods}
-																	</div>
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    const log = logRef.current;
 
-																	<div
-																		className={` text-text-primary text-xs ${data.isEditMode
-																			? "overflow-hidden max-h-[15px]"
-																			: "overflow-hidden text-ellipsis whitespace-nowrap"
-																			}`}
-																	>
-																		{toolkit.message}
-																	</div>
-																</div>
-															</div>
-														</div>
-													</div>
-												</TooltipTrigger>
-												{toolkit.message && (
-													<TooltipContent
-														align="start"
-														className="border border-solid border-task-border-default w-[200px] max-h-[200px] overflow-y-auto scrollbar bg-white-100% p-2 text-wrap break-words z-[9999] !fixed rounded-sm text-xs select-text pointer-events-auto"
-														side="left"
-														sideOffset={200}
-													>
-														<MarkDown
-															content={toolkit.message}
-															enableTypewriter={false}
-															pTextSize="text-[10px]"
-															olPadding="pl-0"
-														/>
-													</TooltipContent>
-												)}
-											</Tooltip>
-										)}
-									</div>
-								))}
-							{selectedTask?.report && (
-								<div
-									ref={rePortRef}
-									onWheel={(e) => {
-										e.stopPropagation();
-									}}
-									className="w-full flex flex-col gap-sm my-2 "
-								>
-									<div className="text-text-primary text-sm font-bold">
-										Completion Report
-									</div>
-									<MarkDown
-										content={selectedTask?.report}
-										enableTypewriter={false}
-										pTextSize="text-[10px]"
-										olPadding="pl-0"
-									/>
-								</div>
-							)}
-						</div>
-					</div>
-				)}
-			</div>
-			<Handle
-				className="opacity-0 !h-0 !w-0 !min-h-0 !min-w-0"
-				type="source"
-				position={Position.Bottom}
-				id="bottom"
-			/>
-		</>
-	);
+    if (wrapper) {
+      wrapper.addEventListener('wheel', wheelHandler, { passive: false });
+    }
+
+    if (log) {
+      log.addEventListener('wheel', wheelHandler, { passive: false });
+    }
+
+    return () => {
+      if (wrapper) {
+        wrapper.removeEventListener('wheel', wheelHandler);
+      }
+      if (log) {
+        log.removeEventListener('wheel', wheelHandler);
+      }
+    };
+  }, [wheelHandler, isExpanded, selectedTask, selectedTask?.report]);
+
+  const getTaskId = (taskId: string) => {
+    const list = taskId.split('.');
+    let idStr = '';
+    list.shift();
+    list.map((i: string, index: number) => {
+      idStr += Number(i) + (index === list.length - 1 ? '' : '.');
+    });
+    return idStr;
+  };
+
+  const toolkitLabels = getAgentToolkitLabels(data.agent);
+  const browserImages = (data.img || []).filter((img) => img?.img).slice(0, 4);
+  const browserImageGridClass =
+    browserImages.length === 1
+      ? 'grid-cols-1 grid-rows-1'
+      : browserImages.length === 2
+        ? 'grid-cols-2 grid-rows-1'
+        : 'grid-cols-2 grid-rows-2';
+  const browserPlaceholderCount =
+    browserImages.length >= 3 ? Math.max(0, 4 - browserImages.length) : 0;
+  const terminalTasks = (data.agent?.tasks || [])
+    .filter((task) => task.terminal && task.terminal.length > 0)
+    .slice(0, 4);
+  const terminalGridClass =
+    terminalTasks.length === 1
+      ? 'grid-cols-1 grid-rows-1'
+      : terminalTasks.length === 2
+        ? 'grid-cols-2 grid-rows-1'
+        : 'grid-cols-2 grid-rows-2';
+  const terminalPlaceholderCount =
+    terminalTasks.length >= 3 ? Math.max(0, 4 - terminalTasks.length) : 0;
+  const workflowAgentType =
+    data.type in agentMap ? (data.type as WorkflowAgentType) : undefined;
+  const displayInfo = workflowAgentType
+    ? agentMap[workflowAgentType]
+    : undefined;
+
+  return chatStore ? (
+    <>
+      <NodeResizer
+        minWidth={isExpanded ? 684 : 342}
+        minHeight={300}
+        isVisible={data.isEditMode}
+        keepAspectRatio={false}
+        color="transparent"
+        lineStyle={{ stroke: 'transparent' }}
+      />
+      <Handle
+        className="!h-0 !min-h-0 !w-0 !min-w-0 opacity-0"
+        type="target"
+        position={Position.Top}
+        id="top"
+      />
+      <motion.div
+        layout={!shouldReduceMotion}
+        ref={nodeRef}
+        transition={{ layout: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+        className={`${
+          data.isEditMode
+            ? `w-full ${isExpanded ? 'min-w-[684px]' : 'min-w-[342px]'}`
+            : isExpanded
+              ? 'w-[684px]'
+              : 'w-[342px]'
+        } ${
+          data.isEditMode ? 'h-full' : 'max-h-[calc(100vh-200px)]'
+        } flex overflow-hidden rounded-xl border border-solid border-ds-hairline-subtle-default bg-ds-neutral-subtle-default shadow-sm ${
+          getCurrentTask()?.activeAgent === id
+            ? `${displayInfo?.borderColor} z-50`
+            : 'z-10 border-ds-hairline-default-default'
+        } transition-[border-color,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+          (data.agent?.tasks?.length ?? 0) === 0 && 'opacity-30'
+        }`}
+      >
+        <div className="flex w-[342px] shrink-0 flex-col border-y-0 border-r-[0.5px] border-l-0 border-solid border-ds-hairline-default-default">
+          {/* header */}
+          <div className="flex items-center justify-between gap-sm px-3 pt-2 pb-1">
+            <div className="flex items-center justify-between gap-md">
+              <div
+                className={`text-base leading-relaxed font-bold ${
+                  displayInfo?.textColor
+                }`}
+              >
+                {displayInfo?.name || data.agent?.name}
+              </div>
+            </div>
+            <div className="flex items-center gap-xs">
+              <Button
+                onClick={handleShowLog}
+                variant="ghost"
+                size="xs"
+                buttonContent="icon-only"
+              >
+                {isExpanded ? (
+                  <DsIcon icon={SquareChevronLeft} recipe="main-compact" />
+                ) : (
+                  <DsIcon icon={SquareCode} recipe="main-compact" />
+                )}
+              </Button>
+              {!workflowAgentType &&
+                getCurrentTask()?.messages?.length === 0 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        onClick={(e) => e.stopPropagation()}
+                        variant="ghost"
+                        size="xs"
+                        buttonContent="icon-only"
+                      >
+                        <DsIcon icon={Ellipsis} recipe="main-compact" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[98px] rounded-[12px] border border-x border-y border-solid border-ds-hairline-default-default bg-ds-neutral-strong-default p-sm">
+                      <div className="space-y-1">
+                        <PopoverClose asChild>
+                          <AddWorker
+                            edit={true}
+                            workerInfo={data.agent as Agent}
+                          />
+                        </PopoverClose>
+                        <PopoverClose asChild>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="w-full justify-start gap-2"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const newWorkerList = workerList.filter(
+                                (worker) => worker.type !== data.workerInfo.name
+                              );
+                              setWorkerList(newWorkerList);
+                            }}
+                          >
+                            <DsIcon
+                              icon={Trash2}
+                              className="text-ds-ink-default-default group-hover:text-ds-icon-status-error-default-default"
+                            />
+                            Delete
+                          </Button>
+                        </PopoverClose>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+            </div>
+          </div>
+          {/* tools */}
+          <div
+            ref={toolsRef}
+            className="mb-sm flex min-h-4 shrink-0 flex-wrap px-3 text-xs leading-tight font-normal text-ds-ink-muted-default"
+          >
+            {/* {JSON.stringify(data.agent)} */}
+            {toolkitLabels.map((toolkit, index) => (
+              <span key={index} className="mr-2">
+                {toolkit}
+              </span>
+            ))}
+          </div>
+          {/* workspace */}
+          <div
+            className="mb-2 max-h-[180px] px-3"
+            onClick={() => {
+              chatStore.setActiveWorkspace(
+                chatStore.activeTaskId as string,
+                data.agent?.agent_id as string
+              );
+
+              electronAPI?.hideAllWebview();
+            }}
+          >
+            {browserImages.length > 0 && (
+              <div
+                className={`grid h-[180px] w-full gap-1 overflow-hidden ${browserImageGridClass}`}
+              >
+                {browserImages.map((img, index) => (
+                  <div
+                    key={`${img.img}-${index}`}
+                    className="relative h-full w-full overflow-hidden rounded-lg"
+                  >
+                    <img
+                      className="absolute top-0 left-0 h-[250%] w-[250%] origin-top-left scale-[0.4] object-cover"
+                      src={img.img}
+                      alt={data.type}
+                    />
+                  </div>
+                ))}
+                {Array.from({ length: browserPlaceholderCount }).map(
+                  (_, index) => (
+                    <div
+                      key={`browser-placeholder-${index}`}
+                      className="h-full w-full rounded-sm bg-ds-neutral-subtle-default"
+                    />
+                  )
+                )}
+              </div>
+            )}
+            {data.type === 'document_agent' &&
+              data?.agent?.tasks &&
+              data.agent.tasks.length > 0 && (
+                <div className="relative h-[180px] w-full overflow-hidden rounded-sm">
+                  <div className="absolute top-0 left-0 h-[500px] w-[900px] origin-top-left scale-[0.36]">
+                    <Folder data={data.agent as Agent} />
+                  </div>
+                </div>
+              )}
+
+            {data.type === 'developer_agent' && terminalTasks.length > 0 && (
+              <div
+                className={`grid h-[180px] w-full gap-1 overflow-hidden ${terminalGridClass}`}
+              >
+                {terminalTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    className="relative h-full w-full overflow-hidden rounded-lg object-cover"
+                  >
+                    <div className="absolute top-0 left-0 h-[250%] w-[250%] origin-top-left scale-[0.4]">
+                      <Terminal content={task.terminal} />
+                    </div>
+                  </div>
+                ))}
+                {Array.from({ length: terminalPlaceholderCount }).map(
+                  (_, index) => (
+                    <div
+                      key={`terminal-placeholder-${index}`}
+                      className="h-full w-full rounded-lg bg-ds-neutral-subtle-default"
+                    />
+                  )
+                )}
+              </div>
+            )}
+          </div>
+          {/* subtasks */}
+          {data.agent?.tasks && data.agent?.tasks.length > 0 && (
+            <div className="flex flex-col items-start justify-between gap-1 border-[0px] border-x-[0px] border-t border-b-[0px] border-solid border-ds-hairline-default-default px-3 py-sm">
+              {/* <div className="font-bold leading-tight text-xs">Subtasks</div> */}
+              <div className="flex flex-1 justify-end">
+                <TaskState
+                  all={data.agent.tasks?.length || 0}
+                  done={
+                    data.agent?.tasks?.filter(
+                      (task) =>
+                        task.status === TaskStatus.COMPLETED && !task.reAssignTo
+                    ).length || 0
+                  }
+                  reAssignTo={
+                    data.agent.tasks?.filter((task) => task.reAssignTo)
+                      ?.length || 0
+                  }
+                  progress={
+                    data.agent?.tasks?.filter(
+                      (task) =>
+                        task.status !== TaskStatus.FAILED &&
+                        task.status !== TaskStatus.COMPLETED &&
+                        task.status !== TaskStatus.SKIPPED &&
+                        task.status !== TaskStatus.WAITING &&
+                        task.status !== TaskStatus.EMPTY &&
+                        !task.reAssignTo
+                    ).length || 0
+                  }
+                  skipped={
+                    data.agent?.tasks?.filter(
+                      (task) =>
+                        (task.status === TaskStatus.SKIPPED ||
+                          task.status === TaskStatus.WAITING ||
+                          task.status === TaskStatus.EMPTY) &&
+                        !task.reAssignTo
+                    ).length || 0
+                  }
+                  failed={
+                    data.agent?.tasks?.filter(
+                      (task) => task.status === TaskStatus.FAILED
+                    ).length || 0
+                  }
+                  selectedState={selectedState}
+                  onStateChange={setSelectedState}
+                  clickable={true}
+                />
+              </div>
+            </div>
+          )}
+          <div
+            ref={wrapperRef}
+            onWheel={(e) => {
+              e.stopPropagation();
+            }}
+            className="scrollbar scrollbar-always-visible flex flex-col gap-2 overflow-y-auto px-3 pb-2 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-bottom-4"
+            style={{
+              maxHeight:
+                data.img && data.img.length > 0
+                  ? `calc(100vh - 200px - 180px - 60px - ${toolsHeight}px)`
+                  : `calc(100vh - 200px - 60px - ${toolsHeight}px)`,
+            }}
+          >
+            {data.agent?.tasks &&
+              filterTasks.map((task) => {
+                const lastActiveToolkit = task.toolkits
+                  ?.filter((tool: any) => tool.toolkitName !== 'notice')
+                  .at(-1);
+                const taskRowBgHover =
+                  task.reAssignTo || task.status === TaskStatus.BLOCKED
+                    ? 'bg-ds-bg-status-blocked-subtle-default hover:bg-ds-bg-status-blocked-subtle-hover'
+                    : task.status === TaskStatus.COMPLETED
+                      ? 'bg-ds-bg-status-completed-subtle-default hover:bg-ds-bg-status-completed-subtle-hover'
+                      : task.status === TaskStatus.FAILED
+                        ? 'bg-ds-bg-status-error-subtle-default hover:bg-ds-bg-status-error-subtle-hover'
+                        : task.status === TaskStatus.RUNNING
+                          ? 'bg-ds-bg-status-running-subtle-default hover:bg-ds-bg-status-running-subtle-hover'
+                          : task.status === TaskStatus.SKIPPED ||
+                              task.status === TaskStatus.WAITING ||
+                              task.status === TaskStatus.EMPTY
+                            ? 'bg-ds-bg-status-pending-subtle-default hover:bg-ds-bg-status-pending-subtle-hover'
+                            : 'bg-ds-bg-status-running-subtle-default hover:bg-ds-bg-status-running-subtle-hover';
+                const taskTextClass = task.reAssignTo
+                  ? 'text-ds-text-status-blocked-strong-default'
+                  : task.status === TaskStatus.COMPLETED
+                    ? 'text-ds-text-status-completed-strong-default'
+                    : task.status === TaskStatus.FAILED
+                      ? 'text-ds-text-status-error-strong-default'
+                      : task.status === TaskStatus.RUNNING
+                        ? 'text-ds-text-status-running-strong-default'
+                        : task.status === TaskStatus.BLOCKED
+                          ? 'text-ds-text-status-blocked-strong-default'
+                          : task.status === TaskStatus.SKIPPED ||
+                              task.status === TaskStatus.WAITING ||
+                              task.status === TaskStatus.EMPTY
+                            ? 'text-ds-text-status-pending-strong-default'
+                            : 'text-ds-text-status-running-strong-default';
+                return (
+                  <div
+                    onClick={() => {
+                      setSelectedTask(task);
+                      setIsExpanded(true);
+                      onExpandChange(id, true);
+                      if (task.agent) {
+                        chatStore.setActiveWorkspace(
+                          chatStore.activeTaskId as string,
+                          'workflow'
+                        );
+                        chatStore.setActiveAgent(
+                          chatStore.activeTaskId as string,
+                          task.agent?.agent_id
+                        );
+                        electronAPI?.hideAllWebview();
+                      }
+                    }}
+                    key={`taskList-${task.id}-${task.failure_count}`}
+                    className={`flex gap-2 rounded-xl px-sm py-sm transition-[background-color,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-left-2 ${taskRowBgHover} cursor-pointer border border-solid border-transparent ${
+                      task.status === TaskStatus.COMPLETED
+                        ? 'hover:border-ds-border-status-completed-subtle-hover'
+                        : task.status === TaskStatus.FAILED
+                          ? 'hover:border-ds-border-status-error-subtle-hover'
+                          : task.status === TaskStatus.RUNNING
+                            ? 'hover:border-ds-hairline-subtle-default'
+                            : task.status === TaskStatus.BLOCKED
+                              ? 'hover:border-ds-border-status-blocked-subtle-hover'
+                              : 'hover:border-ds-hairline-subtle-hover'
+                    } ${
+                      selectedTask?.id === task.id
+                        ? task.status === TaskStatus.COMPLETED
+                          ? '!border-ds-border-status-completed-subtle-hover'
+                          : task.status === TaskStatus.FAILED
+                            ? '!border-ds-border-status-error-subtle-hover'
+                            : task.status === TaskStatus.RUNNING
+                              ? '!border-ds-hairline-subtle-hover'
+                              : task.status === TaskStatus.BLOCKED
+                                ? '!border-ds-border-status-blocked-subtle-hover'
+                                : task.status === TaskStatus.SKIPPED ||
+                                    task.status === TaskStatus.WAITING ||
+                                    task.status === TaskStatus.EMPTY
+                                  ? '!border-ds-border-status-pending-default-hover'
+                                  : '!border-ds-hairline-subtle-hover'
+                        : 'border-transparent'
+                    }`}
+                  >
+                    <div className="">
+                      {task.reAssignTo ? (
+                        //  reassign to other agent
+                        <DsIcon
+                          icon={CircleSlash2}
+                          className="text-ds-icon-status-blocked-default-default"
+                        />
+                      ) : (
+                        // normal task
+                        <>
+                          {task.status === TaskStatus.RUNNING && (
+                            <DsIcon
+                              icon={LoaderCircle}
+                              className={`text-ds-icon-status-running-default-default ${chatStore.tasks[chatStore.activeTaskId as string].status === ChatTaskStatus.RUNNING && 'animate-spin'}`}
+                            />
+                          )}
+                          {task.status === TaskStatus.SKIPPED && (
+                            <DsIcon
+                              icon={LoaderCircle}
+                              className="text-ds-icon-status-pending-default-default"
+                            />
+                          )}
+                          {task.status === TaskStatus.COMPLETED && (
+                            <DsIcon
+                              icon={CircleCheckBig}
+                              className="text-ds-icon-status-completed-default-default"
+                            />
+                          )}
+                          {task.status === TaskStatus.FAILED && (
+                            <DsIcon
+                              icon={CircleSlash}
+                              className="text-ds-icon-status-error-default-default"
+                            />
+                          )}
+                          {task.status === TaskStatus.BLOCKED && (
+                            <DsIcon
+                              icon={TriangleAlert}
+                              className="text-ds-icon-status-blocked-default-default"
+                            />
+                          )}
+                          {(task.status === TaskStatus.EMPTY ||
+                            task.status === TaskStatus.WAITING) && (
+                            <DsIcon
+                              icon={Circle}
+                              className="text-ds-icon-status-pending-default-default"
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                    <div className="flex flex-1 flex-col items-start justify-center">
+                      <div
+                        className={`w-full grow-0 ${taskTextClass} pointer-events-auto text-xs leading-13 font-medium text-wrap break-all whitespace-pre-line select-text`}
+                      >
+                        <div className="flex items-center gap-sm">
+                          <div
+                            className={`text-xs leading-13 font-bold ${taskTextClass}`}
+                          >
+                            No. {getTaskId(task.id)}
+                          </div>
+                          {task.reAssignTo ? (
+                            <div className="rounded-lg bg-ds-bg-document-subtle-default px-1 py-0.5 text-xs leading-none font-bold text-ds-text-document-default-default hover:bg-ds-bg-document-subtle-hover">
+                              {t('chat.reassigned-to', {
+                                name: task.reAssignTo,
+                                defaultValue: 'Reassigned to {{name}}',
+                              })}
+                            </div>
+                          ) : (
+                            (task.failure_count ?? 0) > 0 && (
+                              <div
+                                className={`${
+                                  task.status === TaskStatus.FAILED
+                                    ? 'bg-ds-bg-status-error-subtle-default text-ds-text-status-error-default-default hover:bg-ds-bg-status-error-subtle-hover'
+                                    : task.status === TaskStatus.COMPLETED
+                                      ? 'bg-ds-neutral-subtle-default text-ds-text-status-completed-default-default'
+                                      : 'bg-ds-neutral-subtle-default text-ds-ink-default-default hover:bg-ds-neutral-subtle-hover'
+                                } rounded-lg px-1 py-0.5 text-xs leading-none font-bold`}
+                              >
+                                Attempt {task.failure_count}
+                              </div>
+                            )
+                          )}
+                        </div>
+                        <div>{task.content}</div>
+                      </div>
+                      {task?.status === TaskStatus.RUNNING && (
+                        <div className="mt-xs flex items-center gap-2 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-bottom-2">
+                          {/* active toolkit */}
+                          {lastActiveToolkit?.toolkitStatus ===
+                            AgentStatusValue.RUNNING && (
+                            <div className="flex min-w-0 flex-1 items-center justify-start gap-sm duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] animate-in fade-in-0 slide-in-from-right-2">
+                              {getToolkitIcon(
+                                lastActiveToolkit.toolkitName ?? ''
+                              )}
+                              <div
+                                className={`${
+                                  chatStore.tasks[
+                                    chatStore.activeTaskId as string
+                                  ].activeWorkspace
+                                    ? '!w-[100px]'
+                                    : '!w-[500px]'
+                                } min-w-0 shrink-0 grow-0 overflow-hidden pt-1 text-xs leading-17 text-ellipsis whitespace-nowrap text-ds-text-status-running-default-default`}
+                              >
+                                <ShinyText
+                                  text={task.toolkits?.[0].toolkitName}
+                                  className="pointer-events-auto w-full overflow-hidden text-xs leading-17 font-bold text-ellipsis whitespace-nowrap text-ds-text-status-running-default-default select-text"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+        <AnimatePresence initial={false}>
+          {isExpanded && (
+            <motion.div
+              key="log-panel"
+              initial={{
+                opacity: 0,
+                transform: shouldReduceMotion
+                  ? 'translateX(0px)'
+                  : 'translateX(24px)',
+              }}
+              animate={{ opacity: 1, transform: 'translateX(0px)' }}
+              exit={{
+                opacity: 0,
+                transform: shouldReduceMotion
+                  ? 'translateX(0px)'
+                  : 'translateX(24px)',
+              }}
+              transition={{
+                duration: shouldReduceMotion ? 0.16 : 0.2,
+                ease: [0.23, 1, 0.32, 1],
+              }}
+              className="flex w-[342px] shrink-0 flex-col gap-sm overflow-hidden rounded-r-xl bg-ds-neutral-subtle-default py-2 pl-sm"
+            >
+              <div
+                ref={logRef}
+                onWheel={(e) => {
+                  e.stopPropagation();
+                }}
+                className="scrollbar scrollbar-always-visible max-h-[calc(100vh-200px)] overflow-y-scroll rounded-xl pr-sm"
+              >
+                <AnimatePresence mode="wait">
+                  {selectedTask && (
+                    <motion.div
+                      key={selectedTask.id}
+                      initial={{
+                        opacity: 0,
+                        transform: shouldReduceMotion
+                          ? 'translateX(0px)'
+                          : 'translateX(-16px)',
+                      }}
+                      animate={{ opacity: 1, transform: 'translateX(0px)' }}
+                      exit={{
+                        opacity: 0,
+                        transform: shouldReduceMotion
+                          ? 'translateX(0px)'
+                          : 'translateX(-16px)',
+                      }}
+                      transition={{
+                        duration: shouldReduceMotion ? 0.16 : 0.2,
+                        ease: [0.23, 1, 0.32, 1],
+                      }}
+                      className="flex w-full flex-col gap-sm"
+                    >
+                      <TaskLogPanelContent
+                        selectedTask={selectedTask}
+                        chatStore={chatStore}
+                        isEditMode={data.isEditMode}
+                        reportRef={rePortRef}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+      <Handle
+        className="!h-0 !min-h-0 !w-0 !min-w-0 opacity-0"
+        type="source"
+        position={Position.Bottom}
+        id="bottom"
+      />
+    </>
+  ) : (
+    <div>Loading...</div>
+  );
 }

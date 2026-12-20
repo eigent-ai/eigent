@@ -1,10 +1,8 @@
 <div align="center"><a name="readme-top"></a>
 
-[![][image-head]][eigent-site]
+[![Open Source Cowork | Eigent AI Workspace][image-head]][eigent-site]
 
-[![][image-seperator]][eigent-site]
-
-### Eigent: The Open Source Cowork Desktop to Unlock Your Exceptional Productivity
+### Build AI Workspace, Own it and run it your way
 
 <!-- SHIELD GROUP -->
 
@@ -23,28 +21,34 @@
 <hr/>
 <div align="center">
 
-**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Official Site][eigent-site] · [Documents][docs-site] · [Feedback][github-issue-link]
+[Official Site][eigent-site] · [Eigent CLI](#eigent-cli) · [Demos](#demos) · [Documents][docs-site] · [Feedback][github-issue-link]
+
+**English** · [Português](./README_PT-BR.md) · [简体中文](./README_CN.md) · [日本語](./README_JA.md) · [Español](./README_ES.md) · [Deutsch](./README_DE.md)
 
 </div>
 <br/>
 
-**Eigent** is the open source Cowork desktop application, empowering you to build, manage, and deploy a custom AI workforce that can turn your most complex workflows into automated tasks. As a leading open-source Cowork product, Eigent brings together the best of open-source collaboration and AI-powered automation.
+**Eigent** is an open-source AI workspace. Start with **Single Agent** to research a topic, edit files, or debug code.
 
-Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system introduces a **Multi-Agent Workforce** that **boosts productivity** through parallel execution, customization, and privacy protection.
+Switch to **Multi-Agent Workforce** when you want to divide the work. Built on [CAMEL-AI][camel-site], Workforce lets one agent gather sources while another analyzes data, then brings their findings together in a report.
 
 ### ⭐ 100% Open Source - 🥇 Local Deployment - 🏆 MCP Integration
 
+- ✅ **Single Agent** - Work with one agent on a focused task
+- ✅ **Multi-Agent Workforce** - Split work across specialized agents
 - ✅ **Zero Setup** - No technical configuration required
-- ✅ **Multi-Agent Coordination** - Handle complex multi-agent workflows
-- ✅ **Enterprise Feature** - SSO/Access control
-- ✅ **Local Deploymen**t
+- ✅ **Local Deployment**
 - ✅ **Open Source**
-- ✅ **Custom Model Support**
+- ✅ **Any Model of Your Choice** - Use cloud-hosted models, bring your own key (BYOK), or run models locally
 - ✅ **MCP Integration**
+- ✅ **Skill Integration**
+- ✅ **Built-in Browser & Terminal Toolkits**
+- ⏳ **Teams Features** - Coming soon
+- ✅ **Enterprise Features** - SSO, access control, monitoring, evaluation, and custom environment building services
 
 <br/>
 
-[![][image-join-us]][join-us]
+[![Join the Eigent team][image-join-us]][join-us]
 
 <details>
 <summary><kbd>Table of contents</kbd></summary>
@@ -55,22 +59,18 @@ Built on [CAMEL-AI][camel-site]'s acclaimed open-source project, our system intr
   - [🏠 Local Deployment (Recommended)](#-local-deployment-recommended)
   - [⚡ Quick Start (Cloud-Connected)](#-quick-start-cloud-connected)
   - [🏢 Enterprise](#-enterprise)
-  - [☁️ Cloud Version](#️-cloud-version)
-- [✨ Key features - Open Source Cowork](#-key-features---open-source-Cowork)
-  - [🏭 Workforce](#-workforce)
-  - [🧠 Comprehensive Model Support](#-comprehensive-model-support)
-  - [🔌 MCP Tools Integration (MCP)](#-mcp-tools-integration-mcp)
-  - [✋ Human-in-the-Loop](#-human-in-the-loop)
-  - [👐 100% Open Source](#-100-open-source)
-- [🧩 Use Cases - Open Source Cowork](#-use-cases---open-source-Cowork)
+  - [☁️ Cloud Version](#%EF%B8%8F-cloud-version)
+- [Eigent CLI](#eigent-cli)
+- [Key features](#key-features)
+- [Demos](#demos)
 - [🛠️ Tech Stack](#-tech-stack)
   - [Backend](#backend)
   - [Frontend](#frontend)
 - [🌟 Staying ahead - Open Source Cowork](#-staying-ahead---open-source-Cowork)
-- [🗺️ Roadmap - Open Source Cowork](#️-roadmap---open-source-Cowork)
+- [🗺️ Roadmap - Open Source Cowork](#%EF%B8%8F-roadmap---open-source-Cowork)
 - [📖 Contributing](#-contributing)
-  - [Main Contributors](#main-contributors)
-  - [Distinguished amabssador](#distinguished-amabssador)
+  - [Contributors](#contributors)
+  - [Distinguished ambassador](#distinguished-ambassador)
 - [Ecosystem](#ecosystem)
 - [📄 Open Source License](#-open-source-license)
 - [🌐 Community & contact](#-community--contact)
@@ -132,13 +132,14 @@ uv sync
 
 ### 🏢 Enterprise
 
-For organizations requiring maximum security, customization, and control:
+Test agents in environments built around your team’s workflows.
 
-- **Exclusive Features** (like SSO & custom development)
+- **Identity and access** - SSO and access control
+- **Agent operations** - Monitoring, evaluation, and custom environment building services
 - **Scalable Enterprise Deployment**
 - **Negotiated SLAs** & implementation services
 
-📧 For further details, please contact us at [info@eigent.ai](mailto:info@eigent.ai).
+📧 For further details, [contact our sales team](https://www.eigent.ai/contact-sales).
 
 ### ☁️ Cloud Version
 
@@ -148,170 +149,143 @@ For teams who prefer managed infrastructure, we also offer a cloud platform. The
 - **Managed Infrastructure** - We handle scaling, updates, and maintenance.
 - **Premium Support** - Subscribe and get priority assistance from our engineering team.
 
-<br/>
-
-[![image-public-beta]][eigent-download]
-
 <div align="right">
 <a href="https://www.eigent.ai/download">Get started at Eigent.ai →</a>
 </div>
 
-## **✨ Key features - Open Source Cowork**
+## Eigent CLI
 
-Unlock the full potential of exceptional productivity with Eigent's open-source Cowork powerful features — built for seamless integration, smarter task execution, and boundless automation.
+Run Tasks from your terminal, even when the desktop app is closed. Eigent starts in the background and streams progress to the terminal.
 
-### 🏭 Workforce
+**Install the CLI.** Open [Eigent Desktop][eigent-download] once. On macOS or Linux, run the command below and follow any PATH instructions. For [Windows](docs/cli.md#with-the-desktop-app) or [installation from source](docs/cli.md#without-the-desktop-app), see the CLI guide.
 
-Employs a team of specialized AI agents that collaborate to solve complex tasks. Eigent's open-source Cowork dynamically breaks down tasks and activates multiple agents to work **in parallel.**
+```bash
+~/.eigent/bin/eigent install-path
+```
 
-Eigent pre-defined the following agent workers:
+**Run your first Task.** [Configure a model](docs/cli.md#with-no-app-open), quit Desktop, then open a new terminal in a repository.
 
-- **Developer Agent:** Writes and executes code, runs terminal commands.
-- **Browser Agent:** Searches the web and extracts content.
-- **Document Agent:** Creates and manages documents.
-- **Multi-Modal Agent:** Processes images and audio.
+```bash
+eigent run "List TODOs" --space .
+```
 
-![Workforce](https://eigent-ai.github.io/.github/assets/gif/feature_dynamic_workforce.gif)
+`--space .` tells the agent to work in the current folder. Add `--mode workforce` to split the Task across multiple agents.
 
-<br/>
+**Follow a desktop Task from the terminal.** Enable **Settings → General → Command line access** and restart the app. Run `eigent tasks` to list active Tasks, then `eigent follow TASK_ID` to watch one.
 
-### 🧠 Comprehensive Model Support
+[CLI guide](docs/cli.md) · [Permissions](docs/cli.md#permissions-and-protected-files) · [JSON output and exit codes](docs/cli.md#scripts)
 
-Deploy the Eigent open-source Cowork desktop locally with your preferred models.
+## Key features
 
-![Model](https://eigent-ai.github.io/.github/assets/gif/feature_local_model.gif)
+Eigent is open source. [Explore the code][eigent-github] or [run it on your own infrastructure](https://www.eigent.ai/docs/self-hosting).
 
-<br/>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/single-agent"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/single-agent.webp" alt="New Session with Single Agent selected"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/single-agent">Single Agent</a></strong>
+      <br>Ask one agent to compare files and summarize what changed.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/workforce"><img src="https://www.eigent.ai/graphics/product-views/cowork.webp" alt="Completed Session with a report and spreadsheet"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/workforce">Multi-Agent Workforce</a></strong>
+      <br>Assign research and analysis to different agents and review their combined results.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/scheduled"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/automation.webp" alt="Weekly competitor digest and run history"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/scheduled">Automations</a></strong>
+      <br>Schedule a weekly report or start a Task from a webhook.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/skills"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/skills.webp" alt="Installed Skills and agent access settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/skills">Skills</a></strong>
+      <br>Save a workflow as a Skill and choose which agents can use it.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/quick-start"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/new-space.webp" alt="Create a Space from a local folder"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/quick-start">Local workspaces</a></strong>
+      <br>Use a local folder as a Space and choose what agents can change.</p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/docs/models"><img src="https://www.eigent.ai/docs/docs_content/assets/v2/models.webp" alt="Model providers and default model settings"></a>
+      <p><strong><a href="https://www.eigent.ai/docs/models">Model choice</a></strong>
+      <br>Connect a hosted model with your API key or run a local model with Ollama.</p>
+    </td>
+  </tr>
+</table>
 
-### 🔌 MCP Tools Integration (MCP)
+## Demos
 
-Eigent comes with massive built-in **Model Context Protocol (MCP)** tools (for web browsing, code execution, Notion, Google suite, Slack etc.), and also lets you **install your own tools**. Equip agents with exactly the right tools for your scenarios – even integrate internal APIs or custom functions – to enhance their capabilities.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video"><img src="https://cdn.eigent.ai/usecase/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/assets/monthly_dev_reports_automated_eigent_with_deepseek_v4_pro_via_ollama.png" alt="Summarize a month of PRs"></a>
+      <p><strong>Summarize a month of PRs</strong>
+      <br><a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/monthly-dev-reports-automated-eigent-with-deepseek-v4-pro-via-ollama">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video"><img src="https://cdn.eigent.ai/usecase/eigent-gemini-managed-agents/assets/eigent-gemini-managed-agents.png" alt="Investigate CI failures"></a>
+      <p><strong>Investigate CI failures</strong>
+      <br><a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/eigent-gemini-managed-agents">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/organize-desktop-files/video"><img src="https://cdn.eigent.ai/usecase/organize-desktop-files/assets/cowork_organise_folder.png" alt="Organize desktop files"></a>
+      <p><strong>Organize desktop files</strong>
+      <br><a href="https://www.eigent.ai/use-cases/organize-desktop-files/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/organize-desktop-files">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video"><img src="https://cdn.eigent.ai/usecase/ticket-management-system-integration-and-reporting/assets/ticket_management_system_integration_and_reporting.png" alt="Chart ticket data"></a>
+      <p><strong>Chart ticket data</strong>
+      <br><a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/ticket-management-system-integration-and-reporting">Guide</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video"><img src="https://cdn.eigent.ai/usecase/build-10-cny-horse-themed-html5-games/assets/build_10_cny_horse_themed_html5_games.png" alt="Build 10 HTML5 games"></a>
+      <p><strong>Build 10 HTML5 games</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-10-cny-horse-themed-html5-games">Guide</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video"><img src="https://cdn.eigent.ai/usecase/build-3d-snow-bros-platformer-gemini/assets/build_3d_snow_bros_platformer_gemini.png" alt="Build a 3D platformer"></a>
+      <p><strong>Build a 3D platformer</strong>
+      <br><a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini/video">▶ Watch</a> · <a href="https://www.eigent.ai/use-cases/build-3d-snow-bros-platformer-gemini">Guide</a></p>
+    </td>
+  </tr>
+</table>
 
-![MCP](https://eigent-ai.github.io/.github/assets/gif/feature_add_mcps.gif)
-
-<br/>
-
-### ✋ Human-in-the-Loop
-
-If a task gets stuck or encounters uncertainty, Eigent will automatically request human input.
-
-![Human-in-the-loop](https://eigent-ai.github.io/.github/assets/gif/feature_human_in_the_loop.gif)
-
-<br/>
-
-### 👐 100% Open Source
-
-Eigent is completely open-sourced. You can download, inspect, and modify the code, ensuring transparency and fostering a community-driven ecosystem for multi-agent innovation.
-
-![Opensource][image-opensource]
-
-<br/>
-
-## 🧩 Use Cases - Open Source Cowork
-
-Discover how developers worldwide leverage Eigent's open-source Cowork capabilities to automate complex workflows and boost productivity across diverse industries.
-
-### 1. Palm Springs Tennis Trip Itinerary with Slack Summary [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTM0MzUxNTEzMzctNzExMyI.aIeysw.MUeG6ZcBxI1GqvPDvn4dcv-CDWw__1753435151337-7113)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>We are two tennis fans and want to go see the tennis tournament ... <kbd></summary>
-<br>
-We are two tennis fans and want to go see the tennis tournament in Palm Springs 2026. I live in SF - please prepare a detailed itinerary with flights, hotels, things to do for 3 days - around the time semifinal/finals are happening. We like hiking, vegan food and spas. Our budget is $5K. The itinerary should be a detailed timeline of time, activity, cost, other details and if applicable a link to buy tickets/make reservations etc. for the item. Some preferences .Spa access would be nice but not necessary. When you finish this task, please generate a html report about this trip; write a summary of this plan and send text summary and report html link to slack #tennis-trip-sf channel.
-</details>
-
-<br>
-
-### 2. Generate Q2 Report from CSV Bank Data [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTM1MjY4OTE4MDgtODczOSI.aIjJmQ.WTdoX9mATwrcBr_w53BmGEHPo8U__1753526891808-8739)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>Please help me prepare a Q2 financial statement based on my bank ... <kbd></summary>
-<br>
-Please help me prepare a Q2 financial statement based on my bank transfer record file bank_transacation.csv in my desktop to a html report with chart to investors how much we have spent.
-</details>
-
-<br>
-
-### 3. UK Healthcare Market Research Report Automation [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTMzOTM1NTg3OTctODcwNyI.aIey-Q.Jh9QXzYrRYarY0kz_qsgoj3ewX0__1753393558797-8707)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>Analyze the UK healthcare industry to support the planning ... <kbd></summary>
-<br>
-Analyze the UK healthcare industry to support the planning of my next company. Provide a comprehensive market overview, including current trends, growth projections, and relevant regulations. Identify the top 5–10 major opportunities, gaps, or underserved segments within the market. Present all findings in a well-structured, professional HTML report. Then send a message to slack #eigentr-product-test channel when this task is done to align the report content with my teammates.
-</details>
-
-<br>
-
-### 4. German Electric Skateboard Market Feasibility [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTM2NTI4MjY3ODctNjk2Ig.aIjGiA.t-qIXxk_BZ4ENqa-yVIm0wMVyXU__1753652826787-696)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>We are a company that produces high-end electric skateboards ... <kbd></summary>
-<br>
-We are a company that produces high-end electric skateboards, and we are considering entering the German market. Please prepare a detailed market entry feasibility report for me. The report needs to cover the following aspects:
-1. Market Size & Regulations: Research the market size, annual growth rate, key players, and market share for Personal Light Electric Vehicles (PLEVs) in Germany. Simultaneously, provide a detailed breakdown and summary of German laws and regulations concerning the use of electric skateboards on public roads, including certification requirements (such as ABE certification) and insurance policies.
-2. Consumer Profile: Analyze the profile of potential German consumers, including their age, income level, primary usage scenarios (commuting, recreation), key purchasing decision drivers (price, performance, brand, design), and the channels they typically use to gather information (forums, social media, offline retail stores).
-3. Channels & Distribution: Investigate Germany’s mainstream online electronics sales platforms (e.g., Amazon.de, MediaMarkt.de) and high-end sporting goods offline retail chains. List the top 5 potential online and offline distribution partners and find the contact information for their purchasing departments, if possible.
-4. Costing & Pricing: Based on the product cost structure in my Product_Cost.csv file on my desktop, and taking into account German customs duties, Value Added Tax (VAT), logistics and warehousing costs, and potential marketing expenses, estimate a Manufacturer’s Suggested Retail Price (MSRP) and analyze its competitiveness in the market.
-5. Comprehensive Report & Presentation: Summarize all research findings into an HTML report file. The content should include data charts, key findings, and a final market entry strategy recommendation (Recommended / Not Recommended / Recommended with Conditions).
-</details>
-
-<br>
-
-### 5. SEO Audit for Workforce Multiagent Launch [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTM2OTk5NzExNDQtNTY5NiI.aIex0w.jc_NIPmfIf9e3zGt-oG9fbMi3K4__1753699971144-5696)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>To support the launch of our new Workforce Multiagent product ... <kbd></summary>
-<br>
-To support the launch of our new Workforce Multiagent product, please run a thorough SEO audit on our official website (https://www.camel-ai.org/) and deliver a detailed optimization report with actionable recommendations.
-</details>
-
-<br>
-
-### 6. Identify Duplicate Files in Downloads [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTM3NjAzODgxNzEtMjQ4Ig.aIhKLQ.epOG--0Nj0o4Bqjtdqm9OZdaqRQ__1753760388171-248)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>I have a folder named mydocs inside my Documents directory ... <kbd></summary>
-<br>
-I have a folder named mydocs inside my Documents directory. Please scan it and identify all files that are exact or near duplicates — including those with identical content, file size, or format (even if file names or extensions differ). List them clearly, grouped by similarity.
-</details>
-
-<br>
-
-### 7. Add Signature to PDF [Replay ▶️](https://www.eigent.ai/download?share_token=IjE3NTQwOTU0ODM0NTItNTY2MSI.aJCHrA.Mg5yPOFqj86H_GQvvRNditzepXc__1754095483452-5661)
-
-<details>
-<summary><strong>Prompt:</strong> <kbd>Please add this signature image to the Signature Areas in the PDF ... <kbd></summary>
-<br>
-Please add this signature image to the Signature Areas in the PDF. You could install the CLI tool ‘tesseract’ (needed for reliable location of ‘Signature Areas’ via OCR) to help finish this task.
-</details>
-
-<br>
+[Explore more use cases →](https://www.eigent.ai/use-cases)
 
 ## 🛠️ Tech Stack
 
-Eigent open-source Cowork desktop is built on modern, reliable technologies that ensure scalability, performance, and extensibility.
-
 ### Backend
 
-- **Framework:** FastAPI
-- **Package Manager:** uv
-- **Async Server:** Uvicorn
-- **Authentication:** OAuth 2.0, Passlib.
-- **Multi-agent framework:** CAMEL
+- **Agent runtime** — Python 3.11, CAMEL
+- **API** — FastAPI, Uvicorn
+- **Local storage** — SQLite
+- **Python package manager** — uv
+- **Self-hosted server** — FastAPI, SQLModel, PostgreSQL
+- **Server authentication** — OAuth 2.0, PyJWT, Passlib
 
 ### Frontend
 
-- **Framework:** React
-- **Desktop App Framework:** Electron
-- **Language:** TypeScript
-- **UI:** Tailwind CSS, Radix UI, Lucide React, Framer Motion
-- **State Management:** Zustand
-- **Flow Editor:** React Flow
+- **Desktop app** — Electron
+- **Interface** — React, TypeScript, Vite
+- **UI components** — Tailwind CSS, Radix UI, Lucide React
+- **Animation** — Motion, Framer Motion
+- **Client state** — Zustand
+- **Automation data and caching** — TanStack Query
 
 ## 🌟 Staying ahead - Open Source Cowork
 
-> \[!IMPORTANT]
+> [!IMPORTANT]
 >
-> **Star Eigent**, You will receive all release notifications from GitHub without any delay \~ ⭐️
+> **Star Eigent**, You will receive all release notifications from GitHub without any delay ~ ⭐️
 
 ![][image-star-us]
 
@@ -336,7 +310,7 @@ We believe in building trust and embracing all forms of open-source collaboratio
 ## Contributors
 
 <a href="https://github.com/eigent-ai/eigent/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent" />
+  <img src="https://contrib.rocks/image?repo=eigent-ai/eigent&amp;max=200&amp;columns=15" alt="Eigent contributors" />
 </a>
 
 Made with [contrib.rocks](https://contrib.rocks).
@@ -368,51 +342,40 @@ For more information please contact info@eigent.ai
 </div>
 
 <!-- LINK GROUP -->
-<!-- Social -->
 
-[discord-url]: https://discord.com/invite/CNcNpquyDc
-[discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
-[built-with-camel]: https://img.shields.io/badge/-Built--with--CAMEL-4C19E8.svg?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQ4IiBoZWlnaHQ9IjI3MiIgdmlld0JveD0iMCAwIDI0OCAyNzIiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGQ9Ik04LjgzMTE3IDE4LjU4NjVMMCAzMC44MjY3QzUuNDY2OTIgMzUuMDQzMiAxNS4xMzkxIDM4LjgyNTggMjQuODExNCAzNi4yOTU5QzMwLjY5ODggNDAuOTM0MSAzOS42NzAyIDQwLjIzMTMgNDQuMTU1OSA0MC4wOTA4QzQzLjQ1NSA0Ny4zOTk0IDQyLjQ3MzcgNzAuOTU1OCA0NC4xNTU5IDEwNi43MTJDNDUuODM4IDE0Mi40NjggNzEuNzcwOCAxNjYuODY4IDg0LjUyNjkgMTc0LjU5OEw3Ni4wMDAyIDIyMEw4NC41MjY5IDI3MkgxMDguOTE4TDk4LjAwMDIgMjIwTDEwOC45MTggMTc0LjU5OEwxMjkuOTQ0IDI3MkgxNTQuNzU2TDEzNC4xNSAxNzQuNTk4SDE4Ny4xMzdMMTY2LjUzMSAyNzJIMTkxLjc2M0wyMTIuMzY5IDE3NC41OThMMjI2IDIyMEwyMTIuMzY5IDI3MkgyMzcuNjAxTDI0OC4wMDEgMjIwTDIzNy4xOCAxNzQuNTk4QzIzOS4yODMgMTY5LjExNyAyNDAuNDAxIDE2Ni45NzYgMjQxLjgwNiAxNjEuMTA1QzI0OS4zNzUgMTI5LjQ4MSAyMzUuMDc3IDEwMy45MDEgMjI2LjY2NyA5NC40ODRMMjA2LjQ4MSA3My44MjNDMTk3LjY1IDY0Ljk2ODMgMTgyLjUxMSA2NC41NDY3IDE3Mi44MzkgNzIuNTU4MUMxNjUuNzI4IDc4LjQ0NzcgMTYxLjcwMSA3OC43NzI3IDE1NC43NTYgNzIuNTU4MUMxNTEuODEyIDcwLjAyODEgMTQ0LjUzNSA2MS40ODg5IDEzNC45OTEgNTMuNTgzN0MxMjUuMzE5IDQ1LjU3MjMgMTA4LjQ5NyA0OC45NDU1IDEwMi4xODkgNTUuNjkxOUw3My41OTMxIDg0LjM2NDRWNy42MjM0OUw3OS4xMjczIDBDNjAuOTA0MiAzLjY1NDMzIDIzLjgwMjEgOS41NjMwOSAxOS43NjUgMTAuNTc1MUMxNS43Mjc5IDExLjU4NyAxMC43OTM3IDE2LjMzNzcgOC44MzExNyAxOC41ODY1WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTQzLjIwMzggMTguNzE4N0w0OS4wOTEyIDEzLjA0OTNMNTQuOTc4NyAxOC43MTg3TDQ5LjA5MTIgMjQuODI0Mkw0My4yMDM4IDE4LjcxODdaIiBmaWxsPSIjNEMxOUU4Ii8+Cjwvc3ZnPgo=
-[eigent-github]: https://github.com/eigent-ai/eigent
-[github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
-[camel-ai-org-github]: https://github.com/camel-ai
-[camel-github]: https://github.com/camel-ai/camel
-[eigent-github]: https://github.com/eigent-ai/eigent
-[contribution-link]: https://github.com/eigent-ai/eigent/blob/main/CONTRIBUTING.md
-[social-x-link]: https://x.com/Eigent_AI
-[social-x-shield]: https://img.shields.io/badge/-%40Eigent_AI-white?labelColor=gray&logo=x&logoColor=white&style=plastic
-[reddit-url]: https://www.reddit.com/r/CamelAI/
-[reddit-image]: https://img.shields.io/reddit/subreddit-subscribers/CamelAI?style=plastic&logo=reddit&label=r%2FCAMEL&labelColor=white
-[wechat-url]: https://ghli.org/camel/wechat.png
-[wechat-image]: https://img.shields.io/badge/WeChat-CamelAIOrg-brightgreen?logo=wechat&logoColor=white
-[sponsor-link]: https://github.com/sponsors/camel-ai
-[sponsor-shield]: https://img.shields.io/badge/-Sponsor%20CAMEL--AI-1d1d1d?logo=github&logoColor=white&style=plastic
-[eigent-download]: https://www.eigent.ai/download
-[download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
-[join-us]: https://eigent-ai.notion.site/eigent-ai-careers
-[join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
+<!-- Social -->
 
 <!-- camel & eigent -->
 
-[camel-site]: https://www.camel-ai.org
-[eigent-site]: https://www.eigent.ai
-[docs-site]: https://docs.eigent.ai
-[github-issue-link]: https://github.com/eigent-ai/eigent/issues
-
 <!-- marketing -->
-
-[image-seperator]: https://eigent-ai.github.io/.github/assets/seperator.png
-[image-head]: https://eigent-ai.github.io/.github/assets/head.png
-[image-public-beta]: https://eigent-ai.github.io/.github/assets/banner.png
-[image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
-[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
-[image-wechat]: https://eigent-ai.github.io/.github/assets/wechat.png
-[image-join-us]: https://camel-ai.github.io/camel_asset/graphics/join_us.png
 
 <!-- feature -->
 
-[image-workforce]: https://eigent-ai.github.io/.github/assets/feature_dynamic_workforce.gif
-[image-human-in-the-loop]: https://eigent-ai.github.io/.github/assets/feature_human_in_the_loop.gif
-[image-customise-workers]: https://eigent-ai.github.io/.github/assets/feature_customise_workers.gif
-[image-add-mcps]: https://eigent-ai.github.io/.github/assets/feature_add_mcps.gif
-[image-local-model]: https://eigent-ai.github.io/.github/assets/feature_local_model.gif
+[built-with-camel]: https://img.shields.io/badge/-Built--with--CAMEL-4C19E8.svg?logo=data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQ4IiBoZWlnaHQ9IjI3MiIgdmlld0JveD0iMCAwIDI0OCAyNzIiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxwYXRoIGQ9Ik04LjgzMTE3IDE4LjU4NjVMMCAzMC44MjY3QzUuNDY2OTIgMzUuMDQzMiAxNS4xMzkxIDM4LjgyNTggMjQuODExNCAzNi4yOTU5QzMwLjY5ODggNDAuOTM0MSAzOS42NzAyIDQwLjIzMTMgNDQuMTU1OSA0MC4wOTA4QzQzLjQ1NSA0Ny4zOTk0IDQyLjQ3MzcgNzAuOTU1OCA0NC4xNTU5IDEwNi43MTJDNDUuODM4IDE0Mi40NjggNzEuNzcwOCAxNjYuODY4IDg0LjUyNjkgMTc0LjU5OEw3Ni4wMDAyIDIyMEw4NC41MjY5IDI3MkgxMDguOTE4TDk4LjAwMDIgMjIwTDEwOC45MTggMTc0LjU5OEwxMjkuOTQ0IDI3MkgxNTQuNzU2TDEzNC4xNSAxNzQuNTk4SDE4Ny4xMzdMMTY2LjUzMSAyNzJIMTkxLjc2M0wyMTIuMzY5IDE3NC41OThMMjI2IDIyMEwyMTIuMzY5IDI3MkgyMzcuNjAxTDI0OC4wMDEgMjIwTDIzNy4xOCAxNzQuNTk4QzIzOS4yODMgMTY5LjExNyAyNDAuNDAxIDE2Ni45NzYgMjQxLjgwNiAxNjEuMTA1QzI0OS4zNzUgMTI5LjQ4MSAyMzUuMDc3IDEwMy45MDEgMjI2LjY2NyA5NC40ODRMMjA2LjQ4MSA3My44MjNDMTk3LjY1IDY0Ljk2ODMgMTgyLjUxMSA2NC41NDY3IDE3Mi44MzkgNzIuNTU4MUMxNjUuNzI4IDc4LjQ0NzcgMTYxLjcwMSA3OC43NzI3IDE1NC43NTYgNzIuNTU4MUMxNTEuODEyIDcwLjAyODEgMTQ0LjUzNSA2MS40ODg5IDEzNC45OTEgNTMuNTgzN0MxMjUuMzE5IDQ1LjU3MjMgMTA4LjQ5NyA0OC45NDU1IDEwMi4xODkgNTUuNjkxOUw3My41OTMxIDg0LjM2NDRWNy42MjM0OUw3OS4xMjczIDBDNjAuOTA0MiAzLjY1NDMzIDIzLjgwMjEgOS41NjMwOSAxOS43NjUgMTAuNTc1MUMxNS43Mjc5IDExLjU4NyAxMC43OTM3IDE2LjMzNzcgOC44MzExNyAxOC41ODY1WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTQzLjIwMzggMTguNzE4N0w0OS4wOTEyIDEzLjA0OTNMNTQuOTc4NyAxOC43MTg3TDQ5LjA5MTIgMjQuODI0Mkw0My4yMDM4IDE4LjcxODdaIiBmaWxsPSIjNEMxOUU4Ii8+Cjwvc3ZnPgo=
+[camel-ai-org-github]: https://github.com/camel-ai
+[camel-github]: https://github.com/camel-ai/camel
+[camel-site]: https://www.camel-ai.org
+[contribution-link]: https://github.com/eigent-ai/eigent/blob/main/CONTRIBUTING.md
+[discord-image]: https://img.shields.io/discord/1082486657678311454?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb
+[discord-url]: https://discord.com/invite/CNcNpquyDc
+[docs-site]: https://www.eigent.ai/docs
+[download-shield]: https://img.shields.io/badge/Download%20Eigent-363AF5?style=plastic
+[eigent-download]: https://www.eigent.ai/download
+[eigent-github]: https://github.com/eigent-ai/eigent
+[eigent-site]: https://www.eigent.ai
+[github-issue-link]: https://github.com/eigent-ai/eigent/issues
+[github-star]: https://img.shields.io/github/stars/eigent-ai?color=F5F4F0&labelColor=gray&style=plastic&logo=github
+[image-head]: ./docs/assets/workspace.png
+[image-join-us]: ./docs/assets/careers.webp
+[image-opensource]: https://eigent-ai.github.io/.github/assets/opensource.png
+[image-star-us]: https://eigent-ai.github.io/.github/assets/star-us.gif
+[join-us]: https://www.eigent.ai/careers
+[join-us-image]: https://img.shields.io/badge/Join%20Us-yellow?style=plastic
+[reddit-image]: https://img.shields.io/reddit/subreddit-subscribers/CamelAI?style=plastic&logo=reddit&label=r%2FCAMEL&labelColor=white
+[reddit-url]: https://www.reddit.com/r/CamelAI/
+[social-x-link]: https://x.com/Eigent_AI
+[social-x-shield]: https://img.shields.io/badge/-%40Eigent_AI-white?labelColor=gray&logo=x&logoColor=white&style=plastic
+[sponsor-link]: https://github.com/sponsors/camel-ai
+[sponsor-shield]: https://img.shields.io/badge/-Sponsor%20CAMEL--AI-1d1d1d?logo=github&logoColor=white&style=plastic
+[wechat-image]: https://img.shields.io/badge/WeChat-CamelAIOrg-brightgreen?logo=wechat&logoColor=white
+[wechat-url]: https://ghli.org/camel/wechat.png

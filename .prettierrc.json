@@ -4,6 +4,7 @@
     "prettier-plugin-tailwindcss"
   ],
   "tailwindFunctions": ["classNames"],
+  "tailwindStylesheet": "./src/style/index.css",
   "singleQuote": true,
   "trailingComma": "es5"
 }

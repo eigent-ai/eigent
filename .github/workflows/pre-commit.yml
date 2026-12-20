@@ -1,10 +1,10 @@
 name: Pre-commit
 
-"on":
+'on':
   push:
-    branches: [main]
+    branches: [main, feat/workforce-bundle-product]
   pull_request:
-    branches: [main]
+    branches: [main, feat/workforce-bundle-product]
 
 permissions:
   contents: read
@@ -12,39 +12,29 @@ permissions:
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: '3.11'
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
 
       - name: Install dev dependencies
-        run: uv sync --group dev
+        run: uv sync --project backend --group dev
 
       - name: Run pre-commit
-        run: >-
-          uv run pre-commit run --files
-          app/agent/README.md
-          app/agent/__init__.py
-          app/agent/factory/__init__.py
-          app/agent/factory/social_media.py
-          app/service/chat_service.py
-          app/service/task.py
-          app/utils/toolkit/google_calendar_toolkit.py
-          app/utils/toolkit/google_gmail_mcp_toolkit.py
-          app/utils/toolkit/linkedin_toolkit.py
-          app/utils/toolkit/reddit_toolkit.py
-          app/utils/toolkit/slack_toolkit.py
-          app/utils/toolkit/twitter_toolkit.py
-          app/utils/toolkit/whatsapp_toolkit.py
-          tests/app/agent/factory/test_social_media.py
+        run: |
+          uv run --project backend pre-commit run \
+            --config backend/.pre-commit-config.yaml --files $(git ls-files backend)
         env:
-          SKIP: no-commit-to-branch
+          SKIP: no-commit-to-branch,bandit-full
+
+      - name: Run full backend Bandit scan
+        run: >-
+          uv run --project backend pre-commit run bandit-full
+          --config backend/.pre-commit-config.yaml
+          --hook-stage manual --all-files

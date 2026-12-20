@@ -1,10 +1,12 @@
 {
   "*.{ts,tsx}": [
     "eslint --fix --no-warn-ignored",
+    "node scripts/check-design-token-usage.mjs",
+    "node scripts/check-icon-usage.mjs",
     "prettier --write",
     "node licenses/update_license.js"
   ],
   "*.{js,jsx}": ["eslint --fix --no-warn-ignored", "prettier --write"],
-  "*.{json,css,md}": ["prettier --write"],
+  "*.{json,css}": ["prettier --write"],
   "*.py": ["node licenses/update_license.js"]
 }

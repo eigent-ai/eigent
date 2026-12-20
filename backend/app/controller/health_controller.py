@@ -12,9 +12,19 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-from fastapi import APIRouter
-from pydantic import BaseModel
 import logging
+import os
+import re
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel
+
+from app.auth.cli_access import current_cli_token
+from app.auth.local_control import _is_loopback
+from app.component.environment import env
+from app.router_layer.hands_resolver import get_environment_hands
+from app.utils.browser_launcher import _is_cdp_available, is_cdp_url_available
+from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 
 logger = logging.getLogger("health_controller")
 
@@ -24,13 +34,59 @@ router = APIRouter(tags=["Health"])
 class HealthResponse(BaseModel):
     status: str
     service: str
+    capabilities: dict | None = None
 
 
-@router.get("/health", name="health check", response_model=HealthResponse)
-async def health_check():
-    """Health check endpoint for verifying backend is ready to accept requests."""
+async def _confirm_cli_instance(request: Request, response: Response) -> None:
+    challenge = request.headers.get(CHALLENGE_HEADER)
+    if not challenge or not re.fullmatch(r"[0-9a-f]{64}", challenge):
+        return
+    token = current_cli_token()
+    server = request.scope.get("server")
+    if (
+        token
+        and _is_loopback(getattr(request.client, "host", None))
+        and server
+        and isinstance(server[1], int)
+    ):
+        # Use the listening socket, never the HTTP Host header.
+        response.headers[PROOF_HEADER] = instance_proof(
+            token, challenge, os.getpid(), server[1]
+        )
+        response.headers["Cache-Control"] = "no-store"
+
+
+@router.get(
+    "/health",
+    name="health check",
+    response_model=HealthResponse,
+    dependencies=[Depends(_confirm_cli_instance)],
+)
+async def health_check(detail: bool = Query(False)):
+    """Health check endpoint for verifying backend
+    is ready to accept requests."""
     logger.debug("Health check requested")
     response = HealthResponse(status="ok", service="eigent")
-    logger.debug("Health check completed", extra={"status": response.status, "service": response.service})
+    if detail:
+        hands = get_environment_hands()
+        capabilities = hands.get_capability_manifest()
+        cdp_url = env("EIGENT_CDP_URL", "").strip()
+        if cdp_url:
+            cdp_reachable = is_cdp_url_available(cdp_url)
+        else:
+            try:
+                browser_port = int(env("browser_port", "9222"))
+            except ValueError:
+                browser_port = 9222
+            cdp_reachable = _is_cdp_available(browser_port)
+        capabilities["browser_cdp_reachable"] = cdp_reachable
+        response.capabilities = capabilities
+    logger.debug(
+        "Health check completed",
+        extra={
+            "status": response.status,
+            "service": response.service,
+            "detail": detail,
+        },
+    )
     return response
-

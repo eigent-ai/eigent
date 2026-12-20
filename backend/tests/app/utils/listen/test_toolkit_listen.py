@@ -15,9 +15,16 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from app.utils.listen.toolkit_listen import (MAX_LENGTH, _format_args,
-                                             _format_result, _truncate,
-                                             listen_toolkit)
+
+from app.utils.listen.toolkit_listen import (
+    MAX_LENGTH,
+    _create_activate_data,
+    _create_deactivate_data,
+    _format_args,
+    _format_result,
+    _truncate,
+    listen_toolkit,
+)
 
 
 @pytest.mark.unit
@@ -62,7 +69,7 @@ def test_format_args_with_positional_args():
 @pytest.mark.unit
 def test_format_args_with_kwargs():
     """Format keyword arguments."""
-    args = ("self", )
+    args = ("self",)
     kwargs = {"key1": "value1", "key2": 42}
     result = _format_args(args, kwargs, None)
     assert "key1='value1'" in result
@@ -73,10 +80,10 @@ def test_format_args_with_kwargs():
 def test_format_args_with_both():
     """Format both positional and keyword arguments."""
     args = ("self", "pos_arg")
-    kwargs = {"key": "value"}
+    kwargs = {"name": "value"}
     result = _format_args(args, kwargs, None)
     assert "'pos_arg'" in result
-    assert "key='value'" in result
+    assert "name='value'" in result
 
 
 @pytest.mark.unit
@@ -191,14 +198,43 @@ def _create_mock_toolkit(api_task_id="test_task_123"):
 
 
 @pytest.mark.unit
+def test_toolkit_receipts_copy_the_canonical_tool_call_id():
+    mock_toolkit = _create_mock_toolkit()
+    checkpoint = MagicMock(tool_call_id="run-1:call-1")
+    with patch(
+        "app.utils.listen.toolkit_listen._current_tool_call_id",
+        return_value=checkpoint.tool_call_id,
+    ):
+        activate = _create_activate_data(
+            mock_toolkit,
+            "TestToolkit",
+            "read file",
+            "task-1",
+            "path='notes.md'",
+        )
+        deactivate = _create_deactivate_data(
+            mock_toolkit,
+            "TestToolkit",
+            "read file",
+            "task-1",
+            "done",
+        )
+
+    assert activate.data["tool_call_id"] == "run-1:call-1"
+    assert deactivate.data["tool_call_id"] == "run-1:call-1"
+
+
+@pytest.mark.unit
 def test_listen_toolkit_sync_returns_result():
     """Sync decorated function should return the correct result."""
     mock_toolkit = _create_mock_toolkit()
     mock_task_lock = MagicMock()
     mock_task_lock.put_queue = AsyncMock()
 
-    with patch("app.utils.listen.toolkit_listen.get_task_lock",
-               return_value=mock_task_lock):
+    with patch(
+        "app.utils.listen.toolkit_listen.get_task_lock",
+        return_value=mock_task_lock,
+    ):
 
         @listen_toolkit()
         def test_method(self, arg1):
@@ -215,8 +251,10 @@ def test_listen_toolkit_sync_raises_exception():
     mock_task_lock = MagicMock()
     mock_task_lock.put_queue = AsyncMock()
 
-    with patch("app.utils.listen.toolkit_listen.get_task_lock",
-               return_value=mock_task_lock):
+    with patch(
+        "app.utils.listen.toolkit_listen.get_task_lock",
+        return_value=mock_task_lock,
+    ):
 
         @listen_toolkit()
         def test_method(self):
@@ -265,8 +303,10 @@ async def test_listen_toolkit_async_returns_result():
     mock_task_lock = MagicMock()
     mock_task_lock.put_queue = AsyncMock()
 
-    with patch("app.utils.listen.toolkit_listen.get_task_lock",
-               return_value=mock_task_lock):
+    with patch(
+        "app.utils.listen.toolkit_listen.get_task_lock",
+        return_value=mock_task_lock,
+    ):
 
         @listen_toolkit()
         async def test_method(self, arg1):
@@ -284,8 +324,10 @@ async def test_listen_toolkit_async_raises_exception():
     mock_task_lock = MagicMock()
     mock_task_lock.put_queue = AsyncMock()
 
-    with patch("app.utils.listen.toolkit_listen.get_task_lock",
-               return_value=mock_task_lock):
+    with patch(
+        "app.utils.listen.toolkit_listen.get_task_lock",
+        return_value=mock_task_lock,
+    ):
 
         @listen_toolkit()
         async def test_method(self):
@@ -322,8 +364,10 @@ def test_listen_toolkit_with_custom_inputs_formatter():
         custom_formatter_called.append((arg1, arg2))
         return f"custom: {arg1}, {arg2}"
 
-    with patch("app.utils.listen.toolkit_listen.get_task_lock",
-               return_value=mock_task_lock):
+    with patch(
+        "app.utils.listen.toolkit_listen.get_task_lock",
+        return_value=mock_task_lock,
+    ):
 
         @listen_toolkit(inputs=custom_inputs)
         def test_method(self, arg1, arg2):
@@ -345,10 +389,13 @@ def test_listen_toolkit_with_custom_return_msg_formatter():
     def custom_return_msg(res):
         return f"formatted: {res}"
 
-    with patch(
+    with (
+        patch(
             "app.utils.listen.toolkit_listen.get_task_lock",
-            return_value=mock_task_lock
-    ), patch("app.utils.listen.toolkit_listen._format_result") as mock_format:
+            return_value=mock_task_lock,
+        ),
+        patch("app.utils.listen.toolkit_listen._format_result") as mock_format,
+    ):
         mock_format.return_value = "formatted: test_result"
 
         @listen_toolkit(return_msg=custom_return_msg)

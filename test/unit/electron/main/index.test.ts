@@ -157,10 +157,14 @@ vi.mock('../../../../electron/main/update', () => ({
 
 vi.mock('../../../../electron/main/init', () => ({
   checkToolInstalled: vi.fn(),
-  installDependencies: vi.fn(),
   killProcessOnPort: vi.fn(),
   startBackend: vi.fn(),
   findAvailablePort: vi.fn(),
+}));
+
+vi.mock('../../../../electron/main/install-deps', () => ({
+  checkAndInstallDepsOnUpdate: vi.fn(),
+  getInstallationStatus: vi.fn(),
 }));
 
 // Other internal mocks...
@@ -188,13 +192,16 @@ vi.mock('tree-kill', () => ({ default: vi.fn() }));
 
 // Import the mocked functions
 import * as initModule from '../../../../electron/main/init';
+import * as installDepsModule from '../../../../electron/main/install-deps';
 import * as envUtil from '../../../../electron/main/utils/envUtil';
 import * as mcpConfig from '../../../../electron/main/utils/mcpConfig';
+import { getMainWindowChromeOptions } from '../../../../electron/main/windowChrome';
 
 // Cast the imports to mocked versions
 const mockedEnvUtil = vi.mocked(envUtil);
 const mockedMcpConfig = vi.mocked(mcpConfig);
 const mockedInitModule = vi.mocked(initModule);
+const mockedInstallDeps = vi.mocked(installDepsModule);
 
 describe('Electron Main Index Functions', () => {
   beforeEach(() => {
@@ -660,57 +667,36 @@ describe('Electron Main Index Functions', () => {
 
   describe('createWindow', () => {
     it('should create window with correct configuration on macOS', () => {
-      const originalPlatform = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'darwin' });
+      const windowChromeOptions = getMainWindowChromeOptions('darwin', 'light');
 
-      const mockConfig = {
-        title: 'Eigent',
-        width: 1200,
-        height: 800,
-        minWidth: 1200,
-        minHeight: 800,
+      expect(windowChromeOptions).toMatchObject({
         frame: false,
         transparent: true,
-        vibrancy: 'sidebar',
-        visualEffectState: 'active',
-        backgroundColor: '#00000000',
+        backgroundColor: '#f5f5f5',
         titleBarStyle: 'hidden',
-        trafficLightPosition: { x: 10, y: 10 },
+        trafficLightPosition: { x: 10, y: 12 },
         roundedCorners: true,
-      };
-
-      expect(mockConfig.titleBarStyle).toBe('hidden');
-      expect(mockConfig.trafficLightPosition).toEqual({ x: 10, y: 10 });
-
-      // Restore original platform
-      Object.defineProperty(process, 'platform', { value: originalPlatform });
+      });
+      expect(windowChromeOptions.titleBarOverlay).toBeUndefined();
     });
 
     it('should create window with correct configuration on Windows', () => {
-      const originalPlatform = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'win32' });
+      const windowChromeOptions = getMainWindowChromeOptions('win32', 'light');
 
-      const mockConfig = {
-        title: 'Eigent',
-        width: 1200,
-        height: 800,
-        minWidth: 1200,
-        minHeight: 800,
-        frame: false,
-        transparent: true,
-        vibrancy: 'sidebar',
-        visualEffectState: 'active',
-        backgroundColor: '#00000000',
-        titleBarStyle: undefined,
-        trafficLightPosition: undefined,
-        roundedCorners: true,
-      };
-
-      expect(mockConfig.titleBarStyle).toBeUndefined();
-      expect(mockConfig.trafficLightPosition).toBeUndefined();
-
-      // Restore original platform
-      Object.defineProperty(process, 'platform', { value: originalPlatform });
+      expect(windowChromeOptions).toMatchObject({
+        frame: true,
+        transparent: false,
+        backgroundColor: '#ffffff',
+        titleBarStyle: 'hidden',
+        titleBarOverlay: {
+          color: '#00000000',
+          symbolColor: '#1e1e1e',
+          height: 40,
+        },
+        roundedCorners: false,
+        autoHideMenuBar: true,
+      });
+      expect(windowChromeOptions.trafficLightPosition).toBeUndefined();
     });
   });
 
@@ -885,21 +871,12 @@ describe('Electron Main Index Functions', () => {
       expect(mockApp.whenReady).toBeDefined();
     });
 
-    it('should handle window-all-closed event', () => {
-      const originalPlatform = process.platform;
+    it('should quit when all windows are closed', () => {
+      const windowAllClosedHandler = () => mockApp.quit();
 
-      // Test non-darwin platform
-      Object.defineProperty(process, 'platform', { value: 'win32' });
-      const shouldQuit = process.platform !== 'darwin';
-      expect(shouldQuit).toBe(true);
+      windowAllClosedHandler();
 
-      // Test darwin platform
-      Object.defineProperty(process, 'platform', { value: 'darwin' });
-      const shouldNotQuit = process.platform !== 'darwin';
-      expect(shouldNotQuit).toBe(false);
-
-      // Restore original platform
-      Object.defineProperty(process, 'platform', { value: originalPlatform });
+      expect(mockApp.quit).toHaveBeenCalled();
     });
 
     it('should handle app activate event', () => {
@@ -1030,7 +1007,9 @@ describe('Electron Main Index Functions', () => {
     });
 
     it('should handle mcp-list', async () => {
-      const mockData = { mcp1: { version: '1.0' } };
+      const mockData = {
+        mcpServers: { mcp1: { command: 'echo', args: [] } },
+      };
       mockedMcpConfig.readMcpConfig.mockResolvedValue(mockData);
       const mockHandler = vi.fn(() => mockedMcpConfig.readMcpConfig());
       mockIpcMain.handle('mcp-list', mockHandler);
@@ -1182,10 +1161,13 @@ describe('Electron Main Index Functions', () => {
 
   describe('Backend and Dependency Handlers', () => {
     it('should handle check-tool-installed', async () => {
-      mockedInitModule.checkToolInstalled.mockResolvedValue(true);
+      mockedInitModule.checkToolInstalled.mockResolvedValue({
+        success: true,
+        message: 'Tools exist already',
+      });
       const mockHandler = vi.fn(async () => {
-        const isInstalled = await mockedInitModule.checkToolInstalled();
-        return { success: true, isInstalled };
+        const status = await mockedInitModule.checkToolInstalled();
+        return { success: true, isInstalled: status.success };
       });
       mockIpcMain.handle('check-tool-installed', mockHandler);
 
@@ -1195,18 +1177,27 @@ describe('Electron Main Index Functions', () => {
     });
 
     it('should handle installation triggering', async () => {
-      // Create a mock handler that actually calls installDependencies
       const mockHandler = vi.fn(async () => {
-        const result = await mockedInitModule.installDependencies();
-        return result;
+        return await mockedInstallDeps.checkAndInstallDepsOnUpdate({
+          win: null,
+          forceInstall: true,
+        });
       });
       mockIpcMain.handle('install-dependencies', mockHandler);
       mockIpcMain.handle('frontend-ready', mockHandler);
 
-      mockedInitModule.installDependencies.mockResolvedValue(true);
+      mockedInstallDeps.checkAndInstallDepsOnUpdate.mockResolvedValue({
+        success: true,
+        message: 'ok',
+      });
 
       await mockHandler();
-      expect(mockedInitModule.installDependencies).toHaveBeenCalled();
+      expect(
+        mockedInstallDeps.checkAndInstallDepsOnUpdate
+      ).toHaveBeenCalledWith({
+        win: null,
+        forceInstall: true,
+      });
     });
   });
 
@@ -1218,6 +1209,7 @@ describe('Electron Main Index Functions', () => {
       mockFileReader = {
         openFile: vi.fn(),
         getFileList: vi.fn(),
+        getCamelLogFileList: vi.fn(),
       };
       mockWebViewManager = {
         captureWebview: vi.fn(),
@@ -1264,6 +1256,20 @@ describe('Electron Main Index Functions', () => {
       );
     });
 
+    it('should handle isolated camel-log file listing', async () => {
+      const mockHandler = vi.fn((...args) =>
+        mockFileReader.getCamelLogFileList(...args)
+      );
+      mockIpcMain.handle('get-camel-log-file-list', mockHandler);
+      await mockHandler('email', 'taskId', 'projectId', 7);
+      expect(mockFileReader.getCamelLogFileList).toHaveBeenCalledWith(
+        'email',
+        'taskId',
+        'projectId',
+        7
+      );
+    });
+
     it('should handle create-webview', async () => {
       const mockHandler = vi.fn((...args) =>
         mockWebViewManager.createWebview(...args)
@@ -1283,46 +1289,112 @@ describe('Electron Main Index Functions', () => {
     });
   });
 
-  describe('Application Lifecycle', () => {
-    it('should quit on window-all-closed for non-darwin platforms', () => {
-      const originalPlatform = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'win32' });
+  describe('localfile:// Protocol Path Traversal Prevention', () => {
+    /**
+     * Tests for the path validation logic in the localfile:// protocol handler.
+     * Without validation, path.normalize() does NOT prevent directory traversal,
+     * allowing requests like localfile:///../../../etc/passwd to read arbitrary files.
+     */
+    const path = require('node:path');
 
-      mockApp.on.mockImplementation((event, listener) => {
-        if (event === 'window-all-closed') {
-          listener();
-        }
+    const isPathAllowed = (
+      filePath: string,
+      allowedBases: string[]
+    ): boolean => {
+      const resolvedPath = path.resolve(filePath);
+      return allowedBases.some((base: string) => {
+        const resolvedBase = path.resolve(base);
+        return (
+          resolvedPath === resolvedBase ||
+          resolvedPath.startsWith(resolvedBase + path.sep)
+        );
       });
+    };
 
-      // This is a simplified representation of the app.on('window-all-closed') logic
-      const windowAllClosedHandler = () => {
-        if (process.platform !== 'darwin') {
-          mockApp.quit();
-        }
-      };
+    const ALLOWED_BASES = ['/home/user', '/mock/user/data', '/tmp'];
 
-      windowAllClosedHandler();
-      expect(mockApp.quit).toHaveBeenCalled();
-
-      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    it('should allow files within home directory', () => {
+      expect(
+        isPathAllowed('/home/user/documents/file.pdf', ALLOWED_BASES)
+      ).toBe(true);
     });
 
-    it('should not quit on window-all-closed for darwin platforms', () => {
-      const originalPlatform = process.platform;
-      Object.defineProperty(process, 'platform', { value: 'darwin' });
-      vi.clearAllMocks(); // Clear mocks from previous test
-
-      const windowAllClosedHandler = () => {
-        if (process.platform !== 'darwin') {
-          mockApp.quit();
-        }
-      };
-
-      windowAllClosedHandler();
-      expect(mockApp.quit).not.toHaveBeenCalled();
-
-      Object.defineProperty(process, 'platform', { value: originalPlatform });
+    it('should allow files within userData directory', () => {
+      expect(
+        isPathAllowed('/mock/user/data/cache/image.png', ALLOWED_BASES)
+      ).toBe(true);
     });
+
+    it('should allow files within temp directory', () => {
+      expect(isPathAllowed('/tmp/upload-123.txt', ALLOWED_BASES)).toBe(true);
+    });
+
+    it('should block path traversal to /etc/passwd', () => {
+      const traversalPath = path.resolve(
+        path.normalize('/home/user/.eigent/data/../../../etc/passwd')
+      );
+      expect(isPathAllowed(traversalPath, ALLOWED_BASES)).toBe(false);
+    });
+
+    it('should block absolute paths outside allowed directories', () => {
+      expect(isPathAllowed('/etc/shadow', ALLOWED_BASES)).toBe(false);
+      expect(isPathAllowed('/var/log/syslog', ALLOWED_BASES)).toBe(false);
+      expect(isPathAllowed('/root/.ssh/id_rsa', ALLOWED_BASES)).toBe(false);
+    });
+
+    it('should block encoded traversal after normalize', () => {
+      // Simulate what happens after decodeURIComponent + normalize
+      const decodedUrl = '/home/user/data/../../../../etc/passwd';
+      const normalized = path.normalize(decodedUrl);
+      const resolved = path.resolve(normalized);
+      expect(isPathAllowed(resolved, ALLOWED_BASES)).toBe(false);
+    });
+
+    it('should allow exact base directory path', () => {
+      expect(isPathAllowed('/home/user', ALLOWED_BASES)).toBe(true);
+    });
+
+    it('should block paths that are prefixes but not subdirectories', () => {
+      // /home/user-evil should NOT match /home/user
+      expect(isPathAllowed('/home/user-evil/file.txt', ALLOWED_BASES)).toBe(
+        false
+      );
+    });
+
+    it('should preserve Windows drive letters from standard localfile URLs', () => {
+      const decodedUrl = '/C:/Users/test/canvas_map/image.png';
+      const normalizedUrl = decodedUrl.replace(/^\/([A-Za-z]:[\\/])/, '$1');
+
+      expect(path.win32.resolve(path.win32.normalize(normalizedUrl))).toBe(
+        'C:\\Users\\test\\canvas_map\\image.png'
+      );
+    });
+  });
+
+  describe('Application Lifecycle', () => {
+    it.each(['darwin', 'win32', 'linux'] as const)(
+      'should quit on window-all-closed for %s',
+      (platform) => {
+        const originalPlatform = process.platform;
+        Object.defineProperty(process, 'platform', { value: platform });
+
+        mockApp.on.mockImplementation((event, listener) => {
+          if (event === 'window-all-closed') {
+            listener();
+          }
+        });
+
+        // This mirrors the single-window app policy in the real handler.
+        const windowAllClosedHandler = () => mockApp.quit();
+
+        windowAllClosedHandler();
+        expect(mockApp.quit).toHaveBeenCalled();
+
+        Object.defineProperty(process, 'platform', {
+          value: originalPlatform,
+        });
+      }
+    );
 
     it('should call cleanup on before-quit', () => {
       const mockCleanup = vi.fn();

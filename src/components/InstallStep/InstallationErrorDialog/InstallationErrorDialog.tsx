@@ -12,13 +12,12 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogContentSection,
   DialogFooter,
   DialogHeader,
-  DialogTitle,
 } from '@/components/ui/dialog';
 import { t } from 'i18next';
 
@@ -42,18 +41,22 @@ const InstallationErrorDialog = ({
   if (backendError) {
     return (
       <Dialog open={true}>
-        <DialogContent className="bg-white-100%">
-          <DialogHeader>
-            <DialogTitle>{t('layout.backend-startup-failed')}</DialogTitle>
-          </DialogHeader>
-          <div className="mb-4 text-xs font-normal leading-tight text-text-label">
-            <div className="mb-1">
-              <span className="text-text-label/60">{backendError}</span>
+        <DialogContent size="sm">
+          <DialogHeader title={t('layout.backend-startup-failed')} />
+          <DialogContentSection>
+            <div className="text-ds-text-base leading-normal font-normal text-ds-ink-muted-default">
+              <div className="mb-1">
+                <span className="text-ds-ink-muted-default">
+                  {backendError}
+                </span>
+              </div>
             </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={retryBackend}>{t('layout.retry')}</Button>
-          </DialogFooter>
+          </DialogContentSection>
+          <DialogFooter
+            showConfirmButton
+            confirmButtonText={t('layout.retry')}
+            onConfirm={retryBackend}
+          />
         </DialogContent>
       </Dialog>
     );
@@ -61,18 +64,20 @@ const InstallationErrorDialog = ({
 
   return (
     <Dialog open={installationState == 'error'}>
-      <DialogContent className="bg-white-100%">
-        <DialogHeader>
-          <DialogTitle>{t('layout.installation-failed')}</DialogTitle>
-        </DialogHeader>
-        <div className="mb-4 text-xs font-normal leading-tight text-text-label">
-          <div className="mb-1">
-            <span className="text-text-label/60">{error}</span>
+      <DialogContent size="sm">
+        <DialogHeader title={t('layout.installation-failed')} />
+        <DialogContentSection>
+          <div className="text-ds-text-base leading-normal font-normal text-ds-ink-muted-default">
+            <div className="mb-1">
+              <span className="text-ds-ink-muted-default">{error}</span>
+            </div>
           </div>
-        </div>
-        <DialogFooter>
-          <Button onClick={retryInstallation}>{t('layout.retry')}</Button>
-        </DialogFooter>
+        </DialogContentSection>
+        <DialogFooter
+          showConfirmButton
+          confirmButtonText={t('layout.retry')}
+          onConfirm={retryInstallation}
+        />
       </DialogContent>
     </Dialog>
   );

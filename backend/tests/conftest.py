@@ -15,8 +15,10 @@
 import asyncio
 import os
 import tempfile
+import threading
+from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
-from typing import AsyncGenerator, Generator
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -24,8 +26,22 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.auth import cli_access, local_control
+
 # Load environment variables
 load_dotenv()
+
+
+@pytest.fixture(autouse=True)
+def reset_local_control_process_boundary(monkeypatch):
+    """Each test that supplies a capability models a fresh Brain process."""
+
+    monkeypatch.setattr(
+        local_control,
+        "_process_local_control_capability",
+        local_control._CAPABILITY_UNSET,
+    )
+    monkeypatch.setattr(cli_access, "_process_cli_token", None)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -54,7 +70,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
     if config.getoption("--llm-test-only"):
         skip_fast = pytest.mark.skip(reason="Skipped for llm test only")
         for item in items:
@@ -118,13 +136,13 @@ def mock_openai_api():
     with patch("openai.OpenAI") as mock_openai:
         mock_client = MagicMock()
         mock_openai.return_value = mock_client
-        
+
         # Mock chat completion
         mock_response = MagicMock()
         mock_response.choices = [MagicMock()]
         mock_response.choices[0].message.content = "Test response"
         mock_response.usage.total_tokens = 100
-        
+
         mock_client.chat.completions.create.return_value = mock_response
         yield mock_client
 
@@ -148,19 +166,21 @@ def mock_camel_agent():
     agent = MagicMock()  # Use MagicMock instead of AsyncMock
     agent.role_name = "test_agent"
     agent.agent_id = "test_agent_123"
-    
+
     # Make step method return proper structure with both .msg and .msgs[0]
     mock_response = MagicMock()
     mock_message = MagicMock()
     mock_message.content = "Test agent response"
     mock_message.parsed = None
-    
+
     mock_response.msg = mock_message
-    mock_response.msgs = [mock_message]  # msgs[0] should point to the same content
+    mock_response.msgs = [
+        mock_message
+    ]  # msgs[0] should point to the same content
     mock_response.info = {"usage": {"total_tokens": 50}}
-    
+
     agent.step.return_value = mock_response
-    
+
     agent.astep = AsyncMock()
     agent.astep.return_value.msg.content = "Test async agent response"
     agent.astep.return_value.msg.parsed = None
@@ -189,6 +209,7 @@ def mock_request():
     """Mock FastAPI Request object."""
     request = AsyncMock()
     request.is_disconnected = AsyncMock(return_value=False)
+    request.state = SimpleNamespace()
     return request
 
 
@@ -196,17 +217,22 @@ def mock_request():
 def app() -> FastAPI:
     """Create FastAPI test application."""
     from fastapi import FastAPI
+
+    from app.auth import require_local_control_principal
     from app.controller.chat_controller import router as chat_router
     from app.controller.model_controller import router as model_router
     from app.controller.task_controller import router as task_router
     from app.controller.tool_controller import router as tool_router
-    
+
     app = FastAPI()
+    app.dependency_overrides[require_local_control_principal] = lambda: {
+        "kind": "test"
+    }
     app.include_router(chat_router)
     app.include_router(model_router)
     app.include_router(task_router)
     app.include_router(tool_router)
-    
+
     return app
 
 
@@ -253,14 +279,14 @@ def mock_worker_with_agent():
     worker.agent_id = "test_agent_123"
     worker.astep = AsyncMock()
     worker.step = MagicMock()
-    
+
     # Mock response structure
     mock_response = MagicMock()
     mock_response.msg = MagicMock()
     mock_response.msg.content = "Test worker response"
     mock_response.msg.parsed = {"result": "test"}
     mock_response.info = {"usage": {"total_tokens": 50}}
-    
+
     worker.astep.return_value = mock_response
     worker.step.return_value = mock_response
     return worker
@@ -274,6 +300,36 @@ def event_loop():
     loop.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def registered_main_event_loop():
+    """Provide the running main loop expected by worker-thread queue helpers."""
+    from app.utils.event_loop_utils import set_main_event_loop
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def run_loop() -> None:
+        asyncio.set_event_loop(loop)
+        ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(
+        target=run_loop,
+        name="pytest-main-event-loop",
+        daemon=True,
+    )
+    thread.start()
+    ready.wait(timeout=5)
+    set_main_event_loop(loop)
+
+    yield loop
+
+    set_main_event_loop(None)
+    loop.call_soon_threadsafe(loop.stop)
+    thread.join(timeout=5)
+    loop.close()
+
+
 @pytest.fixture
 def mock_environment_variables():
     """Mock environment variables for testing."""
@@ -283,9 +339,9 @@ def mock_environment_variables():
         "CAMEL_MODEL_LOG_ENABLED": "true",
         "CAMEL_LOG_DIR": "/tmp/test_logs",
         "file_save_path": "/tmp/test_files",
-        "browser_port": "8080"
+        "browser_port": "8080",
     }
-    
+
     with patch.dict(os.environ, env_vars, clear=False):
         yield env_vars
 
@@ -306,7 +362,7 @@ def sample_chat_data():
         "new_agents": [],
         "env_path": ".env",
         "browser_port": 8080,
-        "summary_prompt": ""
+        "summary_prompt": "",
     }
 
 
@@ -316,7 +372,7 @@ def sample_task_content():
     return {
         "id": "test_task_123",
         "content": "Test task content",
-        "state": "OPEN"  # Changed from CREATED to OPEN
+        "state": "OPEN",  # Changed from CREATED to OPEN
     }
 
 
@@ -327,16 +383,30 @@ async def async_mock_agent() -> AsyncGenerator[AsyncMock, None]:
     agent = AsyncMock()
     agent.role_name = "async_test_agent"
     agent.agent_id = "async_test_agent_456"
-    
+
     # Mock async step method
     mock_response = MagicMock()
     mock_response.msg.content = "Async test response"
     mock_response.msg.parsed = {"test": "data"}
     mock_response.info = {"usage": {"total_tokens": 75}}
-    
+
     agent.astep.return_value = mock_response
-    
+
     yield agent
+
+
+# Safety net: clean up any MagicMock-named directories that tests may
+# accidentally create when mock objects are used as file paths.
+@pytest.fixture(autouse=True, scope="session")
+def _cleanup_magicmock_dirs():
+    """Remove MagicMock-named directories from backend/ after test session."""
+    yield
+    import shutil
+
+    backend_dir = Path(__file__).parent.parent
+    for entry in backend_dir.iterdir():
+        if "MagicMock" in entry.name:
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 # Markers for test categorization
@@ -349,7 +419,8 @@ def pytest_configure(config):
         "markers", "model_backend: mark test as requiring model backend"
     )
     config.addinivalue_line(
-        "markers", "very_slow: mark test as very slow (requires full test mode)"
+        "markers",
+        "very_slow: mark test as very slow (requires full test mode)",
     )
     config.addinivalue_line(
         "markers", "optional: mark test as optional (skipped in fast mode)"
@@ -357,6 +428,4 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "integration: mark test as integration test"
     )
-    config.addinivalue_line(
-        "markers", "unit: mark test as unit test"
-    )
+    config.addinivalue_line("markers", "unit: mark test as unit test")
