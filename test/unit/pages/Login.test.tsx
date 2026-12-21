@@ -15,7 +15,7 @@
 import Login from '@/pages/Login';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { host, getUser } = vi.hoisted(() => ({
   host: {
@@ -29,7 +29,8 @@ const { host, getUser } = vi.hoisted(() => ({
   getUser: vi.fn(),
 }));
 
-vi.mock('@/host', () => ({ useHost: () => host }));
+const useHost = vi.hoisted(() => vi.fn());
+vi.mock('@/host', () => ({ useHost }));
 vi.mock('@stackframe/react', () => ({ useStackApp: () => null }));
 vi.mock('@/api/http', () => ({ proxyFetchGet: getUser }));
 vi.mock('@/lib/events/appEvents', () => ({ recordSignInFailed: vi.fn() }));
@@ -48,14 +49,21 @@ async function openLogin() {
       <Login />
     </MemoryRouter>
   );
-  const button = await screen.findByRole('button', { name: 'Log in' });
+  const button = await screen.findByRole('button', {
+    name: 'Log in to your account',
+  });
   fireEvent.click(button);
   return { button, open };
 }
 
-describe('Desktop login', () => {
+describe('Login', () => {
+  beforeEach(() => {
+    useHost.mockReturnValue(host);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.clearAllMocks();
   });
@@ -65,18 +73,25 @@ describe('Desktop login', () => {
     expect(
       screen.getByRole('heading', { name: 'Welcome to Eigent' })
     ).toBeVisible();
-    expect(screen.getByText('Log in to your account')).toBeVisible();
+    expect(screen.queryByText('Log in to your account')).toBeNull();
     expect(
-      screen.getByRole('button', { name: 'Logging in…', busy: true })
+      screen.getByRole('button', {
+        name: 'Continue in your browser',
+        busy: true,
+      })
     ).toBe(button);
-    expect(button).toContainElement(screen.getByText('Logging in…'));
+    expect(button).toContainElement(
+      screen.getByText('Continue in your browser')
+    );
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(1);
 
     fireEvent.focus(window);
-    expect(button).toHaveAccessibleName('Log in');
+    expect(button).toHaveAccessibleName('Continue in your browser');
+    expect(button).toHaveAttribute('aria-busy', 'false');
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(2);
+    expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
   it('allows retry if the external browser never opens', async () => {
@@ -84,13 +99,23 @@ describe('Desktop login', () => {
     fireEvent.focus(window);
     vi.useFakeTimers();
     fireEvent.click(button);
-    expect(button).toHaveAccessibleName('Logging in…');
+    expect(button).toHaveAccessibleName('Continue in your browser');
     act(() => {
       vi.advanceTimersByTime(30_000);
     });
-    expect(button).toHaveAccessibleName('Log in');
+    expect(button).toHaveAttribute('aria-busy', 'false');
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows the redirect on the web without opening another tab', async () => {
+    useHost.mockReturnValue(null);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { origin: window.location.origin, assign });
+    const { button, open } = await openLogin();
+    expect(button).toHaveAccessibleName('Redirecting…');
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('keeps the button busy during the callback and displays a retryable error', async () => {
@@ -121,7 +146,7 @@ describe('Desktop login', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Login failed, please try again'
     );
-    expect(button).toHaveAccessibleName('Log in');
+    expect(button).toHaveAccessibleName('Log in to your account');
     fireEvent.click(button);
     expect(screen.queryByRole('alert')).toBeNull();
   });

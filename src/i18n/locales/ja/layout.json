@@ -1681,5 +1681,7 @@
   "enter-model-key-cta": "キーを入力",
   "workspace-version-unavailable": "バージョン履歴は利用できません",
   "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。",
-  "log-in-to-your-account": "アカウントにログイン"
+  "log-in-to-your-account": "アカウントにログイン",
+  "continue-in-browser": "ブラウザで続ける",
+  "redirecting-to-login": "リダイレクト中…"
 }

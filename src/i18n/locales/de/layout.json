@@ -1704,5 +1704,7 @@
   "enter-model-key-cta": "Schlüssel eingeben",
   "workspace-version-unavailable": "Versionsgeschichte nicht verfügbar",
   "workspace-version-unavailable-nested": "Die Versionsgeschichte ist für diesen Space nicht verfügbar, weil sein Ordner in einem anderen Git-Repository liegt.",
-  "log-in-to-your-account": "Melde dich bei deinem Konto an"
+  "log-in-to-your-account": "Melde dich bei deinem Konto an",
+  "continue-in-browser": "Im Browser fortfahren",
+  "redirecting-to-login": "Weiterleitung…"
 }

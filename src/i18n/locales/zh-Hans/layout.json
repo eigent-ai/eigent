@@ -1681,5 +1681,7 @@
   "space-emoji-load-failed": "无法加载表情。请检查网络连接。",
   "workspace-version-unavailable": "版本历史不可用",
   "workspace-version-unavailable-nested": "此 Space 的文件夹位于另一个 Git 仓库中，因此无法使用版本历史。",
-  "log-in-to-your-account": "登录你的账号"
+  "log-in-to-your-account": "登录你的账号",
+  "continue-in-browser": "在浏览器中继续登录",
+  "redirecting-to-login": "正在跳转…"
 }

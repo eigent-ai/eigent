@@ -1681,5 +1681,7 @@
   "enter-model-key-cta": "키 입력",
   "workspace-version-unavailable": "버전 기록을 사용할 수 없음",
   "workspace-version-unavailable-nested": "이 스페이스의 폴더가 다른 Git 저장소 안에 있어 버전 기록을 사용할 수 없습니다.",
-  "log-in-to-your-account": "계정에 로그인하세요"
+  "log-in-to-your-account": "계정에 로그인하세요",
+  "continue-in-browser": "브라우저에서 계속하기",
+  "redirecting-to-login": "리디렉션 중…"
 }

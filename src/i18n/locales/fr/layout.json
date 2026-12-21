@@ -1727,5 +1727,7 @@
   "enter-model-key-cta": "Saisir la clé",
   "workspace-version-unavailable": "Historique des versions indisponible",
   "workspace-version-unavailable-nested": "L’historique des versions n’est pas disponible pour cet Espace, car son dossier se trouve dans un autre dépôt Git.",
-  "log-in-to-your-account": "Connectez-vous à votre compte"
+  "log-in-to-your-account": "Connectez-vous à votre compte",
+  "continue-in-browser": "Continuer dans le navigateur",
+  "redirecting-to-login": "Redirection…"
 }

@@ -132,6 +132,7 @@ export default function AppShellLayout({
         >
           {/* Fixed inner width so rail content doesn't reflow mid-animation. */}
           <div
+            data-ds-enter-step="2"
             className="h-full min-h-0"
             style={{ width: APP_SHELL_SIDEBAR_WIDTH_PX }}
           >
@@ -139,7 +140,10 @@ export default function AppShellLayout({
           </div>
         </motion.div>
 
-        <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div
+          data-ds-enter-step="3"
+          className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
           {contentSurface ? (
             <div
               className={cn(APP_SHELL_CONTENT_SURFACE_CLASS, contentClassName)}

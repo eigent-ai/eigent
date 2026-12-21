@@ -14,12 +14,11 @@
 
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
-import { DsText } from '@/components/ui/ds-text';
 import { EigentAppIcon } from '@/components/Workspace/EigentAppIcon';
 import { recordSignInFailed } from '@/lib/events/appEvents';
 import { useAuthStore } from '@/store/authStore';
 import { useStackApp } from '@stackframe/react';
-import { LoaderCircle } from 'lucide-react';
+import { ExternalLink, LoaderCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -38,6 +37,8 @@ import './Login.css';
 const IS_LOCAL_MODE = import.meta.env.VITE_USE_LOCAL_PROXY === 'true';
 let lock = false;
 
+type LoginState = 'idle' | 'waiting' | 'retry' | 'redirecting' | 'loading';
+
 export default function Login() {
   const host = useHost();
   // Always call hooks unconditionally - React Hooks must be called in the same order
@@ -52,9 +53,8 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
-  const [isLoading, setIsLoading] = useState(false);
-  const [waitingForBrowser, setWaitingForBrowser] = useState(false);
-  const busy = isLoading || waitingForBrowser;
+  const [loginState, setLoginState] = useState<LoginState>('idle');
+  const busy = loginState !== 'idle' && loginState !== 'retry';
   const [generalError, setGeneralError] = useState('');
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
   const titlebarRef = useRef<HTMLDivElement>(null);
@@ -105,7 +105,7 @@ export default function Login() {
   // Auto login for local mode - calls /api/v1/user/auto-login
   const handleAutoLogin = async () => {
     setGeneralError('');
-    setIsLoading(true);
+    setLoginState('loading');
     try {
       const data = await proxyFetchPost('/api/v1/user/auto-login', {});
 
@@ -126,7 +126,7 @@ export default function Login() {
       recordSignInFailed({ reason: 'auto_login_error', method: 'auto' });
       setGeneralError(t('layout.login-failed-please-try-again'));
     } finally {
-      setIsLoading(false);
+      setLoginState('idle');
     }
   };
 
@@ -159,7 +159,7 @@ export default function Login() {
           t('layout.login-failed-please-check-your-email-and-password')
         );
       } finally {
-        setIsLoading(false);
+        setLoginState('idle');
       }
     },
     [
@@ -168,7 +168,7 @@ export default function Login() {
       setModelType,
       setLocalProxyValue,
       setGeneralError,
-      setIsLoading,
+      setLoginState,
       redirectTo,
       getLoginErrorMessage,
       t,
@@ -209,10 +209,10 @@ export default function Login() {
         return data.access_token;
       } catch (error) {
         console.error(error);
-        setIsLoading(false);
+        setLoginState('idle');
       }
     },
-    [setIsLoading]
+    [setLoginState]
   );
 
   const handleAuthCode = useCallback(
@@ -221,24 +221,22 @@ export default function Login() {
 
       lock = true;
       setGeneralError('');
-      setWaitingForBrowser(false);
-      setIsLoading(true);
+      setLoginState('loading');
       let accessToken = await handleGetToken(code);
       handleLoginByStack(accessToken);
       setTimeout(() => {
         lock = false;
       }, 1500);
     },
-    [location.pathname, handleLoginByStack, handleGetToken, setIsLoading]
+    [location.pathname, handleLoginByStack, handleGetToken, setLoginState]
   );
 
   const handleTokenLogin = useCallback(
     async (token: string) => {
       if (!token) return;
 
-      setWaitingForBrowser(false);
       setGeneralError('');
-      setIsLoading(true);
+      setLoginState('loading');
       setModelType('cloud');
       // Leave the user id to the token: a placeholder id would load Spaces
       // for an account that doesn't exist and create a blank one.
@@ -269,14 +267,14 @@ export default function Login() {
         });
         setGeneralError(t('layout.login-failed-please-try-again'));
       } finally {
-        setIsLoading(false);
+        setLoginState('idle');
       }
     },
     [
       navigate,
       setAuth,
       setGeneralError,
-      setIsLoading,
+      setLoginState,
       setLocalProxyValue,
       setModelType,
       redirectTo,
@@ -353,19 +351,20 @@ export default function Login() {
     prepareCallbackUrl();
   }, [host, isDesktopHost]);
 
-  // Closing the external browser doesn't send a callback. Allow a retry on
-  // return, or after a failed launch that never took focus away from the app.
+  // Focus can return before authentication finishes. Keep the browser
+  // instruction visible and let the user reopen the link if needed.
   useEffect(() => {
-    if (!waitingForBrowser) return;
+    if (loginState !== 'waiting') return;
 
-    const allowRetry = () => setWaitingForBrowser(false);
+    const allowRetry = () =>
+      setLoginState((state) => (state === 'waiting' ? 'retry' : state));
     window.addEventListener('focus', allowRetry);
     const timeout = window.setTimeout(allowRetry, 30_000);
     return () => {
       window.removeEventListener('focus', allowRetry);
       window.clearTimeout(timeout);
     };
-  }, [waitingForBrowser]);
+  }, [loginState]);
 
   const handleExternalLogin = () => {
     setGeneralError('');
@@ -377,19 +376,26 @@ export default function Login() {
     const loginUrl = getExternalLoginUrl(resolvedCallbackUrl);
 
     if (isDesktopHost) {
-      setWaitingForBrowser(true);
+      setLoginState('waiting');
       window.open(loginUrl, '_blank', 'noopener,noreferrer');
       return;
     }
 
-    setIsLoading(true);
+    setLoginState('redirecting');
     window.location.assign(loginUrl);
   };
 
   const handleLogin = IS_LOCAL_MODE ? handleAutoLogin : handleExternalLogin;
-  const loginLabel = IS_LOCAL_MODE
-    ? t('layout.start-eigent')
-    : t('layout.log-in');
+  const browserLabel = t('layout.continue-in-browser');
+  const loginLabel = {
+    idle: IS_LOCAL_MODE
+      ? t('layout.start-eigent')
+      : t('layout.log-in-to-your-account'),
+    waiting: browserLabel,
+    retry: browserLabel,
+    redirecting: t('layout.redirecting-to-login'),
+    loading: t('layout.logging-in'),
+  }[loginState];
 
   return (
     <div className="login-page relative flex h-full flex-col overflow-hidden">
@@ -424,25 +430,24 @@ export default function Login() {
         </div>
       </div>
 
-      <main className="scrollbar-always-visible relative mt-ds-40 flex min-h-0 flex-1 flex-col overflow-y-auto px-ds-card-inset py-ds-12 sm:pt-ds-card-inset sm:pb-ds-64">
+      <main
+        data-ds-enter
+        className="scrollbar-always-visible relative mt-ds-40 flex min-h-0 flex-1 flex-col overflow-y-auto px-ds-control-inline py-ds-12 sm:px-ds-card-inset sm:pt-ds-card-inset sm:pb-ds-64"
+      >
         <div className="m-auto flex w-full shrink-0 flex-col items-center gap-ds-20 text-center sm:gap-ds-stack-section">
           <div className="flex w-full flex-col items-center gap-ds-12 sm:gap-ds-20">
             <EigentAppIcon className="size-ds-48 sm:size-ds-64" />
-            <div className="flex w-full flex-col gap-ds-stack-related">
-              <h1 className="login-welcome m-0 font-display text-ds-text-page font-semibold text-balance wrap-anywhere text-ds-ink-default-default sm:text-ds-text-display">
-                {t('layout.welcome-to-eigent')}
-              </h1>
-              {!IS_LOCAL_MODE && (
-                <DsText
-                  role="body-large"
-                  className="login-prompt text-ds-ink-muted-default"
-                >
-                  {t('layout.log-in-to-your-account')}
-                </DsText>
-              )}
-            </div>
+            <h1
+              data-ds-enter-step="1"
+              className="m-0 font-display text-ds-text-page font-semibold text-balance wrap-anywhere text-ds-ink-default-default sm:text-ds-text-display"
+            >
+              {t('layout.welcome-to-eigent')}
+            </h1>
           </div>
-          <div className="login-action flex w-full max-w-xs flex-col gap-ds-stack-related">
+          <div
+            data-ds-enter-step="3"
+            className="flex w-full max-w-xs flex-col gap-ds-stack-related"
+          >
             <Button
               type="button"
               variant="primary"
@@ -458,9 +463,8 @@ export default function Login() {
                   className="motion-safe:animate-spin"
                 />
               )}
-              <span aria-live="polite">
-                {busy ? t('layout.logging-in') : loginLabel}
-              </span>
+              {loginState === 'retry' && <DsIcon icon={ExternalLink} />}
+              <span aria-live="polite">{loginLabel}</span>
             </Button>
             {generalError && (
               <p
