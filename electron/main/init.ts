@@ -12,7 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { exec, spawn } from 'child_process';
+import { ChildProcess, exec, spawn } from 'child_process';
 import { BrowserWindow, app } from 'electron';
 import log from 'electron-log';
 import fs from 'fs';
@@ -203,7 +203,8 @@ export async function checkToolInstalled() {
 
 export async function startBackend(
   setPort?: (port: number) => void,
-  extraEnv: Record<string, string> = {}
+  extraEnv: Record<string, string> = {},
+  onSpawn?: (child: ChildProcess) => void
 ): Promise<any> {
   console.log('start fastapi');
   const uv_path = await getBinaryPath('uv');
@@ -561,6 +562,8 @@ export async function startBackend(
     // to properly capture stdout/stderr and manage the process lifecycle
 
     log.info(`Backend process spawned with PID: ${node_process.pid}`);
+    // Lets a quit stop a backend that is still starting.
+    onSpawn?.(node_process);
 
     setTimeout(() => {
       if (node_process.killed) {
@@ -583,8 +586,7 @@ export async function startBackend(
       if (!started) {
         started = true;
         if (healthCheckInterval) clearInterval(healthCheckInterval);
-        killBackendProcess(node_process);
-        reject(
+        failStart(
           new Error(
             `Backend failed to start within ${Math.round(
               BACKEND_READY_TIMEOUT_MS / 1000
@@ -609,10 +611,22 @@ export async function startBackend(
      * caller unwound before it fired, which is the normal case on quit, and
      * `init.ts` is not the only shutdown path: `index.ts` calls this one.
      */
-    const killBackendProcess = (proc: any) => {
-      if (!proc || !proc.pid) return;
+    const killBackendProcess = (proc: any): Promise<boolean> => {
+      if (!proc || !proc.pid) return Promise.resolve(true);
       log.info(`Killing backend process ${proc.pid} and its children...`);
       return terminateProcessTree(proc);
+    };
+
+    /**
+     * Fail the start only once the backend has stopped. Rejecting first let
+     * a quit or a retry run while the failed backend still held the port.
+     */
+    const failStart = (error: Error) => {
+      void killBackendProcess(node_process)
+        .catch((killError) => {
+          log.error(`Failed to stop backend process: ${killError}`);
+        })
+        .finally(() => reject(error));
     };
 
     const pollHealthEndpoint = (): void => {
@@ -649,8 +663,7 @@ export async function startBackend(
                 started = true;
                 clearTimeout(startTimeout);
                 if (healthCheckInterval) clearInterval(healthCheckInterval);
-                killBackendProcess(node_process);
-                reject(
+                failStart(
                   new Error(
                     `Backend health check failed: HTTP ${res.statusCode}`
                   )
@@ -669,8 +682,9 @@ export async function startBackend(
             started = true;
             clearTimeout(startTimeout);
             if (healthCheckInterval) clearInterval(healthCheckInterval);
-            killBackendProcess(node_process);
-            reject(new Error('Backend health check failed: unable to connect'));
+            failStart(
+              new Error('Backend health check failed: unable to connect')
+            );
           }
         });
 
@@ -683,8 +697,7 @@ export async function startBackend(
             started = true;
             clearTimeout(startTimeout);
             if (healthCheckInterval) clearInterval(healthCheckInterval);
-            killBackendProcess(node_process);
-            reject(new Error('Backend health check timed out'));
+            failStart(new Error('Backend health check timed out'));
           }
         });
       }, BACKEND_HEALTH_CHECK_INTERVAL_MS);
@@ -703,8 +716,7 @@ export async function startBackend(
           clearTimeout(startTimeout);
           clearTimeout(initialDelay);
           if (healthCheckInterval) clearInterval(healthCheckInterval);
-          killBackendProcess(node_process);
-          reject(new Error(`Port ${port} is already in use`));
+          failStart(new Error(`Port ${port} is already in use`));
         }
       }
     });

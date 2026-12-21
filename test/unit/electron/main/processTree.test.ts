@@ -13,7 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { EventEmitter } from 'node:events';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Recorded signals, and the process ids the code under test is allowed to
@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   signals: [] as { pid: number; signal: string }[],
   /** Ids reported as alive by `process.kill(pid, 0)`. */
   alive: new Set<number>(),
+  /** Ids (negative for a group) that stop on this signal. */
+  diesOn: new Map<number, string>(),
 }));
 
 vi.mock('electron-log', () => {
@@ -98,19 +100,32 @@ async function settle(): Promise<void> {
   }
 }
 
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+afterEach(() => {
+  Object.defineProperty(process, 'platform', realPlatform);
+});
+
 beforeEach(() => {
   state.signals = [];
   state.alive = new Set();
+  state.diesOn = new Map();
+  // These cases cover the POSIX signal path; Windows uses taskkill instead.
+  Object.defineProperty(process, 'platform', {
+    ...realPlatform,
+    value: 'linux',
+  });
   vi.useFakeTimers();
   vi.spyOn(process, 'kill').mockImplementation(((
     pid: number,
     signal?: string
   ) => {
-    if (signal === '0') {
+    if (signal === 0 || signal === '0') {
       if (state.alive.has(pid)) return true;
       throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
     }
     state.signals.push({ pid, signal: String(signal) });
+    if (state.diesOn.get(pid) === String(signal)) state.alive.delete(pid);
     return true;
   }) as typeof process.kill);
 });
@@ -181,6 +196,55 @@ describe('terminateProcessTree', () => {
     await settle();
 
     expect(await pending).toBe(false);
+  });
+
+  it('kills workers that outlive the group leader', async () => {
+    // The leader exiting after SIGTERM does not mean its group did. A worker
+    // that ignores SIGTERM keeps the port unless the group gets SIGKILL.
+    const { terminateProcessTree } = await loadModule();
+    const child = new FakeChild(5252);
+    state.alive.add(5252);
+    state.alive.add(-5252);
+    state.diesOn.set(-5252, 'SIGKILL');
+
+    const pending = terminateProcessTree(child, { gracePeriodMs: 1000 });
+    await vi.advanceTimersByTimeAsync(0);
+    child.exit();
+    await settle();
+
+    expect(await pending).toBe(true);
+    expect(state.signals).toContainEqual({ pid: -5252, signal: 'SIGKILL' });
+    expect(state.alive.has(-5252)).toBe(false);
+  });
+
+  it('stops the workers of a leader that already exited', async () => {
+    const { terminateProcessTree } = await loadModule();
+    const child = new FakeChild(8282);
+    child.exitCode = 1;
+    state.alive.add(-8282);
+    state.diesOn.set(-8282, 'SIGTERM');
+
+    const pending = terminateProcessTree(child, { gracePeriodMs: 1000 });
+    await settle();
+
+    expect(await pending).toBe(true);
+    expect(state.signals).toEqual([{ pid: -8282, signal: 'SIGTERM' }]);
+  });
+
+  it('reports failure when the workers survive SIGKILL', async () => {
+    const { terminateProcessTree } = await loadModule();
+    const child = new FakeChild(8383);
+    child.exitCode = 1;
+    state.alive.add(-8383);
+
+    const pending = terminateProcessTree(child, { gracePeriodMs: 1000 });
+    await settle();
+
+    expect(await pending).toBe(false);
+    expect(state.signals).toEqual([
+      { pid: -8383, signal: 'SIGTERM' },
+      { pid: -8383, signal: 'SIGKILL' },
+    ]);
   });
 
   it('does nothing for a process that is already gone', async () => {

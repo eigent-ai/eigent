@@ -121,7 +121,7 @@ class TestCleanupOrdering:
 
         ``atexit`` also removes this file, so a racing removal raised
         FileNotFoundError at what used to be an unguarded statement placed
-        *before* the telemetry, thread pool and WebSocket cleanup. Everything
+        before the telemetry, thread pool and WebSocket cleanup. Everything
         after it was skipped, and the thread pool is precisely what prevents
         the process from exiting.
         """
@@ -148,18 +148,25 @@ class TestCleanupOrdering:
         assert "websocket_pool" in calls
 
     @pytest.mark.asyncio
-    async def test_pid_file_is_removed_last(self, cleanup_env):
-        """The PID file is bookkeeping; it must not come before real cleanup."""
+    async def test_pid_file_is_removed_before_the_last_steps(
+        self, cleanup_env
+    ):
+        """The PID file goes before the steps that can outlast the grace.
+
+        Electron force-kills a backend still shutting down after its grace
+        period. A PID file left behind then makes the dev server's Ctrl-C
+        signal whatever process reuses the pid.
+        """
         main_module, calls, tmp_path = cleanup_env
         pid_file = tmp_path / "run.pid"
         pid_file.write_text("1")
 
-        order: list[str] = []
+        done_before_unlink: list[str] = []
         real_unlink = Path.unlink
 
         def unlink(self: Path, *args, **kwargs):
             if self == pid_file:
-                order.append("pid_unlink")
+                done_before_unlink.extend(calls)
             return real_unlink(self, *args, **kwargs)
 
         monkey = pytest.MonkeyPatch()
@@ -169,7 +176,12 @@ class TestCleanupOrdering:
         finally:
             monkey.undo()
 
-        assert "pid_unlink" in order
+        assert "app.run_journal.runtime" in done_before_unlink
+        assert "app.utils.telemetry.workforce_metrics" not in (
+            done_before_unlink
+        )
+        assert "terminal_tool_pool" not in done_before_unlink
+        assert "websocket_pool" not in done_before_unlink
         assert "websocket_pool" in calls
         assert not pid_file.exists()
 

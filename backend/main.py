@@ -472,6 +472,20 @@ async def cleanup_resources():
 
     release_journal_instance_locks()
 
+    # Remove the PID file, and never let that abort the shutdown. It stays
+    # ahead of the remaining steps: Electron force-kills a backend that is
+    # still shutting down after its grace period, and a PID file left behind
+    # makes the dev server's Ctrl-C signal whatever process reuses that pid.
+    # Unguarded, a concurrent removal (``atexit`` removes it too) raised
+    # FileNotFoundError and skipped every step below, including the
+    # TerminalToolkit pool whose non-daemon threads keep the process alive.
+    try:
+        pid_file = dir / "run.pid"
+        if pid_file.exists():
+            pid_file.unlink()
+    except OSError as e:
+        app_logger.warning(f"Could not remove PID file: {e}")
+
     # Shutdown OpenTelemetry tracer (releases BatchSpanProcessor worker threads)
     try:
         from app.utils.telemetry.workforce_metrics import (
@@ -508,21 +522,6 @@ async def cleanup_resources():
         app_logger.warning(f"Browser WebSocket pool shutdown failed: {e}")
 
     set_main_event_loop(None)
-
-    # Remove the PID file last, and never let it abort the shutdown.
-    #
-    # This used to run before the telemetry, thread-pool and WebSocket cleanup
-    # below, unguarded. `atexit` also removes this file, so a concurrent
-    # removal raised FileNotFoundError here and skipped every step after it —
-    # including the TerminalToolkit pool whose non-daemon threads keep the
-    # process alive, which is the lingering-process symptom this closes.
-    try:
-        pid_file = dir / "run.pid"
-        if pid_file.exists():
-            pid_file.unlink()
-    except OSError as e:
-        app_logger.warning(f"Could not remove PID file: {e}")
-
     app_logger.info("All resources cleaned up successfully")
 
 

@@ -12,8 +12,8 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { ChildProcess, exec, spawn } from 'child_process';
 import log from 'electron-log';
+import { ChildProcess, exec, spawn } from 'node:child_process';
 
 /**
  * Termination of the backend process tree, verified against actual exit.
@@ -98,9 +98,11 @@ export async function terminateProcessTree(
   const pid = child?.pid;
   if (!pid) return true;
 
-  // Already gone: nothing to signal, and a signal would throw ESRCH.
-  if (child.exitCode !== null || child.signalCode !== null) return true;
-  if (!isAlive(pid)) return true;
+  // The leader is already gone, but the workers it started may still run
+  // in its process group and hold the port.
+  if (child.exitCode !== null || child.signalCode !== null || !isAlive(pid)) {
+    return reapProcessGroup(pid, { alreadySignalled: false, gracePeriodMs });
+  }
 
   const exited = waitForExit(child, gracePeriodMs);
 
@@ -120,7 +122,9 @@ export async function terminateProcessTree(
 
   if (await exited) {
     log.info(`Backend process ${pid} exited after SIGTERM`);
-    return true;
+    // The leader exiting does not mean its group did: a worker that is slow
+    // on SIGTERM, or ignores it, keeps the port.
+    return reapProcessGroup(pid, { alreadySignalled: true, gracePeriodMs });
   }
 
   log.warn(`Backend process ${pid} ignored SIGTERM, sending SIGKILL`);
@@ -136,12 +140,75 @@ export async function terminateProcessTree(
 
   if (await waitForExit(child, FORCE_WAIT_MS)) {
     log.info(`Backend process ${pid} exited after SIGKILL`);
-    return true;
+    return reapProcessGroup(pid, { alreadySignalled: true, gracePeriodMs });
   }
 
   log.error(
     `Backend process ${pid} is still alive ${FORCE_WAIT_MS}ms after SIGKILL; ` +
       `its port may stay held after exit`
+  );
+  return false;
+}
+
+/** Whether any process is left in the group this pid led. */
+function isGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Wait until the group is empty, or the timeout elapses. */
+async function waitForGroupExit(
+  pid: number,
+  timeoutMs: number
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (isGroupAlive(pid)) {
+    if (Date.now() >= deadline) return false;
+    await delay(50);
+  }
+  return true;
+}
+
+/** Send a signal to the group only; its leader's pid may be reused. */
+function signalGroupOnly(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // ESRCH: the group is already empty.
+  }
+}
+
+/**
+ * Stop what is left of a process group after its leader exited.
+ *
+ * Windows has no process groups here: `taskkill /T` already walked the tree
+ * while the leader was alive.
+ */
+async function reapProcessGroup(
+  pid: number,
+  {
+    alreadySignalled,
+    gracePeriodMs,
+  }: { alreadySignalled: boolean; gracePeriodMs: number }
+): Promise<boolean> {
+  if (process.platform === 'win32' || !isGroupAlive(pid)) return true;
+
+  if (!alreadySignalled) {
+    signalGroupOnly(pid, 'SIGTERM');
+    if (await waitForGroupExit(pid, gracePeriodMs)) return true;
+  }
+
+  log.warn(`Backend process group ${pid} outlived its leader, sending SIGKILL`);
+  signalGroupOnly(pid, 'SIGKILL');
+  if (await waitForGroupExit(pid, FORCE_WAIT_MS)) return true;
+
+  log.error(
+    `Backend process group ${pid} is still alive ${FORCE_WAIT_MS}ms after ` +
+      `SIGKILL; its port may stay held after exit`
   );
   return false;
 }

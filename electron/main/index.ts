@@ -30,7 +30,11 @@ import log from 'electron-log';
 import FormData from 'form-data';
 import fsp from 'fs/promises';
 import mime from 'mime';
-import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import {
+  ChildProcess,
+  ChildProcessWithoutNullStreams,
+  spawn,
+} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs, { existsSync } from 'node:fs';
 import http from 'node:http';
@@ -206,6 +210,12 @@ const SESSION_WINDOW_DEFAULT_SIZE = { width: 960, height: 760 };
 const SESSION_WINDOW_MINIMUM_SIZE = { width: 480, height: 480 };
 let fileReader: FileReader | null = null;
 let python_process: ChildProcessWithoutNullStreams | null = null;
+// A backend spawned by a start that has not passed its health check yet.
+let startingBackendProcess: ChildProcess | null = null;
+const QUITTING_RESULT: BackendStartResult = {
+  success: false,
+  error: 'Eigent is quitting',
+};
 let backendPort: number = 5001;
 let backendStartPromise: Promise<BackendStartResult> | null = null;
 let brainStreamRelay: BrainStreamRelay | null = null;
@@ -4148,6 +4158,12 @@ const checkAndStartBackend = async (
       }
 
       const isToolInstalled = await checkToolInstalled();
+      if (isQuitCleanupInProgress) {
+        // A restart that overlaps a quit must not leave a new backend
+        // running after the app exits.
+        log.info('App is quitting; not starting the backend');
+        return QUITTING_RESULT;
+      }
       if (isToolInstalled.success) {
         log.info('Tool installed, starting backend service...');
         const codexResolverEnv = await getCodexResolverEnv();
@@ -4170,8 +4186,17 @@ const checkAndStartBackend = async (
               workspaceSecretBroker.endpoint,
             EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
               workspaceSecretBroker.capability,
+          },
+          (child) => {
+            startingBackendProcess = child;
           }
         );
+        startingBackendProcess = null;
+        if (isQuitCleanupInProgress) {
+          log.info('App started quitting while the backend started; stopping');
+          await cleanupPythonProcess();
+          return QUITTING_RESULT;
+        }
 
         // Notify frontend that backend is ready
         log.info('Backend is ready, notifying frontend...');
@@ -4197,6 +4222,7 @@ const checkAndStartBackend = async (
         return result;
       }
     } catch (error) {
+      startingBackendProcess = null;
       log.error('Failed to start backend:', error);
       // Notify frontend of backend startup failure
       const result: BackendStartResult = {
@@ -4510,6 +4536,14 @@ app.on('before-quit', async (event) => {
 
     // Wait for Python process cleanup
     await cleanupPythonProcess();
+    // A restart may still be starting a new backend that is not
+    // python_process yet. Stop it too; the start then gives up.
+    if (startingBackendProcess) {
+      const stopped = await terminateProcessTree(startingBackendProcess);
+      if (!stopped) {
+        log.error('Starting backend did not stop; its port may stay held');
+      }
+    }
     await closeWorkspaceSecretBroker();
 
     // Clean up file reader if exists
