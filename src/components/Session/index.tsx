@@ -555,7 +555,7 @@ function SessionContent({
   const layout = (
     <div
       ref={chatRowRef}
-      className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-row overflow-hidden"
+      className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-row overflow-hidden"
     >
       {previewResize.isResizing ? (
         <div

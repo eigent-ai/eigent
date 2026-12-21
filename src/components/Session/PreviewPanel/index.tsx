@@ -207,9 +207,10 @@ export function PreviewPanel({
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
+      {/* Reserve the last button slot for the Session's pinned Preview toggle. */}
       <ContentHeader
         inset="none"
-        className="justify-start gap-ds-4 border-ds-hairline-subtle-disabled px-ds-4"
+        className="justify-start gap-ds-4 border-ds-hairline-subtle-disabled pr-ds-10 pl-ds-4 after:size-ds-control-sm after:shrink-0"
       >
         <div className="relative flex min-w-0 items-center">
           <div
@@ -310,7 +311,7 @@ export function PreviewPanel({
             aria-label={t('layout.add-preview-tab', {
               defaultValue: 'New tab',
             })}
-            className="shrink-0"
+            className={cn('shrink-0', tabs.length > 1 && 'ml-auto')}
           >
             <DsIcon icon={Plus} aria-hidden />
           </Button>
