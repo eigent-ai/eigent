@@ -12,6 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import asyncio
 import platform
 
 from camel.messages import BaseMessage
@@ -112,7 +113,9 @@ async def developer_agent(
         agent_name=Agents.developer_agent,
     )
     if hands is None or hands.can_execute_terminal():
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        terminal_toolkit = await asyncio.to_thread(
+            TerminalToolkit,
             options.project_id,
             Agents.developer_agent,
             working_directory=working_directory,

@@ -184,6 +184,106 @@ def get_terminal_base_venv_path() -> str:
     )
 
 
+# A Task venv reads terminal_base's packages through this .pth file instead of
+# holding its own copy of them.
+_BASE_PACKAGES_PTH = "_eigent_terminal_base.pth"
+
+
+def _venv_site_packages(venv: str, *, windows: bool) -> str | None:
+    """Return a venv's existing site-packages directory, if it has one."""
+
+    if windows:
+        candidate = os.path.join(venv, "Lib", "site-packages")
+        return candidate if os.path.isdir(candidate) else None
+    lib = os.path.join(venv, "lib")
+    try:
+        names = sorted(
+            name for name in os.listdir(lib) if name.startswith("python")
+        )
+    except OSError:
+        return None
+    for name in names:
+        candidate = os.path.join(lib, name, "site-packages")
+        if os.path.isdir(candidate):
+            return candidate
+    return None
+
+
+def _base_packages_pth(base_site_packages: str) -> str:
+    """Build the .pth line that appends the shared packages to ``sys.path``.
+
+    ``site.addsitedir`` also processes the base's own .pth files, so the
+    Task venv sees the same packages the base venv sees. The path is written
+    with ``ascii()`` so the file stays ASCII: Python before 3.13 reads .pth
+    files in the locale encoding, and a Windows user folder can hold
+    characters a UTF-8 file would garble there.
+    """
+
+    return (
+        "# Eigent: shared terminal_base packages. Installs go to this venv.\n"
+        f"import site; site.addsitedir({ascii(base_site_packages)})\n"
+    )
+
+
+def _write_base_packages_link(
+    target_site_packages: str, base_site_packages: str
+) -> None:
+    with open(
+        os.path.join(target_site_packages, _BASE_PACKAGES_PTH),
+        "w",
+        encoding="ascii",
+    ) as f:
+        f.write(_base_packages_pth(base_site_packages))
+
+
+def _layered_venv_python_changed(base_venv: str, task_venv: str) -> bool:
+    """Whether a layered Task venv was made for another base Python.
+
+    A layered venv copies terminal_base's pyvenv.cfg, which names the
+    interpreter (``home``) and its version. After an app update that ships
+    a new Python, the copy still names the old one: the Windows launcher
+    then fails with "No Python at ...", and on other systems an old
+    interpreter would load packages built for the new one. Full copies made
+    by older versions, which hold no link, are left as they were.
+    """
+
+    site_packages = _venv_site_packages(
+        task_venv, windows=platform.system() == "Windows"
+    )
+    if site_packages is None or not os.path.isfile(
+        os.path.join(site_packages, _BASE_PACKAGES_PTH)
+    ):
+        return False
+    try:
+        with open(
+            os.path.join(base_venv, "pyvenv.cfg"), encoding="utf-8"
+        ) as f:
+            base_cfg = f.read()
+        with open(
+            os.path.join(task_venv, "pyvenv.cfg"), encoding="utf-8"
+        ) as f:
+            task_cfg = f.read()
+    except OSError:
+        return True
+    return base_cfg != task_cfg
+
+
+# Toolkits are built in worker threads, so two Agents (or two Sessions with
+# no Run, which share ~/.eigent/terminal/<agent>) can set up the same venv
+# at once. One lock per venv path keeps one from deleting the other's venv.
+_VENV_SETUP_LOCKS: dict[str, threading.Lock] = {}
+_VENV_SETUP_LOCKS_GUARD = threading.Lock()
+
+
+def _venv_setup_lock(venv_path: str) -> threading.Lock:
+    key = os.path.normcase(os.path.abspath(venv_path))
+    with _VENV_SETUP_LOCKS_GUARD:
+        lock = _VENV_SETUP_LOCKS.get(key)
+        if lock is None:
+            lock = _VENV_SETUP_LOCKS[key] = threading.Lock()
+        return lock
+
+
 def _shell_command_argv(
     command: str,
     *,
@@ -742,9 +842,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             ) from exc
 
     def _setup_cloned_environment(self):
-        """Override to clone from terminal_base venv instead of current process venv.
+        """Override to layer on terminal_base instead of cloning this process.
 
-        Copies writable packages from terminal_base into Task-owned storage.
+        Creates a small Task-owned venv whose own site-packages takes the
+        Task's installs and which reads terminal_base's packages in place.
         """
         # A cwd/Run rebind is not proof of which venv was selected. Publish
         # only after this existing setup path successfully selects an environment.
@@ -785,41 +886,54 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         else:
             cloned_python = os.path.join(self.cloned_env_path, "bin", "python")
 
-        if os.path.exists(cloned_python):
-            logger.info(
-                f"Using existing cloned environment: {self.cloned_env_path}"
-            )
-            self.python_executable = cloned_python
-            self._preflight_venv_selection = selection
-            self._cloned_env_ready = True
-            return
-
-        logger.info(f"Cloning terminal_base venv to: {self.cloned_env_path}")
-
-        try:
-            # Create the cloned venv directory
-            os.makedirs(self.cloned_env_path, exist_ok=True)
-
-            # Interpreter references are read-only; writable packages are copied.
-            self._clone_venv_with_symlinks(
+        with _venv_setup_lock(self.cloned_env_path):
+            if os.path.exists(
+                cloned_python
+            ) and not _layered_venv_python_changed(
                 terminal_base_path, self.cloned_env_path
-            )
+            ):
+                logger.info(
+                    f"Using existing cloned environment: {self.cloned_env_path}"
+                )
+                # A retained venv can outlive the terminal_base it was
+                # layered on (an app update replaces terminal_base-{version}).
+                self._refresh_base_packages_link(
+                    terminal_base_path, self.cloned_env_path
+                )
+                self.python_executable = cloned_python
+                self._preflight_venv_selection = selection
+                self._cloned_env_ready = True
+                return
 
-            self.python_executable = cloned_python
-            self._preflight_venv_selection = selection
-            self._cloned_env_ready = True
             logger.info(
-                f"Successfully cloned environment to: {self.cloned_env_path}"
+                f"Creating Task venv on terminal_base at: {self.cloned_env_path}"
             )
 
-        except Exception as e:
-            logger.error(
-                f"Failed to clone terminal_base venv: {e}", exc_info=True
-            )
-            # Cleanup partial clone
-            if os.path.exists(self.cloned_env_path):
-                shutil.rmtree(self.cloned_env_path, ignore_errors=True)
-            logger.warning("Falling back to system Python")
+            try:
+                # A venv for another base Python, or one whose interpreter
+                # link dangles (its Python was removed), is rebuilt from
+                # scratch: creating over it would fail on the old link.
+                if os.path.lexists(cloned_python):
+                    shutil.rmtree(self.cloned_env_path)
+                os.makedirs(self.cloned_env_path, exist_ok=True)
+                self._create_layered_venv(
+                    terminal_base_path, self.cloned_env_path
+                )
+
+                self.python_executable = cloned_python
+                self._preflight_venv_selection = selection
+                self._cloned_env_ready = True
+                logger.info(f"Created Task venv at: {self.cloned_env_path}")
+
+            except Exception as e:
+                logger.error(
+                    f"Failed to create Task venv on terminal_base: {e}",
+                    exc_info=True,
+                )
+                # Cleanup partial clone
+                if os.path.exists(self.cloned_env_path):
+                    shutil.rmtree(self.cloned_env_path, ignore_errors=True)
+                logger.warning("Falling back to system Python")
 
     def _run_agent_environment_dir(self, context) -> str:
         storage = runtime_storage(context, create=True)
@@ -859,14 +973,31 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             return cloned_env_path
         return None
 
-    def _clone_venv_with_symlinks(self, source_venv: str, target_venv: str):
-        """Reference installed interpreters, copy writable package directories.
+    def _create_layered_venv(self, source_venv: str, target_venv: str):
+        """Create a Task venv that reads terminal_base's packages in place.
 
-        Package installs must not follow a lib symlink/junction back into the
-        shared terminal_base environment. Existing source packages are read
-        only during this copy; runtime/intermediate roots are never symlinked.
+        terminal_base holds thousands of files (pandas, numpy, matplotlib,
+        plotly...). Copying them into every Agent's venv stalled the first
+        Workforce Task for minutes and failed on Windows once a copied path
+        passed MAX_PATH (numpy/f2py/tests). The Task venv now holds only
+        interpreter references, activation scripts and an empty
+        site-packages, plus a .pth file that appends terminal_base's
+        site-packages after its own.
+
+        Installs still never write into the shared base: pip and uv install
+        into the Task venv (its sys.prefix), and pip will not uninstall a
+        distribution outside that prefix, so an upgrade lands in the Task's
+        site-packages and shadows the shared copy. uv reads only the Task
+        venv's own site-packages, so it does not see the shared packages and
+        may install its own copies of them (for example numpy) there.
         """
         is_windows = platform.system() == "Windows"
+
+        source_site_packages = _venv_site_packages(
+            source_venv, windows=is_windows
+        )
+        if source_site_packages is None:
+            raise RuntimeError(f"No site-packages found in {source_venv}")
 
         # Read source pyvenv.cfg to get Python home
         source_cfg = os.path.join(source_venv, "pyvenv.cfg")
@@ -905,12 +1036,11 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     dst = os.path.join(target_bin, script)
                     with open(dst, "w", encoding="utf-8") as f:
                         f.write(content)
-            # Each Task owns its writable package tree.
-            source_lib = os.path.join(source_venv, "Lib")
-            target_lib = os.path.join(target_venv, "Lib")
-            shutil.copytree(source_lib, target_lib, symlinks=False)
+            target_site_packages = os.path.join(
+                target_venv, "Lib", "site-packages"
+            )
         else:
-            # Unix: reference the installed interpreter, copy package files.
+            # Unix: reference the installed interpreter.
             target_bin = os.path.join(target_venv, "bin")
             os.makedirs(target_bin, exist_ok=True)
 
@@ -934,10 +1064,57 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     with open(dst, "w") as f:
                         f.write(content)
 
-            # Package writes stay inside the Task's runtime directory.
-            source_lib = os.path.join(source_venv, "lib")
-            shutil.copytree(
-                source_lib, os.path.join(target_venv, "lib"), symlinks=False
+            # Same pythonX.Y directory name as the interpreter expects.
+            target_site_packages = os.path.join(
+                target_venv,
+                "lib",
+                os.path.basename(os.path.dirname(source_site_packages)),
+                "site-packages",
+            )
+
+        # The Task's own, writable package directory: a real directory, never
+        # a link back into the shared base.
+        os.makedirs(target_site_packages, exist_ok=True)
+        _write_base_packages_link(target_site_packages, source_site_packages)
+
+    def _refresh_base_packages_link(
+        self, source_venv: str, target_venv: str
+    ) -> None:
+        """Point a retained layered venv at the current terminal_base.
+
+        Leaves venvs without the link (full copies made by older versions)
+        untouched. Failure is not fatal: the venv keeps its own packages.
+        """
+        is_windows = platform.system() == "Windows"
+        target_site_packages = _venv_site_packages(
+            target_venv, windows=is_windows
+        )
+        if target_site_packages is None:
+            return
+        link = os.path.join(target_site_packages, _BASE_PACKAGES_PTH)
+        if not os.path.isfile(link):
+            return
+        source_site_packages = _venv_site_packages(
+            source_venv, windows=is_windows
+        )
+        if source_site_packages is None:
+            return
+        expected = _base_packages_pth(source_site_packages)
+        try:
+            with open(link, encoding="ascii", errors="replace") as f:
+                if f.read() == expected:
+                    return
+            _write_base_packages_link(
+                target_site_packages, source_site_packages
+            )
+            logger.info(
+                "Re-linked retained Task venv to %s", source_site_packages
+            )
+        except OSError:
+            logger.warning(
+                "Could not re-link Task venv %s to terminal_base",
+                target_venv,
+                exc_info=True,
             )
 
     def _write_to_log(

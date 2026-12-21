@@ -162,28 +162,6 @@ def test_terminal_exports_run_storage_without_global_environment_mutation(
     assert dict(os.environ) == before
 
 
-@pytest.mark.parametrize(
-    "system,lib_name", [("Darwin", "lib"), ("Windows", "Lib")]
-)
-def test_cloned_packages_do_not_write_through_to_shared_base(
-    tmp_path, monkeypatch, system, lib_name
-):
-    source = tmp_path / "installed-base"
-    target = tmp_path / "task-runtime"
-    source.mkdir()
-    target.mkdir()
-    (source / lib_name).mkdir()
-    (source / lib_name / "package.py").write_text("installed")
-    (source / "pyvenv.cfg").write_text(f"home = {source}\n")
-    (source / "Scripts").mkdir()
-    monkeypatch.setattr(terminal_toolkit.platform, "system", lambda: system)
-    toolkit = TerminalToolkit.__new__(TerminalToolkit)
-    toolkit._clone_venv_with_symlinks(str(source), str(target))
-    assert not (target / lib_name).is_symlink()
-    (target / lib_name / "package.py").write_text("task-installed")
-    assert (source / lib_name / "package.py").read_text() == "installed"
-
-
 def test_terminal_tool_schema_exposes_storage_guidance():
     toolkit = TerminalToolkit.__new__(TerminalToolkit)
     tools = toolkit.get_tools()

@@ -3080,7 +3080,9 @@ async def new_agent_model(
         tool_names.append(titleize(item))
     # Add terminal_toolkit when terminal hand is available
     if hands is None or hands.can_execute_terminal():
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        terminal_toolkit = await asyncio.to_thread(
+            TerminalToolkit,
             options.project_id,
             agent_name=data.name,
             working_directory=working_directory,
