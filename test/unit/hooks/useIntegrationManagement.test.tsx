@@ -13,22 +13,33 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { useIntegrationManagement } from '@/hooks/useIntegrationManagement';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   email: '',
   get: vi.fn(),
+  save: vi.fn(),
+  remove: vi.fn(),
+  serverGet: vi.fn(),
+  serverPost: vi.fn(),
+  serverPut: vi.fn(),
+  serverDelete: vi.fn(),
   checkAgentTool: vi.fn(),
 }));
 
 vi.mock('@/api/http', () => ({
-  proxyFetchGet: mocks.get,
-  proxyFetchPost: vi.fn(),
-  proxyFetchPut: vi.fn(),
-  proxyFetchDelete: vi.fn(),
+  proxyFetchGet: mocks.serverGet,
+  proxyFetchPost: mocks.serverPost,
+  proxyFetchPut: mocks.serverPut,
+  proxyFetchDelete: mocks.serverDelete,
   fetchPost: vi.fn(),
   fetchDelete: vi.fn(),
+}));
+vi.mock('@/lib/deviceSettings', () => ({
+  listConnectorSettings: mocks.get,
+  saveConnectorSetting: mocks.save,
+  removeConnectorSettings: mocks.remove,
 }));
 vi.mock('@/host', () => ({ useHost: () => null }));
 vi.mock('@/store/authStore', () => ({
@@ -47,6 +58,105 @@ describe('integration configuration snapshot hydration', () => {
   beforeEach(() => {
     mocks.email = `connector-test-${++userNumber}@example.com`;
     mocks.get.mockReset().mockResolvedValue(configs);
+    mocks.save.mockReset().mockResolvedValue(undefined);
+    mocks.remove.mockReset().mockResolvedValue(undefined);
+    [
+      mocks.serverGet,
+      mocks.serverPost,
+      mocks.serverPut,
+      mocks.serverDelete,
+    ].forEach((mock) => mock.mockReset());
+  });
+
+  it('reads connector settings from this device and not from the server', async () => {
+    const { result } = renderHook(() => useIntegrationManagement(items));
+    await waitFor(() => expect(result.current.configsLoading).toBe(false));
+
+    expect(result.current.configs).toEqual(configs);
+    expect(mocks.serverGet).not.toHaveBeenCalled();
+  });
+
+  it('saves a connector value on this device only', async () => {
+    const { result } = renderHook(() => useIntegrationManagement(items));
+    await waitFor(() => expect(result.current.configsLoading).toBe(false));
+
+    await act(() =>
+      result.current.saveEnvAndConfig('Slack', 'SLACK_BOT_TOKEN', 'typed-value')
+    );
+
+    expect(mocks.save).toHaveBeenCalledWith(
+      'Slack',
+      'SLACK_BOT_TOKEN',
+      'typed-value',
+      { runtime: true }
+    );
+    expect(mocks.serverPost).not.toHaveBeenCalled();
+    expect(mocks.serverPut).not.toHaveBeenCalled();
+  });
+
+  it('shows a connector as connected from its saved setting, also one known by name only', async () => {
+    const saved = [
+      {
+        config_group: 'Slack',
+        config_name: 'SLACK_BOT_TOKEN',
+        config_value: 'x',
+      },
+      { config_group: '', config_name: 'LARK_APP_ID', config_value: 'x' },
+    ];
+    mocks.get.mockResolvedValue(saved);
+    const connectors = ['Slack', 'Lark', 'Github'].map((key) => ({
+      key,
+      name: key,
+      desc: '',
+      env_vars: key === 'Lark' ? ['LARK_APP_ID', 'LARK_APP_SECRET'] : [],
+      onInstall: () => undefined,
+    }));
+
+    const { result } = renderHook(() => useIntegrationManagement(connectors));
+
+    await waitFor(() =>
+      expect(result.current.installed).toEqual({
+        Slack: true,
+        Lark: true,
+        Github: false,
+      })
+    );
+  });
+
+  it('removes every setting of a connector from this device on disconnect', async () => {
+    mocks.get.mockResolvedValue([
+      { config_group: 'Lark', config_name: 'LARK_APP_ID', config_value: 'x' },
+      {
+        config_group: 'Slack',
+        config_name: 'SLACK_BOT_TOKEN',
+        config_value: 'x',
+      },
+    ]);
+    const lark = {
+      key: 'Lark',
+      name: 'Lark',
+      desc: '',
+      env_vars: ['LARK_APP_ID', 'LARK_APP_SECRET'],
+      onInstall: () => undefined,
+    };
+    const connectors = [lark];
+    const { result } = renderHook(() => useIntegrationManagement(connectors));
+    await waitFor(() => expect(result.current.configs).toHaveLength(2));
+
+    await act(() => result.current.handleUninstall(lark));
+
+    expect(mocks.remove).toHaveBeenCalledWith([
+      'LARK_APP_ID',
+      'LARK_APP_SECRET',
+    ]);
+    expect(mocks.serverDelete).not.toHaveBeenCalled();
+    expect(result.current.configs).toEqual([
+      {
+        config_group: 'Slack',
+        config_name: 'SLACK_BOT_TOKEN',
+        config_value: 'x',
+      },
+    ]);
   });
 
   it('provides cached configuration on the first render when reopening for the same user', async () => {

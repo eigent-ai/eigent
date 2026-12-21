@@ -33,6 +33,12 @@ interface ElectronAPI {
   closeWindow: (isForceQuit?: boolean) => void;
   minimizeWindow: () => void;
   toggleMaximizeWindow: () => void;
+  setWindowChromeTheme: (
+    theme: import('@/shared/windowChrome').WindowChromeTheme
+  ) => void;
+  openWindowAppMenu: (
+    anchor: import('@/shared/windowChrome').WindowAppMenuAnchor
+  ) => void;
   isFullScreen: () => Promise<boolean>;
   selectFile: (options?: any) => Promise<{
     success: boolean;
@@ -74,6 +80,16 @@ interface ElectronAPI {
     fileName?: string;
     error?: string;
   }>;
+  /**
+   * Kind and a small thumbnail of a chat attachment, for the composer's inline
+   * chips. Only Space files and paths the user picked, dropped or pasted.
+   */
+  getAttachmentPreview?: (
+    filePath: string
+  ) => Promise<
+    | { success: true; kind: 'file' | 'directory'; thumbnail?: string }
+    | { success: false }
+  >;
   onAppCommand: (
     callback: (command: import('@/shared/appCommands').AppCommandId) => void
   ) => () => void;
@@ -194,6 +210,57 @@ interface ElectronAPI {
     slot_id: string;
     state: 'missing';
   }>;
+  modelConfigurationList: (request: {
+    account_scope: string;
+  }) => Promise<import('@/shared/modelConfiguration').ModelConfigurationList>;
+  modelConfigurationSave: (
+    request: import('@/shared/modelConfiguration').ModelConfigurationSaveRequest
+  ) => Promise<import('@/shared/modelConfiguration').ModelConfigurationView>;
+  modelConfigurationSetDefault: (
+    request: import('@/shared/modelConfiguration').ModelConfigurationDefaultRequest
+  ) => Promise<void>;
+  modelConfigurationImport: (
+    request: import('@/shared/modelConfiguration').ModelConfigurationImportRequest
+  ) => Promise<void>;
+  modelConfigurationSetServerId: (
+    request: import('@/shared/modelConfiguration').ModelConfigurationServerLinkRequest
+  ) => Promise<void>;
+  modelConfigurationDelete: (
+    request: import('@/shared/modelConfiguration').ModelConfigurationLookup
+  ) => Promise<void>;
+  deviceSettingsTakeOver: (
+    request: import('@/shared/deviceSettings').DeviceSettingsTakeOverRequest
+  ) => Promise<import('@/shared/deviceSettings').DeviceSettingsTakeOverResult>;
+  connectorSettingList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').ConnectorSettingList>;
+  connectorSettingSave: (
+    request: import('@/shared/deviceSettings').ConnectorSettingSaveRequest
+  ) => Promise<void>;
+  connectorSettingRemove: (
+    request: import('@/shared/deviceSettings').ConnectorSettingRemoveRequest
+  ) => Promise<void>;
+  toolServerList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').ToolServerList>;
+  toolServerSave: (
+    request: import('@/shared/deviceSettings').ToolServerSaveRequest
+  ) => Promise<import('@/shared/deviceSettings').ToolServerView>;
+  toolServerSetStatus: (
+    request: import('@/shared/deviceSettings').ToolServerStatusRequest
+  ) => Promise<void>;
+  toolServerRemove: (
+    request: import('@/shared/deviceSettings').ToolServerLookup
+  ) => Promise<void>;
+  subAgentProviderList: (
+    request: import('@/shared/deviceSettings').DeviceSettingsScope
+  ) => Promise<import('@/shared/deviceSettings').SubAgentProviderList>;
+  subAgentProviderSave: (
+    request: import('@/shared/deviceSettings').SubAgentProviderSaveRequest
+  ) => Promise<import('@/shared/deviceSettings').SubAgentProviderView>;
+  subAgentProviderRemove: (
+    request: import('@/shared/deviceSettings').SubAgentProviderLookup
+  ) => Promise<void>;
   executeCommand: (
     command: string,
     email: string
@@ -284,27 +351,31 @@ interface ElectronAPI {
   }>;
   restartApp: () => Promise<void>;
   readGlobalEnv: (key: string) => Promise<{ value: string | null }>;
-  codexSubscriptionStatus: (email: string) => Promise<{
-    connected: boolean;
-    status:
-      | 'connected'
-      | 'connected_non_refreshable'
-      | 'expired'
-      | 'revoked'
-      | 'plan_unavailable'
-      | 'quota_exceeded'
-      | 'error'
-      | 'not_connected';
-    account_label?: string | null;
-    expires_at?: string | null;
-    last_error_code?: string | null;
-  }>;
+  codexSubscriptionStatus: (
+    email: string
+  ) => Promise<import('@/types/codexSubscription').CodexSubscriptionStatus>;
+  /** Opens the ChatGPT sign-in. `add_account` asks for a fresh sign-in page. */
   codexSubscriptionLogin: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    options?: { add_account?: boolean }
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  /** Removes one saved login, or every login without an account id. */
   codexSubscriptionDisconnect: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionSetActive: (
+    email: string,
+    accountId: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionModels: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexModelsResult>;
+  codexSubscriptionUsage: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexUsageResult>;
   getProjectFolderPath: (
     email: string,
     projectId: string,

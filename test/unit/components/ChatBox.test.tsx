@@ -1143,12 +1143,11 @@ describe('ChatBox Component', async () => {
       });
     });
 
-    it('should fetch API configurations on mount', async () => {
+    it('does not ask the server for connector settings on mount', async () => {
       renderChatBox();
 
-      await waitFor(() => {
-        expect(mockProxyFetchGet).toHaveBeenCalledWith('/api/v1/configs');
-      });
+      await act(async () => {});
+      expect(mockProxyFetchGet).not.toHaveBeenCalledWith('/api/v1/configs');
     });
   });
 
@@ -5349,20 +5348,11 @@ describe('ChatBox Component', async () => {
       });
     });
 
-    it('should handle configs fetch errors', async () => {
-      const consoleErrorSpy = vi
-        .spyOn(console, 'error')
-        .mockImplementation(() => {});
-
-      mockProxyFetchGet.mockRejectedValue(new Error('Configs fetch failed'));
+    it('should render when server requests fail', async () => {
+      mockProxyFetchGet.mockRejectedValue(new Error('Request failed'));
 
       expect(() => renderChatBox()).not.toThrow();
-
-      await waitFor(() => {
-        expect(consoleErrorSpy).toHaveBeenCalled();
-      });
-
-      consoleErrorSpy.mockRestore();
+      await act(async () => {});
     });
   });
 });

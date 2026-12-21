@@ -12,19 +12,10 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-export interface MCPUserItem {
-  mcp_id: number;
-  mcp_name: string;
-  mcp_key: string;
-  mcp_desc: string;
-  status: number;
-  command?: string;
-  args?: string;
-  env?: Record<string, string>;
-  type?: number;
-  server_url?: string | null;
-  id: number;
-}
+import type { ToolServerView } from '@/shared/deviceSettings';
+
+/** One of the user's own tool servers, as saved on this device. */
+export type MCPUserItem = ToolServerView;
 
 export interface MCPConfigForm {
   mcp_name: string;

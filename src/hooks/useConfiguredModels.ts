@@ -14,19 +14,39 @@
 
 import { createHost } from '@/host/createHost';
 import {
-  fetchConfiguredProviders,
+  fetchConfiguredModelInventory,
   MODEL_CONFIGURATIONS_CHANGED,
   type ConfiguredProvider,
+  type ModelKeyStorage,
 } from '@/lib/configuredModels';
 import { useAuthStore } from '@/store/authStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
+import { useCodexSubscriptionStore } from '@/store/codexSubscriptionStore';
 import { useModelVisibilityStore } from '@/store/modelVisibilityStore';
+import type { CodexAccount, CodexModel } from '@/types/codexSubscription';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 const EMPTY_IDS: string[] = [];
+const EMPTY_CODEX_ACCOUNTS: CodexAccount[] = [];
+const EMPTY_CODEX_MODELS: CodexModel[] = [];
+type CodexState = {
+  account: string;
+  connected: boolean;
+  accountLabel: string;
+  accounts: CodexAccount[];
+  activeAccountId: string | null;
+};
+const disconnectedCodex = (account: string): CodexState => ({
+  account,
+  connected: false,
+  accountLabel: '',
+  accounts: EMPTY_CODEX_ACCOUNTS,
+  activeAccountId: null,
+});
 type InventoryState = {
   key: string;
   records: ConfiguredProvider[];
+  keyStorage: ModelKeyStorage;
   loading: boolean;
   error: boolean;
   loaded: boolean;
@@ -34,6 +54,7 @@ type InventoryState = {
 const emptyInventory: InventoryState = {
   key: '',
   records: [],
+  keyStorage: 'secure',
   loading: true,
   error: false,
   loaded: false,
@@ -60,12 +81,13 @@ function loadInventory(key: string, force = false): Promise<void> {
     loading: !previous.loaded,
     error: false,
   });
-  const promise = fetchConfiguredProviders()
-    .then((records) => {
+  const promise = fetchConfiguredModelInventory()
+    .then(({ records, keyStorage }) => {
       if (request === generation)
         setInventory({
           key,
           records,
+          keyStorage,
           loading: false,
           error: false,
           loaded: true,
@@ -130,11 +152,21 @@ export function useConfiguredModels() {
     getInventorySnapshot,
     getInventorySnapshot
   );
-  const [codex, setCodex] = useState({
-    account,
-    connected: false,
-    accountLabel: '',
-  });
+  const [codex, setCodex] = useState<CodexState>(() =>
+    disconnectedCodex(account)
+  );
+  const codexModelList = useCodexSubscriptionStore((state) =>
+    email ? state.modelsByUser[email] : undefined
+  );
+  const codexModelsLoading = useCodexSubscriptionStore((state) =>
+    email ? Boolean(state.modelsLoading[email]) : false
+  );
+  const codexModelsError = useCodexSubscriptionStore((state) =>
+    email ? (state.modelsError[email] ?? null) : null
+  );
+  const fetchCodexModels = useCodexSubscriptionStore(
+    (state) => state.fetchModels
+  );
   const refresh = useCallback(() => loadInventory(key, true), [key]);
   useEffect(() => {
     void loadInventory(key);
@@ -155,9 +187,11 @@ export function useConfiguredModels() {
             account,
             connected: Boolean(status?.connected),
             accountLabel: status?.account_label ?? '',
+            accounts: status?.accounts ?? EMPTY_CODEX_ACCOUNTS,
+            activeAccountId: status?.active_account_id ?? null,
           });
       } catch {
-        if (active) setCodex({ account, connected: false, accountLabel: '' });
+        if (active) setCodex(disconnectedCodex(account));
       }
     };
     void refreshStatus();
@@ -170,8 +204,28 @@ export function useConfiguredModels() {
       window.removeEventListener(MODEL_CONFIGURATIONS_CHANGED, refreshStatus);
     };
   }, [account, email]);
+  const codexConnected = codex.account === account && codex.connected;
+  const codexActiveAccountId =
+    codex.account === account ? codex.activeAccountId : null;
+  // The pickers list the active Codex account's models. The list is cached,
+  // and fetched again when it is stale or another account becomes active.
+  useEffect(() => {
+    if (email && codexConnected)
+      void fetchCodexModels(email, { accountId: codexActiveAccountId });
+  }, [email, codexConnected, codexActiveAccountId, fetchCodexModels]);
+  const refreshCodexModels = useCallback(
+    () =>
+      email
+        ? fetchCodexModels(email, {
+            accountId: codexActiveAccountId,
+            force: true,
+          })
+        : Promise.resolve(),
+    [email, codexActiveAccountId, fetchCodexModels]
+  );
   return {
     records: state.key === key ? state.records : [],
+    keyStorage: state.key === key ? state.keyStorage : 'secure',
     loading: state.key !== key || state.loading,
     error: state.key === key && state.error,
     refresh,
@@ -179,7 +233,17 @@ export function useConfiguredModels() {
     hidden,
     cloudAvailable: import.meta.env.VITE_USE_LOCAL_PROXY !== 'true',
     setHidden: (id: string, value: boolean) => setHidden(account, id, value),
-    codexConnected: codex.account === account && codex.connected,
+    codexConnected,
     codexAccountLabel: codex.account === account ? codex.accountLabel : '',
+    codexAccounts:
+      codex.account === account ? codex.accounts : EMPTY_CODEX_ACCOUNTS,
+    codexActiveAccountId,
+    codexModels:
+      codexConnected && codexModelList
+        ? codexModelList.models
+        : EMPTY_CODEX_MODELS,
+    codexModelsLoading,
+    codexModelsError,
+    refreshCodexModels,
   };
 }

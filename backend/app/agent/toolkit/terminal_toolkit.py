@@ -43,6 +43,7 @@ from camel.toolkits.terminal_toolkit.terminal_toolkit import _to_plain
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.permission_policy.protected import is_protected_environment_key
 from app.run_journal import (
     OutboxLeaseLostError,
     WorkspaceMutationBlockedError,
@@ -63,6 +64,7 @@ from app.service.task import (
     process_task,
 )
 from app.service.terminal_processes import terminal_processes
+from app.utils.app_version import resolve_app_version
 from app.utils.listen.toolkit_listen import (
     _safe_put_queue,
     auto_listen_toolkit,
@@ -79,9 +81,8 @@ from app.workspace_git import (
 
 logger = logging.getLogger("terminal_toolkit")
 
-# App version - should match electron app version
-# TODO: Consider getting this from a shared config
-APP_VERSION = "1.0.8"
+# Same string the Electron Host uses for ~/.eigent/venvs/terminal_base-{version}
+APP_VERSION = resolve_app_version()
 
 
 _SECRET_BROKER_ENVIRONMENT_KEY = re.compile(
@@ -367,8 +368,16 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             environment.update(self._runtime_env_overlay)
             environment["PYTHONUNBUFFERED"] = "1"
         for key in tuple(environment):
-            if is_control_plane_environment_key(key):
+            if is_control_plane_environment_key(key) or (
+                is_protected_environment_key(key)
+                and (
+                    key.upper().startswith("EIGENT_")
+                    or self._runtime_env_provider is None
+                    or key not in (self._runtime_env_overlay or {})
+                )
+            ):
                 environment.pop(key, None)
+        environment["EIGENT_AGENT_PROCESS"] = "1"
         # RunContext is frozen before a lazy Git checkout is materialized.
         # Process-facing workspace variables must follow the actual cwd so a
         # script cannot escape isolation through a stale visible-Space path.

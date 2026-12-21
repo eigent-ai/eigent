@@ -197,7 +197,7 @@ export default function Workspace({
     activeSpaceId,
     managedSelected,
   ]);
-  const { hasModel } = useModelConfigCheck();
+  const { hasModel, modelKeyNeeded } = useModelConfigCheck();
   // A fresh Session resolves its materialized Space model at launch. The
   // unrelated global preference cannot establish whether that model is usable.
   const canResolveSpaceModelAtLaunch = Boolean(
@@ -756,12 +756,14 @@ export default function Workspace({
       />
       <div data-workspace-bottom-box className="w-full">
         <BottomBox
+          contextPanelSide={variant === 'new-project' ? 'bottom' : 'top'}
           resourcePickersEnabled={!managedSelected}
           state="input"
           queuedMessages={[]}
           onRemoveQueuedMessage={() => {}}
           noModelOverlay={!canStartWithModel && !modelQuota.blocked}
           usageLimitBanner={usageLimitBanner}
+          modelKeyNeeded={modelKeyNeeded}
           onSelectModel={() => openSettings('models')}
           inputProps={{
             ...composerInputProps,

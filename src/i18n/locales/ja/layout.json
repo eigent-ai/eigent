@@ -38,7 +38,7 @@
   "invitation-code-optional": "招待コード（任意）",
   "signing-up": "サインアップ中...",
   "privacy-policy": "プライバシーポリシー",
-  "logging-in": "ログイン中...",
+  "logging-in": "ログイン中…",
   "log-in": "ログイン",
   "enter-your-invite-code": "招待コードを入力",
   "continue-with-google-sign-up": "Googleでサインアップ",
@@ -174,6 +174,7 @@
   "dashboard": "ダッシュボード",
   "back": "戻る",
   "hide-sidebar": "サイドバーを非表示",
+  "app-menu": "アプリケーションメニュー",
   "show-sidebar": "サイドバーを表示",
   "forward": "進む",
   "developer-agent": "開発者エージェント",
@@ -1675,5 +1676,10 @@
   "show-fewer-sessions-in-space": "{{name}} のセッションを折りたたむ",
   "new-session-space": "このセッションのスペース",
   "spaces-switch-failed": "Space の切り替えに失敗しました",
-  "space-emoji-load-failed": "絵文字を読み込めませんでした。接続を確認してください。"
+  "space-emoji-load-failed": "絵文字を読み込めませんでした。接続を確認してください。",
+  "enter-model-key-again": "続行するには、モデルのキーをもう一度入力してください。キーは現在このデバイスにのみ保存されます。",
+  "enter-model-key-cta": "キーを入力",
+  "workspace-version-unavailable": "バージョン履歴は利用できません",
+  "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。",
+  "log-in-to-your-account": "アカウントにログイン"
 }

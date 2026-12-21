@@ -12,17 +12,18 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { fetchPost, proxyFetchPost, proxyFetchPut } from '@/api/http';
+import { fetchPost } from '@/api/http';
+import { deviceAccount, saveSubAgentProvider } from '@/lib/deviceSettings';
 import {
   remoteSubAgentProviderDefinition,
   toRemoteSubAgentProviderPayload,
   type RemoteSubAgentFormState,
 } from '@/lib/remoteSubAgent';
 
-export const REMOTE_SUB_AGENT_PROVIDERS_PATH =
-  '/api/v1/remote-sub-agent-providers';
-
-/** Check the settings with the provider before they are saved as enabled. */
+/**
+ * Check the settings with the provider before they are saved as enabled. A
+ * key that is already saved on this device is read by the local backend.
+ */
 export async function checkRemoteSubAgentConnection(
   form: RemoteSubAgentFormState,
   fallbackMessage: string
@@ -36,22 +37,25 @@ export async function checkRemoteSubAgentConnection(
   if (remoteSubAgentProviderDefinition(form.provider).requiresEnvironment) {
     body.environment_id = form.environmentId.trim();
   }
+  const account = await deviceAccount();
+  if (account) body.device_account = account;
   const res = await fetchPost('/remote-sub-agent/validate', body);
   if (!res?.is_valid) {
     throw new Error(res?.message || fallbackMessage);
   }
 }
 
+/** Save the provider on this device. Turning one on turns the others off. */
 export async function saveRemoteSubAgentForm(form: RemoteSubAgentFormState) {
   const data = toRemoteSubAgentProviderPayload(form);
-  if (form.provider_id) {
-    await proxyFetchPut(
-      `${REMOTE_SUB_AGENT_PROVIDERS_PATH}/${form.provider_id}`,
-      data
-    );
-  } else {
-    await proxyFetchPost(REMOTE_SUB_AGENT_PROVIDERS_PATH, data);
-  }
+  await saveSubAgentProvider({
+    provider_name: data.provider_name,
+    enabled: data.enabled,
+    api_key: data.api_key,
+    endpoint_url: data.endpoint_url,
+    agent_name: data.agent_name,
+    config: data.config,
+  });
 }
 
 export function remoteSubAgentErrorMessage(error: any, fallback: string) {

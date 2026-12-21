@@ -12,11 +12,16 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import os
 from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from app.controller import health_controller
+from eigent_cli.client import BrainClient, Connection
+from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER
 
 pytestmark = pytest.mark.unit
 
@@ -49,3 +54,30 @@ async def test_health_detail_prefers_configured_cdp_url(monkeypatch):
     assert response.capabilities["browser_cdp_reachable"] is True
     is_cdp_url_available.assert_called_once_with("http://worker-17:9222")
     is_cdp_available.assert_not_called()
+
+
+def test_cli_proof_is_only_for_valid_local_challenges(monkeypatch):
+    app = FastAPI()
+    app.include_router(health_controller.router)
+    token = "t" * 43
+    url = "http://127.0.0.1:5007"
+    monkeypatch.setattr(health_controller, "current_cli_token", lambda: token)
+    local = TestClient(app, base_url=url, client=("127.0.0.1", 41001))
+    remote = TestClient(app, base_url=url, client=("203.0.113.8", 41001))
+    headers = {CHALLENGE_HEADER: "a" * 64}
+
+    assert PROOF_HEADER not in local.get("/health").headers
+    assert (
+        PROOF_HEADER
+        not in local.get("/health", headers={CHALLENGE_HEADER: "bad"}).headers
+    )
+    assert PROOF_HEADER not in remote.get("/health", headers=headers).headers
+    response = local.get("/health", headers=headers)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert PROOF_HEADER in response.headers
+    connection = Connection(base_url=url, token=token, pid=os.getpid())
+    with BrainClient(connection, transport=local._transport) as client:
+        assert client.get("/health")["service"] == "eigent"
+
+    monkeypatch.setattr(health_controller, "current_cli_token", lambda: None)
+    assert PROOF_HEADER not in local.get("/health", headers=headers).headers

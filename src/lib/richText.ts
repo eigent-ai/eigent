@@ -18,11 +18,23 @@ import {
   connectorChipLabel,
 } from '@/lib/connectorChipIcon';
 
-/** Shared by `RichChatInput` and `UserMessageRichContent` (URLs, #skills, @connectors). */
+/**
+ * Shared by `RichChatInput` and `UserMessageRichContent` (URLs, #skills,
+ * @connectors). `file` segments are `[name]` tokens of attached files; they
+ * are only recognized when the caller passes the attached files' labels.
+ */
 export type RichSegment = {
-  type: 'text' | 'url' | 'skill' | 'connector';
+  type: 'text' | 'url' | 'skill' | 'connector' | 'file';
   text: string;
 };
+
+export interface RichTokenizeOptions {
+  /**
+   * Labels of the files attached to the draft. `[label]` becomes a `file`
+   * segment only for these, so ordinary bracketed text stays text.
+   */
+  fileLabels?: ReadonlySet<string>;
+}
 
 /** Chip styling shared by the input HTML and the message-body renderer. */
 export const RICH_CONNECTOR_STYLE_CLASSES =
@@ -73,6 +85,17 @@ export function trimUrlTail(raw: string): string {
 const URL_AT_START = /^(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/i;
 const SKILL_AT_START = /^#([a-zA-Z0-9_-]+)/;
 const CONNECTOR_AT_START = /^@([A-Za-z0-9_-]+)/;
+const FILE_AT_START = /^\[([^[\]\n]+)\]/;
+
+/** The `[label]` file token at the start of `slice`, when it names a known file. */
+function fileTokenAtStart(
+  slice: string,
+  fileLabels: ReadonlySet<string> | undefined
+): string | null {
+  if (!fileLabels?.size || slice[0] !== '[') return null;
+  const match = slice.match(FILE_AT_START);
+  return match && fileLabels.has(match[1]) ? match[0] : null;
+}
 
 /** True when `@` here begins a connector token rather than an email tail (`me@host`). */
 function isConnectorStart(text: string, at: number): boolean {
@@ -81,8 +104,12 @@ function isConnectorStart(text: string, at: number): boolean {
   return CONNECTOR_AT_START.test(text.slice(at));
 }
 
-/** Plain-text tokenizer: URLs, #skill tokens, and @connector tokens. */
-export function tokenizeRichPlainText(text: string): RichSegment[] {
+/** Plain-text tokenizer: URLs, #skill, @connector and `[file]` tokens. */
+export function tokenizeRichPlainText(
+  text: string,
+  options: RichTokenizeOptions = {}
+): RichSegment[] {
+  const { fileLabels } = options;
   const out: RichSegment[] = [];
   let i = 0;
   const len = text.length;
@@ -101,6 +128,13 @@ export function tokenizeRichPlainText(text: string): RichSegment[] {
         i += full.length;
         continue;
       }
+    }
+
+    const fileToken = fileTokenAtStart(slice, fileLabels);
+    if (fileToken) {
+      out.push({ type: 'file', text: fileToken });
+      i += fileToken.length;
+      continue;
     }
 
     if (slice[0] === '#') {
@@ -127,6 +161,7 @@ export function tokenizeRichPlainText(text: string): RichSegment[] {
       if (URL_AT_START.test(tail)) break;
       if (text[j] === '#' && SKILL_AT_START.test(tail)) break;
       if (text[j] === '@' && isConnectorStart(text, j)) break;
+      if (text[j] === '[' && fileTokenAtStart(tail, fileLabels)) break;
       j++;
     }
     out.push({ type: 'text', text: text.slice(i, j) });
@@ -164,10 +199,28 @@ export function httpUrlOrNull(raw: string): string | null {
   }
 }
 
-export function segmentsToHtml(segments: RichSegment[]): string {
+export interface RichHtmlOptions {
+  /**
+   * HTML for one `[label]` file token. Its text content must equal the token
+   * exactly, so the editor's plain value and caret offsets stay aligned.
+   * Without it, file tokens render as plain text.
+   */
+  renderFileChip?: (token: string) => string;
+}
+
+export function segmentsToHtml(
+  segments: RichSegment[],
+  options: RichHtmlOptions = {}
+): string {
   const parts: string[] = [];
   for (const seg of segments) {
-    if (seg.type === 'text') {
+    if (seg.type === 'file') {
+      parts.push(
+        options.renderFileChip
+          ? options.renderFileChip(seg.text)
+          : escapeHtml(seg.text)
+      );
+    } else if (seg.type === 'text') {
       parts.push(escapeHtml(seg.text).replace(/\n/g, '<br />'));
     } else if (seg.type === 'url') {
       const href = httpUrlOrNull(seg.text);

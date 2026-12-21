@@ -49,6 +49,8 @@ class ManagedAgentExecution:
         self.working_directory = str(runtime.binding.workspace.local_root)
 
     def _path(self, value):
+        from app.permission_policy.protected import is_protected_path
+
         from .content import relative_path
 
         path = Path(value)
@@ -60,6 +62,8 @@ class ManagedAgentExecution:
                     "path is outside this execution workspace"
                 ) from None
         relative_path(value)
+        if is_protected_path(value, self.working_directory):
+            raise ValueError("Access to protected files is denied.")
         return value
 
     async def read_file(self, file_path: str) -> str:

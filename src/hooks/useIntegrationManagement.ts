@@ -12,20 +12,18 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import {
-  fetchDelete,
-  fetchPost,
-  proxyFetchDelete,
-  proxyFetchGet,
-  proxyFetchPost,
-  proxyFetchPut,
-} from '@/api/http';
+import { fetchDelete, fetchPost, proxyFetchPost } from '@/api/http';
 import { useHost } from '@/host';
+import {
+  listConnectorSettings,
+  removeConnectorSettings,
+  saveConnectorSetting,
+} from '@/lib/deviceSettings';
 import { isSearchConfigured } from '@/lib/searchConfig';
 import { useAuthStore } from '@/store/authStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/** Last fetched `/api/v1/configs` per session so connection status stays instant across remounts (e.g. opening another page and returning). */
+/** Connector settings last read from this device, so connection status stays instant across remounts (e.g. opening another page and returning). They hold names and markers, never a saved value. */
 let integrationConfigsSnapshot: {
   email: string | null;
   configs: any[];
@@ -45,7 +43,6 @@ export interface IntegrationItem {
  */
 export function useIntegrationManagement(items: IntegrationItem[]) {
   const host = useHost();
-  const electronAPI = host?.electronAPI;
   const ipcRenderer = host?.ipcRenderer;
   const { email, checkAgentTool, modelType } = useAuthStore();
 
@@ -77,9 +74,8 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
   const fetchInstalled = useCallback(async (ignore: boolean = false) => {
     if (!ignore) setConfigsLoading(true);
     try {
-      const configsRes = await proxyFetchGet('/api/v1/configs');
+      const list = await listConnectorSettings();
       if (!ignore) {
-        const list = Array.isArray(configsRes) ? configsRes : [];
         setConfigs(list);
         integrationConfigsSnapshot = {
           email: useAuthStore.getState().email ?? null,
@@ -116,9 +112,8 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     setConfigsLoading(true);
     void (async () => {
       try {
-        const configsRes = await proxyFetchGet('/api/v1/configs');
+        const list = await listConnectorSettings();
         if (cancelled) return;
-        const list = Array.isArray(configsRes) ? configsRes : [];
         setConfigs(list);
         integrationConfigsSnapshot = {
           email: u,
@@ -173,9 +168,12 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
           map[item.key] = isSearchConfigured(configs);
         }
       } else {
-        // For other integrations, use config_group presence
+        // For other integrations a saved setting of the connector is enough.
+        // One taken over from an older version is known by its name only.
         const hasConfig = configs.some(
-          (c: any) => c.config_group?.toLowerCase() === item.key.toLowerCase()
+          (c: any) =>
+            c.config_group?.toLowerCase() === item.key.toLowerCase() ||
+            item.env_vars?.includes(c.config_name)
         );
         map[item.key] = hasConfig;
       }
@@ -184,57 +182,14 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     setInstalled(map);
   }, [items, configs, modelType]);
 
-  // Save environment variable and config
+  // Save one connector value on this device. Tools read it by its name.
   const saveEnvAndConfig = useCallback(
     async (provider: string, envVarKey: string, value: string) => {
-      const configPayload = {
-        // Keep exact group name to satisfy backend whitelist
-        config_group: provider,
-        config_name: envVarKey,
-        config_value: value,
-      };
-
-      // Fetch latest configs to avoid stale state when deciding POST/PUT
-      let latestConfigs: any[] = Array.isArray(configs) ? configs : [];
-      try {
-        const fresh = await proxyFetchGet('/api/v1/configs');
-        if (Array.isArray(fresh)) latestConfigs = fresh;
-      } catch {}
-
-      // Backend uniqueness is by config_name for a user
-      let existingConfig = latestConfigs.find(
-        (c: any) => c.config_name === envVarKey
-      );
-
-      if (existingConfig) {
-        await proxyFetchPut(
-          `/api/v1/configs/${existingConfig.id}`,
-          configPayload
-        );
-      } else {
-        const res = await proxyFetchPost('/api/v1/configs', configPayload);
-        if (
-          res &&
-          res.detail &&
-          (res.detail as string).toLowerCase().includes('already exists')
-        ) {
-          try {
-            const again = await proxyFetchGet('/api/v1/configs');
-            const found = Array.isArray(again)
-              ? again.find((c: any) => c.config_name === envVarKey)
-              : null;
-            if (found) {
-              await proxyFetchPut(`/api/v1/configs/${found.id}`, configPayload);
-            }
-          } catch {}
-        }
-      }
-
-      if (electronAPI?.envWrite) {
-        await electronAPI.envWrite(email, { key: envVarKey, value });
-      }
+      await saveConnectorSetting(provider, envVarKey, value, {
+        runtime: true,
+      });
     },
-    [configs, electronAPI, email]
+    []
   );
 
   // Process OAuth callback
@@ -376,23 +331,18 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     async (item: IntegrationItem) => {
       checkAgentTool(item.key);
       const groupKey = item.key.toLowerCase();
-      const toDelete = configs.filter(
-        (c: any) => c.config_group && c.config_group.toLowerCase() === groupKey
-      );
-      for (const config of toDelete) {
-        try {
-          await proxyFetchDelete(`/api/v1/configs/${config.id}`);
-          // Delete env
-          if (
-            item.env_vars &&
-            item.env_vars.length > 0 &&
-            electronAPI?.envRemove
-          ) {
-            await electronAPI.envRemove(email, item.env_vars[0]);
-          }
-        } catch (_e) {
-          // Ignore error
-        }
+      const belongsToItem = (c: any) =>
+        c.config_group?.toLowerCase() === groupKey ||
+        item.env_vars?.includes(c.config_name);
+      try {
+        await removeConnectorSettings([
+          ...new Set([
+            ...configs.filter(belongsToItem).map((c: any) => c.config_name),
+            ...(item.env_vars ?? []),
+          ]),
+        ]);
+      } catch (_e) {
+        // Ignore error
       }
 
       // Clean up authentication tokens for Google Calendar, Notion, and LinkedIn
@@ -421,9 +371,7 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
 
       // Update configs after deletion
       setConfigs((prev) => {
-        const next = prev.filter(
-          (c: any) => c.config_group?.toLowerCase() !== groupKey
-        );
+        const next = prev.filter((c: any) => !belongsToItem(c));
         integrationConfigsSnapshot = {
           email: email ?? null,
           configs: next,
@@ -431,7 +379,7 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
         return next;
       });
     },
-    [checkAgentTool, configs, electronAPI, email]
+    [checkAgentTool, configs, email]
   );
 
   // Helper to create MCP object from integration item

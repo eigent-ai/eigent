@@ -12,17 +12,16 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import {
-  proxyFetchDelete,
-  proxyFetchGet,
-  proxyFetchPost,
-  proxyFetchPut,
-} from '@/api/http';
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import {
+  listConnectorSettings,
+  saveConnectorSetting,
+  SAVED_VALUE_MARKER,
+} from '@/lib/deviceSettings';
 import {
   GOOGLE_API_KEY,
   isQueritSearchEnabled,
@@ -80,13 +79,11 @@ export function SearchSettingsPanel({
   const loadErrorMessage = t('connectors.search-config-load-failed');
 
   const loadConfigs = useCallback(async () => {
-    const response = await proxyFetchGet('/api/v1/configs');
-    const list: StoredConfig[] = Array.isArray(response)
-      ? response.filter(
-          (config: StoredConfig) =>
-            config.config_group?.toLowerCase() === 'search'
-        )
-      : [];
+    const list: StoredConfig[] = (await listConnectorSettings()).filter(
+      (config) => config.config_group?.toLowerCase() === 'search'
+    );
+    // A saved value arrives as a marker. Leaving it in the field keeps the
+    // value; clearing the field removes it.
     const nextFormData: Record<string, string> = {};
     for (const config of list) {
       nextFormData[config.config_name] = config.config_value || '';
@@ -117,32 +114,9 @@ export function SearchSettingsPanel({
   const persistConfig = async (name: string, value: string) => {
     const existing = configs.find((config) => config.config_name === name);
     const normalized = value.trim();
-
-    if (!normalized && name !== QUERIT_ENABLED) {
-      if (existing) {
-        await proxyFetchDelete(`/api/v1/configs/${existing.id}`);
-        setConfigs((current) =>
-          current.filter((config) => config.config_name !== name)
-        );
-      }
-      return;
-    }
-
-    const payload = {
-      config_group: 'Search',
-      config_name: name,
-      config_value: normalized,
-    };
-    const saved = existing
-      ? await proxyFetchPut(`/api/v1/configs/${existing.id}`, payload)
-      : await proxyFetchPost('/api/v1/configs', payload);
-    if (saved?.id != null) {
-      setConfigs((current) => {
-        const next = current.filter((config) => config.config_name !== name);
-        next.push(saved as StoredConfig);
-        return next;
-      });
-    }
+    if (!normalized && !existing) return;
+    // A run reads these values through its search settings, not by name.
+    await saveConnectorSetting('Search', name, normalized, { runtime: false });
   };
 
   const handleSave = async () => {
@@ -158,6 +132,7 @@ export function SearchSettingsPanel({
         }
       }
       await Promise.all(writes);
+      await loadConfigs();
       queritSelectionTouched.current = false;
       onConfigured?.();
       toast.success(t('setting.configuration-saved-successfully'));
@@ -171,6 +146,9 @@ export function SearchSettingsPanel({
   const renderSecretIcon = (key: string) => (
     <DsIcon icon={showKeys[key] ? EyeOff : Eye} recipe="main" />
   );
+  // A saved value is not shown; there is nothing behind it to reveal.
+  const fieldType = (key: string) =>
+    showKeys[key] && formData[key] !== SAVED_VALUE_MARKER ? 'text' : 'password';
 
   return (
     <div className="flex flex-col gap-ds-stack-section px-6 py-4">
@@ -205,7 +183,7 @@ export function SearchSettingsPanel({
             size="default"
             title={t('connectors.querit-api-key')}
             optional
-            type={showKeys[QUERIT_API_KEY] ? 'text' : 'password'}
+            type={fieldType(QUERIT_API_KEY)}
             placeholder={t('connectors.querit-api-key-placeholder')}
             value={formData[QUERIT_API_KEY] || ''}
             disabled={loading || saving}
@@ -260,7 +238,7 @@ export function SearchSettingsPanel({
                 id={field.key}
                 size="default"
                 title={t(field.labelKey)}
-                type={showKeys[field.key] ? 'text' : 'password'}
+                type={fieldType(field.key)}
                 placeholder={t(field.placeholderKey)}
                 value={formData[field.key] || ''}
                 disabled={loading || saving}
