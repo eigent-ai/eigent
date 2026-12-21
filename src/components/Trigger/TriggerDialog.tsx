@@ -136,6 +136,8 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
   const { addLog } = useActivityLogStore();
   const { invalidateUserTriggerCount } = useTriggerCacheInvalidation();
   const automationSessionRef = useRef<string | null>(null);
+  // The name that Session was created with, from the first attempt.
+  const automationSessionDraftNameRef = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isWebhookSuccessOpen, setIsWebhookSuccessOpen] = useState(false);
   const [createdWebhookUrl, setCreatedWebhookUrl] = useState<string>('');
@@ -219,12 +221,14 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
         removeProject(automationSessionRef.current);
         automationSessionRef.current = null;
       }
+      automationSessionDraftNameRef.current = null;
       return;
     }
     if (initializedForOpenRef.current) return;
     initializedForOpenRef.current = true;
     if (isOpen) {
       automationSessionRef.current = null;
+      automationSessionDraftNameRef.current = null;
       // Clear validation errors when dialog opens
       setNameError('');
       setTaskPromptError('');
@@ -449,15 +453,18 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
         toast.success(t('triggers.updated-successfully'));
       } else {
         // Capture a dedicated Session once, including retries of this form.
-        automationSessionRef.current ??= projectStore.createProject(
-          formData.name,
-          '',
-          undefined,
-          undefined,
-          undefined,
-          false,
-          { spaceId: targetSpaceId || undefined }
-        );
+        if (!automationSessionRef.current) {
+          automationSessionRef.current = projectStore.createProject(
+            formData.name,
+            '',
+            undefined,
+            undefined,
+            undefined,
+            false,
+            { spaceId: targetSpaceId || undefined }
+          );
+          automationSessionDraftNameRef.current = formData.name;
+        }
         const createData: TriggerInput = {
           name: formData.name,
           description: formData.description,
@@ -497,8 +504,28 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
           () => proxyDeleteTrigger(created.id)
         );
         const automationSessionId = automationSessionRef.current;
+        const draftSessionName = automationSessionDraftNameRef.current;
         // The saved Automation owns its Session from here on.
         automationSessionRef.current = null;
+        automationSessionDraftNameRef.current = null;
+        const createdName = response.name?.trim() || createData.name;
+        const draftSession = automationSessionId
+          ? projectStore.getProjectById(automationSessionId)
+          : null;
+        // A retry after the name was edited creates the Automation under the
+        // new name; the Session still has the failed attempt's name unless
+        // someone renamed it since.
+        if (
+          automationSessionId &&
+          draftSession &&
+          draftSession.name === draftSessionName &&
+          createdName &&
+          createdName !== draftSession.name
+        ) {
+          projectStore.updateProject(automationSessionId, {
+            name: createdName,
+          });
+        }
         const automationSessionName = automationSessionId
           ? projectStore.getProjectById(automationSessionId)?.name
           : undefined;

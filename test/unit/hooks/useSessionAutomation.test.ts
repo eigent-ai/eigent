@@ -45,6 +45,7 @@ describe('useSessionAutomation', () => {
   beforeEach(() => {
     resetSessionAutomationCache();
     fetchSpaceTriggersMock.mockReset();
+    fetchSpaceTriggersMock.mockResolvedValue({ items: [], total: 0 });
     useTriggerStore.setState({ triggers: [] });
   });
 
@@ -113,6 +114,105 @@ describe('useSessionAutomation', () => {
       });
     });
 
+    expect(result.current?.name).toBe('Monday digest');
+  });
+
+  describe('after the cached list expires', () => {
+    // Visiting Automations leaves the Space's list in the store; another
+    // device then renames or deletes an Automation.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-21T09:00:00Z'));
+      useTriggerStore.setState({
+        triggers: [automation(1, 'Old', 'project-1')],
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function reopenAfterExpiry(secondList: Trigger[]) {
+      fetchSpaceTriggersMock
+        .mockResolvedValueOnce({
+          items: [automation(1, 'Old', 'project-1')],
+          total: 1,
+        })
+        .mockResolvedValueOnce({
+          items: secondList,
+          total: secondList.length,
+        });
+      const first = renderHook(() =>
+        useSessionAutomation('project-1', 'space-1')
+      );
+      await waitFor(() =>
+        expect(fetchSpaceTriggersMock).toHaveBeenCalledTimes(1)
+      );
+      await waitFor(() => expect(first.result.current?.name).toBe('Old'));
+      first.unmount();
+
+      vi.setSystemTime(new Date('2026-12-21T09:01:01Z'));
+      const reopened = renderHook(() =>
+        useSessionAutomation('project-1', 'space-1')
+      );
+      await waitFor(() =>
+        expect(fetchSpaceTriggersMock).toHaveBeenCalledTimes(2)
+      );
+      return reopened;
+    }
+
+    it('shows a rename made on another device', async () => {
+      const { result } = await reopenAfterExpiry([
+        automation(1, 'New', 'project-1'),
+      ]);
+
+      await waitFor(() => expect(result.current?.name).toBe('New'));
+      // The store was not touched.
+      expect(useTriggerStore.getState().triggers[0].name).toBe('Old');
+    });
+
+    it('drops the mark for an Automation deleted on another device', async () => {
+      const { result } = await reopenAfterExpiry([]);
+
+      await waitFor(() => expect(result.current).toBeNull());
+      expect(useTriggerStore.getState().triggers).toHaveLength(1);
+    });
+  });
+
+  it('keeps a change made here after the list was requested', async () => {
+    let answer!: (value: { items: Trigger[]; total: number }) => void;
+    fetchSpaceTriggersMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
+    fetchSpaceTriggersMock.mockResolvedValue({
+      items: [automation(1, 'Monday digest', 'project-1')],
+      total: 1,
+    });
+    useTriggerStore.setState({
+      triggers: [automation(1, 'Weekly report', 'project-1')],
+    });
+    const { result } = renderHook(() =>
+      useSessionAutomation('project-1', 'space-1')
+    );
+
+    act(() => {
+      useTriggerStore.setState({
+        triggers: [automation(1, 'Monday digest', 'project-1')],
+      });
+    });
+    // The first answer was read before the rename reached the server.
+    await act(async () => {
+      answer({
+        items: [automation(1, 'Weekly report', 'project-1')],
+        total: 1,
+      });
+    });
+
+    await waitFor(() =>
+      expect(fetchSpaceTriggersMock).toHaveBeenCalledTimes(2)
+    );
     expect(result.current?.name).toBe('Monday digest');
   });
 });

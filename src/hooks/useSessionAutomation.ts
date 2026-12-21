@@ -21,13 +21,24 @@ import type { Trigger } from '@/types';
 import { useEffect, useMemo, useState } from 'react';
 
 /**
+ * A Space's full Automation list as the server returned it, with the copies
+ * the store held for the Space when the request started. A store copy that is
+ * still that same object is not newer than the list.
+ */
+type SpaceAutomations = {
+  spaceId: string;
+  items: Trigger[];
+  storedAtRequest: ReadonlyMap<number, Trigger>;
+};
+
+/**
  * A fetched Automation list per Space, so opening Sessions does not fetch it
  * every time. An entry is fetched again when the Automations this app knows
  * of for the Space change (created, edited or deleted here), and after
  * CACHE_TTL_MS so a change made on another device shows on a later open.
  */
 type CachedAutomations = {
-  pending: Promise<Trigger[]>;
+  pending: Promise<SpaceAutomations>;
   storeKey: string;
   loadedAt: number;
 };
@@ -35,10 +46,17 @@ type CachedAutomations = {
 const CACHE_TTL_MS = 60 * 1000;
 const automationsBySpace = new Map<string, CachedAutomations>();
 
+function storedAutomationsInSpace(
+  triggers: readonly Trigger[],
+  spaceId: string | null | undefined
+): Trigger[] {
+  return triggers.filter((trigger) => trigger.space_id === spaceId);
+}
+
 function loadSpaceAutomations(
   spaceId: string,
   storeKey: string
-): Promise<Trigger[]> {
+): Promise<SpaceAutomations> {
   const cached = automationsBySpace.get(spaceId);
   if (
     cached &&
@@ -47,6 +65,11 @@ function loadSpaceAutomations(
   ) {
     return cached.pending;
   }
+  const storedAtRequest = new Map(
+    storedAutomationsInSpace(useTriggerStore.getState().triggers, spaceId).map(
+      (trigger) => [trigger.id, trigger] as const
+    )
+  );
   const pending = proxyFetchSpaceTriggers(spaceId).then(
     async ({ items }) => {
       // Sessions made by earlier versions are named "Automation: <name>".
@@ -54,7 +77,7 @@ function loadSpaceAutomations(
         projectStore: useProjectRuntimeStore.getState(),
         spaceStore: useSpaceStore.getState(),
       });
-      return items;
+      return { spaceId, items, storedAtRequest };
     },
     (error) => {
       // Let a later Session open retry.
@@ -74,19 +97,22 @@ export function resetSessionAutomationCache(): void {
 }
 
 /**
- * The Automation that owns this Session, if any. The Space's list is fetched
- * (and cached), and the Automations the app holds in its store for the Space
- * are laid over it: the store has the freshest copy of each one it holds, but
- * may hold only some of them (one just created from a Session's dialog).
+ * The Automation that owns this Session, if any. Until the Space's list
+ * arrives, the Automations the app holds in its store answer. Once it
+ * arrives, the list is the answer for the whole Space (an Automation renamed
+ * or deleted on another device shows as such), except where the store
+ * changed after the request started: an Automation created, edited or
+ * deleted here since then is newer than the list.
  */
 export function useSessionAutomation(
   projectId: string | null | undefined,
   spaceId: string | null | undefined
 ): Trigger | null {
   const storedTriggers = useTriggerStore((state) => state.triggers);
-  const [spaceAutomations, setSpaceAutomations] = useState<Trigger[]>([]);
+  const [spaceAutomations, setSpaceAutomations] =
+    useState<SpaceAutomations | null>(null);
   const storedInSpace = useMemo(
-    () => storedTriggers.filter((trigger) => trigger.space_id === spaceId),
+    () => storedAutomationsInSpace(storedTriggers, spaceId),
     [spaceId, storedTriggers]
   );
   // Changes when an Automation of this Space is created, renamed or
@@ -102,13 +128,13 @@ export function useSessionAutomation(
 
   useEffect(() => {
     if (!projectId || !spaceId) {
-      setSpaceAutomations([]);
+      setSpaceAutomations(null);
       return;
     }
     let cancelled = false;
     loadSpaceAutomations(spaceId, storeKey)
-      .then((items) => {
-        if (!cancelled) setSpaceAutomations(items);
+      .then((loaded) => {
+        if (!cancelled) setSpaceAutomations(loaded);
       })
       .catch((error) => {
         console.warn(
@@ -123,17 +149,31 @@ export function useSessionAutomation(
 
   return useMemo(() => {
     if (!projectId) return null;
-    const stored = storedInSpace.find(
-      (trigger) => trigger.project_id === projectId
-    );
-    if (stored) return stored;
-    const fetched = spaceAutomations.find(
-      (trigger) => trigger.project_id === projectId
-    );
-    // The store's newer copy of this Automation belongs to another Session.
-    if (!fetched || storedInSpace.some((item) => item.id === fetched.id)) {
-      return null;
+    const ownsSession = (trigger: Trigger) => trigger.project_id === projectId;
+    const loaded =
+      spaceAutomations?.spaceId === spaceId ? spaceAutomations : null;
+    if (!loaded) return storedInSpace.find(ownsSession) ?? null;
+
+    // Ids the store created, changed or deleted after the request started.
+    const changedHere = new Set<number>();
+    for (const trigger of storedInSpace) {
+      if (loaded.storedAtRequest.get(trigger.id) !== trigger) {
+        changedHere.add(trigger.id);
+      }
     }
-    return fetched;
-  }, [projectId, spaceAutomations, storedInSpace]);
+    const storedIds = new Set(storedInSpace.map((trigger) => trigger.id));
+    for (const id of loaded.storedAtRequest.keys()) {
+      if (!storedIds.has(id)) changedHere.add(id);
+    }
+
+    const newerHere = storedInSpace.find(
+      (trigger) => changedHere.has(trigger.id) && ownsSession(trigger)
+    );
+    if (newerHere) return newerHere;
+    return (
+      loaded.items.find(
+        (trigger) => !changedHere.has(trigger.id) && ownsSession(trigger)
+      ) ?? null
+    );
+  }, [projectId, spaceAutomations, spaceId, storedInSpace]);
 }

@@ -266,3 +266,89 @@ def update_project_name(
         db_session.rollback()
         logger.error("Project name update failed", extra={"user_id": user_id, "project_id": project_id, "error": str(e)})
         raise HTTPException(status_code=500, detail="Internal server error")
+
+
+def _automation_rename_conflict(code: str, current_name: str | None) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": code, "name": current_name})
+
+
+@router.put("/project/{project_id}/name/automation", name="rename automation session if unchanged")
+def rename_automation_session(
+    project_id: str,
+    expected_name: str,
+    new_name: str,
+    trigger_id: int,
+    db_session: Session = Depends(session),
+    auth: V1UserAuth = Depends(auth_must),
+):
+    """Give an Automation's Session the Automation's name, if nothing renamed it since.
+
+    Earlier app versions named these Sessions "Automation: <name>". A device
+    that still has that name cached asks for the plain name here, and the
+    Session changes only while every saved copy of its name is still
+    `expected_name` and the Automation still owns it under `new_name`. The
+    check and the write hold the same row locks, in the same order, as the
+    manual rename, so a rename from another device either lands first (and
+    this one is refused with the newer name) or lands after (and wins).
+    """
+    user_id = auth.id
+    expected = expected_name.strip()
+    histories = db_session.exec(
+        select(ChatHistory)
+        .where(ChatHistory.project_id == project_id)
+        .where(ChatHistory.user_id == user_id)
+        .order_by(ChatHistory.id)
+        .with_for_update()
+    ).all()
+    project = db_session.exec(
+        select(Project)
+        .where(
+            Project.id == project_id,
+            Project.user_id == SpaceService.canonical_user_id(user_id),
+        )
+        .with_for_update()
+    ).first()
+    history_names = [history.project_name.strip() for history in histories if (history.project_name or "").strip()]
+    current_name = project.name if project else (history_names[0] if history_names else None)
+    if not histories and not project:
+        raise _automation_rename_conflict("session_not_found", None)
+
+    trigger = db_session.exec(
+        select(Trigger)
+        .where(
+            Trigger.id == trigger_id,
+            Trigger.user_id == str(user_id),
+            Trigger.project_id == project_id,
+        )
+        .with_for_update(read=True)
+    ).first()
+    if not trigger:
+        raise _automation_rename_conflict("automation_not_linked", current_name)
+    automation_name = (trigger.name or "").strip()
+    if not automation_name or automation_name != new_name.strip():
+        raise _automation_rename_conflict("automation_renamed", current_name)
+
+    saved_names = ([project.name.strip()] if project else []) + history_names
+    if not expected or any(name != expected for name in saved_names):
+        raise _automation_rename_conflict("name_changed", current_name)
+
+    try:
+        for history in histories:
+            history.project_name = automation_name
+            db_session.add(history)
+        _sync_project_display_name(
+            db_session,
+            user_id=user_id,
+            project_id=project_id,
+            project_name=automation_name,
+            explicit_rename=True,
+        )
+        db_session.commit()
+    except Exception as e:
+        db_session.rollback()
+        logger.error(
+            "Automation Session rename failed",
+            extra={"user_id": user_id, "project_id": project_id, "error": str(e)},
+        )
+        raise HTTPException(status_code=500, detail="Internal server error")
+    return {"name": automation_name}
