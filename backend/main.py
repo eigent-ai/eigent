@@ -472,10 +472,19 @@ async def cleanup_resources():
 
     release_journal_instance_locks()
 
-    # Remove PID file
-    pid_file = dir / "run.pid"
-    if pid_file.exists():
-        pid_file.unlink()
+    # Remove the PID file, and never let that abort the shutdown. It stays
+    # ahead of the remaining steps: Electron force-kills a backend that is
+    # still shutting down after its grace period, and a PID file left behind
+    # makes the dev server's Ctrl-C signal whatever process reuses that pid.
+    # Unguarded, a concurrent removal (``atexit`` removes it too) raised
+    # FileNotFoundError and skipped every step below, including the
+    # TerminalToolkit pool whose non-daemon threads keep the process alive.
+    try:
+        pid_file = dir / "run.pid"
+        if pid_file.exists():
+            pid_file.unlink()
+    except OSError as e:
+        app_logger.warning(f"Could not remove PID file: {e}")
 
     # Shutdown OpenTelemetry tracer (releases BatchSpanProcessor worker threads)
     try:

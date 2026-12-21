@@ -38,7 +38,6 @@ import os, { homedir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import kill from 'tree-kill';
 import {
   APP_COMMAND_CHANNEL,
   APP_COMMAND_HANDLED_CHANNEL,
@@ -149,6 +148,7 @@ import {
 } from './subscriptionAuth';
 import { disposeAllTerminals, registerTerminalIpcHandlers } from './terminal';
 import { registerUpdateIpcHandlers, update } from './update';
+import { BackendProcesses } from './utils/backendProcesses';
 import {
   getEmailFolderPath,
   getEnvPath,
@@ -165,6 +165,10 @@ import {
   getBackendPath,
   isBinaryExists,
 } from './utils/process';
+import {
+  releaseChildListeners,
+  terminateProcessTree,
+} from './utils/processTree';
 import { WebViewManager } from './webview';
 import {
   getAppMenuPopupPosition,
@@ -203,6 +207,14 @@ const SESSION_WINDOW_DEFAULT_SIZE = { width: 960, height: 760 };
 const SESSION_WINDOW_MINIMUM_SIZE = { width: 480, height: 480 };
 let fileReader: FileReader | null = null;
 let python_process: ChildProcessWithoutNullStreams | null = null;
+// Every backend process across start, restart and quit; see the class.
+const backendProcesses = new BackendProcesses((child) =>
+  terminateProcessTree(child)
+);
+const QUITTING_RESULT: BackendStartResult = {
+  success: false,
+  error: 'Eigent is quitting',
+};
 let backendPort: number = 5001;
 let backendStartPromise: Promise<BackendStartResult> | null = null;
 let brainStreamRelay: BrainStreamRelay | null = null;
@@ -4115,6 +4127,10 @@ const checkAndStartBackend = async (
   }
 
   backendStartPromise = (async () => {
+    if (backendProcesses.isQuitting) {
+      log.info('App is quitting; not starting the backend');
+      return QUITTING_RESULT;
+    }
     log.info('Checking and starting backend service...');
     try {
       if (isPythonProcessRunning()) {
@@ -4151,24 +4167,33 @@ const checkAndStartBackend = async (
         const workspaceSecretBroker = await ensureWorkspaceSecretBroker();
         const exampleSkillsDir = getExampleSkillsSourceDir();
 
-        // Start backend and wait for health check to pass
-        python_process = await startBackend(
-          (port) => {
-            backendPort = port;
-            log.info('Backend service started successfully', { port });
-          },
-          {
-            ...codexResolverEnv,
-            EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
-            EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
-            EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
-            EIGENT_ELECTRON_CDP_PORT: String(browser_port),
-            EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
-              workspaceSecretBroker.endpoint,
-            EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
-              workspaceSecretBroker.capability,
-          }
+        // Start backend and wait for health check to pass. A quit cancels
+        // the start, stops what it spawned and waits for it.
+        const child = await backendProcesses.start((hooks) =>
+          startBackend(
+            (port) => {
+              backendPort = port;
+              log.info('Backend service started successfully', { port });
+            },
+            {
+              ...codexResolverEnv,
+              EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
+              EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
+              EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
+              EIGENT_ELECTRON_CDP_PORT: String(browser_port),
+              EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
+                workspaceSecretBroker.endpoint,
+              EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
+                workspaceSecretBroker.capability,
+            },
+            hooks
+          )
         );
+        if (!child) {
+          log.info('App is quitting; the backend start was cancelled');
+          return QUITTING_RESULT;
+        }
+        python_process = child as ChildProcessWithoutNullStreams;
 
         // Notify frontend that backend is ready
         log.info('Backend is ready, notifying frontend...');
@@ -4214,37 +4239,26 @@ const checkAndStartBackend = async (
 const cleanupPythonProcess = async () => {
   try {
     // First attempt: Try to kill using PID and all children
-    if (python_process?.pid) {
-      const pid = python_process.pid;
+    const child = python_process;
+    if (child?.pid) {
+      const pid = child.pid;
       log.info('Cleaning up Python process and all children', { pid });
 
-      // Remove all listeners to prevent memory leaks
-      python_process.removeAllListeners();
+      // Drop the stdout/stderr listeners a long-lived child accumulates, but
+      // keep `close`/`exit`: they are the only reliable evidence that the
+      // process actually stopped, and the previous cleanup discarded them
+      // before signalling.
+      releaseChildListeners(child);
 
-      await new Promise<void>((resolve) => {
-        // Kill the entire process tree (parent + all children)
-        kill(pid, 'SIGTERM', (err) => {
-          if (err) {
-            log.error('Failed to clean up process tree with SIGTERM:', err);
-            // Try SIGKILL as fallback for entire tree
-            kill(pid, 'SIGKILL', (killErr) => {
-              if (killErr) {
-                log.error('Failed to force kill process tree:', killErr);
-              }
-              resolve();
-            });
-          } else {
-            log.info('Successfully sent SIGTERM to process tree');
-            // Give processes 1 second to clean up, then SIGKILL
-            setTimeout(() => {
-              kill(pid, 'SIGKILL', () => {
-                log.info('Sent SIGKILL to ensure cleanup');
-                resolve();
-              });
-            }, 1000);
-          }
-        });
-      });
+      // Resolve only once the process is gone, not once the signal is sent.
+      // A quit stopping the same backend shares this stop.
+      const stopped = await backendProcesses.stop(child);
+      if (!stopped) {
+        log.error(
+          'Could not confirm that the Python backend and its child ' +
+            'processes stopped; its port may stay held'
+        );
+      }
     }
 
     // Second attempt: Use port-based cleanup as fallback
@@ -4275,7 +4289,8 @@ const cleanupPythonProcess = async () => {
       log.error('Error cleaning up temp files:', error);
     }
 
-    python_process = null;
+    // A start may have put a new backend here while this one was stopped.
+    if (python_process === child) python_process = null;
   } catch (error) {
     log.error('Error occurred while cleaning up process:', error);
   }
@@ -4501,6 +4516,8 @@ app.on('before-quit', async (event) => {
 
   if (isQuitCleanupInProgress) return;
   isQuitCleanupInProgress = true;
+  // No backend starts from here on; a start in progress gives up.
+  backendProcesses.cancelStarts();
 
   try {
     // NOTE: Profile sync removed - we now use app userData directly for all partitions
@@ -4521,7 +4538,16 @@ app.on('before-quit', async (event) => {
       win = null;
     }
 
-    // Wait for Python process cleanup
+    // Wait until every backend has stopped: the running one, one a restart
+    // is starting, and one that start spawns before it sees the quit.
+    const stopped = await backendProcesses.quit(() => python_process);
+    if (!stopped) {
+      log.error(
+        'Could not confirm that every backend process stopped; a port may ' +
+          'stay held'
+      );
+    }
+    // Port and lock files; the backend itself is already stopped.
     await cleanupPythonProcess();
     await closeWorkspaceSecretBroker();
 
