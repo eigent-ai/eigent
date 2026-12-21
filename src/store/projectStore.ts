@@ -2317,12 +2317,12 @@ const projectStore = create<ProjectStore>()((set, get) => ({
                   loadProjectId,
                   'local_durable',
                   {
-                    detachAfterCatchUp: Boolean(
-                      localRun?.status &&
+                    // Only a known terminal Run can release its subscription.
+                    detachAfterCatchUp:
+                      !localRun?.status ||
                       !TERMINAL_DURABLE_RUN_DISPLAY_STATUSES.has(
                         localRun.status
-                      )
-                    ),
+                      ),
                   }
                 );
                 chatStore

@@ -13,7 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 /**
- * A Session reloaded while its Run is still running is restored as a replay
+ * A completed Run only needs its saved history. An active Run needs a replay
  * that stays attached to the Run stream. A request raised after that must
  * reach both the Run projection and the restored task, projection first, so
  * the chat can offer the card. Only the HTTP/SSE boundary is replaced.
@@ -40,11 +40,15 @@ import {
   runEventIngressRegistry,
   runProjectionStore,
 } from '@/lib/runEvents';
+import { openSessionInShell } from '@/lib/sessionOpen';
 import { settleTaskElapsedMs } from '@/lib/taskDuration';
 import { takeControlOfTask } from '@/lib/taskRuntimeControl';
 import { useAuthStore } from '@/store/authStore';
 import { isChatEventTimelineEnabled } from '@/store/chatEventProjectionBridge';
-import { closeSSEConnectionsForTasks } from '@/store/chatStore';
+import {
+  closeSSEConnectionsForTasks,
+  hasSSETransportForTasks,
+} from '@/store/chatStore';
 import { resetProjectEventStoresForTests } from '@/store/projectEventStore';
 import { useProjectStore } from '@/store/projectStore';
 import { AgentStep, ChatTaskStatus } from '@/types/constants';
@@ -138,7 +142,7 @@ const taskOf = () => {
   return project?.chatStores[project.activeChatId]?.getState().tasks[RUN];
 };
 
-describe('Run restored while it runs', () => {
+describe('Restoring a Run from history', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     streams = [];
@@ -206,6 +210,122 @@ describe('Run restored while it runs', () => {
     runDomainEventHub.clear();
     runProjectionStore.clear();
     network.mockRestore();
+  });
+
+  const restoreHistory = async (
+    status: string,
+    history: ReturnType<typeof runEvent>[]
+  ) => {
+    fetchGetMock.mockResolvedValueOnce({
+      project_id: SESSION,
+      runs: [
+        {
+          project_id: SESSION,
+          run_id: RUN,
+          status,
+          version: history.length,
+          origin: 'local',
+          created_at: NOW - 100,
+          updated_at: NOW - 10,
+          total_attempt_elapsed_ms: 45_000,
+        },
+      ],
+    });
+    const load = useProjectStore
+      .getState()
+      .loadProjectFromHistory(
+        [RUN],
+        PROMPT,
+        SESSION,
+        'history-restored',
+        'Restored',
+        'space-restored'
+      );
+    await vi.waitFor(() =>
+      expect(streams[0]?.url).toContain(`/runs/${RUN}/stream`)
+    );
+    const stream = streams[0];
+    for (const frame of history) await stream.onmessage(frame);
+    expect(useProjectStore.getState().historyLoadingProjectIds[SESSION]).toBe(
+      true
+    );
+    expect(stream.signal.aborted).toBe(false);
+
+    // The server has sent the saved events but keeps the connection open.
+    await stream.onmessage({
+      id: '',
+      event: 'replay_caught_up',
+      data: JSON.stringify({ run_id: RUN, after_sequence: sequence }),
+    });
+    return { load, stream };
+  };
+
+  it('finishes loading a completed Task while its runtime stays open for follow-ups', async () => {
+    const { load, stream } = await restoreHistory('completed', [
+      runEvent('run.attempt_started', { attempt_number: 1 }),
+      legacyStep('confirmed', { question: PROMPT }),
+      legacyStep('end', { result: 'Done' }),
+      runEvent('run.completed', {}),
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        useProjectStore.getState().historyLoadingProjectIds[SESSION]
+      ).toBeFalsy()
+    );
+    await load;
+    expect(stream.signal.aborted).toBe(true);
+    expect(hasSSETransportForTasks([RUN])).toBe(false);
+    expect(
+      useProjectStore.getState().historyLoadIncompleteProjectIds[SESSION]
+    ).toBeFalsy();
+    await openSessionInShell(SESSION);
+    expect(streams).toHaveLength(1);
+    expect(taskOf()).toMatchObject({
+      status: ChatTaskStatus.FINISHED,
+      durableRunStatus: 'completed',
+      elapsed: 45_000,
+    });
+    expect(taskOf()?.messages).toContainEqual(
+      expect.objectContaining({ content: 'Done' })
+    );
+  });
+
+  it('falls back to cloud playback when the local backlog is empty', async () => {
+    const { load, stream } = await restoreHistory('completed', []);
+    await vi.waitFor(() =>
+      expect(streams[1]?.url).toContain(`/chat/steps/playback/${RUN}`)
+    );
+    expect(stream.signal.aborted).toBe(true);
+    const cloud = streams[1];
+    await cloud.onmessage({
+      id: '1',
+      event: 'message',
+      data: JSON.stringify({
+        task_id: RUN,
+        step: 'end',
+        data: { result: 'From cloud' },
+      }),
+    });
+    cloud.onclose?.();
+    await load;
+    expect(taskOf()?.messages).toContainEqual(
+      expect.objectContaining({ content: 'From cloud' })
+    );
+  });
+
+  it('keeps the subscription when the listed Run status is unknown', async () => {
+    const { load, stream } = await restoreHistory('unknown', [
+      runEvent('run.attempt_started', { attempt_number: 1 }),
+      legacyStep('confirmed', { question: PROMPT }),
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        useProjectStore.getState().historyLoadingProjectIds[SESSION]
+      ).toBeFalsy()
+    );
+    await load;
+    expect(stream.signal.aborted).toBe(false);
+    expect(taskOf()?.status).not.toBe(ChatTaskStatus.FINISHED);
   });
 
   it('projects a later request before the restored task receives it', async () => {
