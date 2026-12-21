@@ -357,7 +357,6 @@ export const RichChatInput = React.forwardRef<
   const rootRef = useRef<HTMLDivElement | null>(null);
   const internalUpdate = useRef(false);
   const composingRef = useRef(false);
-  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // applyHtml is stable; it reads the current chips and their remove label.
   const fileChipsRef = useRef(fileChips);
   const removeFileLabel = t('chat.remove-file');
@@ -431,23 +430,6 @@ export const RichChatInput = React.forwardRef<
     resizeHeight();
     onBlur?.();
   }, [applyHtml, onBlur, onChange, resizeHeight, value]);
-
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const handleScroll = () => {
-      el.classList.add('scrolling');
-      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-      scrollTimeoutRef.current = setTimeout(() => {
-        el.classList.remove('scrolling');
-      }, 1000);
-    };
-    el.addEventListener('scroll', handleScroll);
-    return () => {
-      el.removeEventListener('scroll', handleScroll);
-      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     const el = rootRef.current;

@@ -433,145 +433,114 @@ body {
   }
 }
 
-/* scroll Style */
-
-/*
- * Product scrollbars share one geometry: an 8px track (--scrollbar-size) with
- * a 6px thumb centered in it by a 1px transparent border. The thumb is muted
- * at rest and shows its full color while the pointer is on it.
- *
- * Chromium ignores every ::-webkit-scrollbar rule on an element that sets the
- * standard scrollbar-width or scrollbar-color, and draws its own wider thin
- * bar instead. Those properties therefore apply only where ::-webkit-scrollbar
- * is unsupported (Firefox), in the block after these recipes.
- */
-
-.scrollbar {
-  scrollbar-gutter: stable;
+/* All scroll regions share a transparent track and a neutral thumb. The
+ * persistent recipe reserves its gutter even while the thumb is hidden. */
+:root {
+  --scrollbar-thumb: color-mix(
+    in srgb,
+    var(--ds-ink-default-default) 16%,
+    transparent
+  );
+  --scrollbar-thumb-hover: color-mix(
+    in srgb,
+    var(--ds-ink-default-default) 24%,
+    transparent
+  );
 }
 
-.scrollbar::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-}
-
-.scrollbar::-webkit-scrollbar-thumb {
-  background-color: transparent;
-  background-clip: padding-box;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  transition: background-color 0.3s ease;
-}
-
-.scrollbar.scrolling::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.5);
-}
-
-.scrollbar::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(156, 163, 175);
-}
-
-.scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
+.scrollbar,
 .scrollbar-always-visible {
   scrollbar-gutter: stable;
 }
 
-.scrollbar-always-visible::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-  height: var(--scrollbar-size);
-}
-
-.scrollbar-always-visible::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.5);
-  background-clip: padding-box;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.scrollbar-always-visible::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(156, 163, 175);
-}
-
-.scrollbar-always-visible::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* Overlay scrollbar - sits on top of content without taking space */
 .scrollbar-overlay {
   overflow-y: scroll;
 }
 
-.scrollbar-overlay::-webkit-scrollbar {
+/* Changing the scroll container's own style triggers a Chromium repaint.
+ * Keep the hover state local so nested scrollers stay hidden until hovered. */
+@property --scrollbar-thumb-color {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+
+:hover,
+.xterm:hover .xterm-viewport {
+  --scrollbar-thumb-color: var(--scrollbar-thumb);
+}
+
+::-webkit-scrollbar {
   width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-.scrollbar-overlay::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.scrollbar-overlay::-webkit-scrollbar-thumb {
-  background-color: transparent;
+::-webkit-scrollbar-thumb {
+  --scrollbar-thumb-color: inherit;
+  background-color: var(--scrollbar-thumb-color);
   background-clip: padding-box;
   border: 1px solid transparent;
-  border-radius: 4px;
-  transition: background-color 0.2s ease;
+  border-radius: 999px;
 }
 
-.scrollbar-overlay:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.5);
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-hover);
 }
 
-.scrollbar-overlay::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(156, 163, 175);
-}
-
-.terminal-scrollbar::-webkit-scrollbar {
-  width: 8px;
-}
-
-.terminal-scrollbar::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 4px;
-  margin: 2px;
-}
-
-.terminal-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.terminal-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.terminal-scrollbar::-webkit-scrollbar-thumb:active {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.terminal-scrollbar::-webkit-scrollbar-corner {
-  background: rgba(255, 255, 255, 0.05);
+/* The terminal screen stays dark in both app themes. */
+.xterm,
+.terminal-scrollbar {
+  --scrollbar-thumb: rgb(255 255 255 / 16%);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 24%);
 }
 
 .scrollbar-horizontal::-webkit-scrollbar {
   height: 6px;
 }
 
-.scrollbar-horizontal::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.8);
-  border-radius: 3px;
+[data-scrollbar='ui-textarea']::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
 }
 
-.scrollbar-horizontal::-webkit-scrollbar-track {
-  background: transparent;
+[data-scrollbar='ui-textarea']::-webkit-scrollbar-thumb {
+  border-width: 0;
+}
+
+/* Keep the larger drag target around the narrow code block thumb. */
+.markdown-code-block pre::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.markdown-code-block pre::-webkit-scrollbar-thumb {
+  border-width: 3px;
+}
+
+/* Monaco paints its own sliders instead of native scrollbar thumbs. */
+.monaco-scrollable-element > .scrollbar {
+  --vscode-scrollbarSlider-background: transparent;
+  --vscode-scrollbarSlider-hoverBackground: var(--scrollbar-thumb-hover);
+  --vscode-scrollbarSlider-activeBackground: var(--scrollbar-thumb-hover);
+}
+
+.monaco-scrollable-element:hover > .scrollbar {
+  --vscode-scrollbarSlider-background: var(--scrollbar-thumb);
+}
+
+/* Chromium ignores the WebKit geometry when standard scrollbar colors or
+ * widths are set. Keep these properties exclusive to the fallback. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb-color, transparent) transparent;
+  }
 }
 
 .scrollbar-hide::-webkit-scrollbar {
@@ -579,42 +548,7 @@ body {
 }
 
 .scrollbar-hide {
-  -ms-overflow-style: none;
-  /* IE & Edge */
   scrollbar-width: none;
-  /* Firefox */
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar {
-  width: 8px;
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 4px;
-  margin: 2px;
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar-thumb:active {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.xterm .xterm-viewport::-webkit-scrollbar-corner {
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .stack-login-btn,
@@ -625,51 +559,6 @@ body {
 .markdown-container ol {
   padding-left: 1rem;
   font-size: 12px; /* text-sm */
-}
-
-/* Hover-style scrollbar - appears only while the container is hovered */
-
-.hover-style-scrollbar::-webkit-scrollbar {
-  width: var(--scrollbar-size);
-}
-
-.hover-style-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.hover-style-scrollbar::-webkit-scrollbar-thumb {
-  background-color: transparent;
-  background-clip: padding-box;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  transition: background-color 0.2s ease;
-}
-
-.hover-style-scrollbar:hover::-webkit-scrollbar-thumb {
-  background-color: rgba(156, 163, 175, 0.5);
-}
-
-.hover-style-scrollbar::-webkit-scrollbar-thumb:hover {
-  background-color: rgb(156, 163, 175);
-}
-
-/* Firefox: the standard properties stand in for the ::-webkit-scrollbar rules. */
-@supports not selector(::-webkit-scrollbar) {
-  .scrollbar-always-visible {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
-  }
-
-  .scrollbar-overlay,
-  .hover-style-scrollbar {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-
-  .scrollbar-overlay:hover,
-  .hover-style-scrollbar:hover {
-    scrollbar-color: rgba(156, 163, 175, 0.5) transparent;
-  }
 }
 
 /* Scoped file viewer: prevent file content CSS from affecting sidebar and app layout */

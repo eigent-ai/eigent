@@ -150,9 +150,6 @@ export function registerCodeThemes(monaco: MonacoApi): void {
       'diffEditor.unchangedRegionForeground': '#59636E',
       'diffEditor.unchangedRegionShadow': '#D1D9E0',
       'diffEditor.diagonalFill': '#D1D9E080',
-      'scrollbarSlider.background': '#818B9833',
-      'scrollbarSlider.hoverBackground': '#818B9855',
-      'scrollbarSlider.activeBackground': '#818B9877',
     },
   });
 
@@ -194,9 +191,6 @@ export function registerCodeThemes(monaco: MonacoApi): void {
       'diffEditor.unchangedRegionForeground': '#8B949E',
       'diffEditor.unchangedRegionShadow': '#30363D',
       'diffEditor.diagonalFill': '#30363D80',
-      'scrollbarSlider.background': '#6E768133',
-      'scrollbarSlider.hoverBackground': '#6E768155',
-      'scrollbarSlider.activeBackground': '#6E768177',
     },
   });
 }
