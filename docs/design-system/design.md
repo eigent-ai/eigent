@@ -467,8 +467,9 @@ Product-owned overflow regions use the shared scrollbar recipes from
 `src/style/index.css`; do not expose unstyled browser-default scrollbar chrome.
 
 - Use `scrollbar-always-visible` on persistent working surfaces together with
-  `overflow-y-auto`. The thumb appears only when content overflows, while the
-  stable gutter prevents horizontal layout shift.
+  `overflow-y-auto`. The gutter stays reserved to prevent layout shifts. The
+  thumb appears on hover over an overflowing region and gains contrast
+  when the pointer reaches it.
 - Apply the scrollbar recipe to the element that owns `overflow`, not to an
   outer layout wrapper.
 - Use `scrollbar-overlay` only when the scrollbar must sit over transient panel

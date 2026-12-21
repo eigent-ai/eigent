@@ -274,22 +274,6 @@
   overflow-wrap: normal;
 }
 
-.markdown-body .markdown-code-block pre::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-.markdown-body .markdown-code-block pre::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.markdown-body .markdown-code-block pre::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: rgba(129, 139, 152, 0.42);
-  background-clip: padding-box;
-}
-
 .markdown-body .markdown-code-block[data-wrap-lines='true'] pre {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
