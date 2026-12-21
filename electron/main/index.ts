@@ -30,11 +30,7 @@ import log from 'electron-log';
 import FormData from 'form-data';
 import fsp from 'fs/promises';
 import mime from 'mime';
-import {
-  ChildProcess,
-  ChildProcessWithoutNullStreams,
-  spawn,
-} from 'node:child_process';
+import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs, { existsSync } from 'node:fs';
 import http from 'node:http';
@@ -152,6 +148,7 @@ import {
 } from './subscriptionAuth';
 import { disposeAllTerminals, registerTerminalIpcHandlers } from './terminal';
 import { registerUpdateIpcHandlers, update } from './update';
+import { BackendProcesses } from './utils/backendProcesses';
 import {
   getEmailFolderPath,
   getEnvPath,
@@ -210,8 +207,10 @@ const SESSION_WINDOW_DEFAULT_SIZE = { width: 960, height: 760 };
 const SESSION_WINDOW_MINIMUM_SIZE = { width: 480, height: 480 };
 let fileReader: FileReader | null = null;
 let python_process: ChildProcessWithoutNullStreams | null = null;
-// A backend spawned by a start that has not passed its health check yet.
-let startingBackendProcess: ChildProcess | null = null;
+// Every backend process across start, restart and quit; see the class.
+const backendProcesses = new BackendProcesses((child) =>
+  terminateProcessTree(child)
+);
 const QUITTING_RESULT: BackendStartResult = {
   success: false,
   error: 'Eigent is quitting',
@@ -4128,6 +4127,10 @@ const checkAndStartBackend = async (
   }
 
   backendStartPromise = (async () => {
+    if (backendProcesses.isQuitting) {
+      log.info('App is quitting; not starting the backend');
+      return QUITTING_RESULT;
+    }
     log.info('Checking and starting backend service...');
     try {
       if (isPythonProcessRunning()) {
@@ -4158,45 +4161,39 @@ const checkAndStartBackend = async (
       }
 
       const isToolInstalled = await checkToolInstalled();
-      if (isQuitCleanupInProgress) {
-        // A restart that overlaps a quit must not leave a new backend
-        // running after the app exits.
-        log.info('App is quitting; not starting the backend');
-        return QUITTING_RESULT;
-      }
       if (isToolInstalled.success) {
         log.info('Tool installed, starting backend service...');
         const codexResolverEnv = await getCodexResolverEnv();
         const workspaceSecretBroker = await ensureWorkspaceSecretBroker();
         const exampleSkillsDir = getExampleSkillsSourceDir();
 
-        // Start backend and wait for health check to pass
-        python_process = await startBackend(
-          (port) => {
-            backendPort = port;
-            log.info('Backend service started successfully', { port });
-          },
-          {
-            ...codexResolverEnv,
-            EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
-            EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
-            EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
-            EIGENT_ELECTRON_CDP_PORT: String(browser_port),
-            EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
-              workspaceSecretBroker.endpoint,
-            EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
-              workspaceSecretBroker.capability,
-          },
-          (child) => {
-            startingBackendProcess = child;
-          }
+        // Start backend and wait for health check to pass. A quit cancels
+        // the start, stops what it spawned and waits for it.
+        const child = await backendProcesses.start((hooks) =>
+          startBackend(
+            (port) => {
+              backendPort = port;
+              log.info('Backend service started successfully', { port });
+            },
+            {
+              ...codexResolverEnv,
+              EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
+              EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
+              EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
+              EIGENT_ELECTRON_CDP_PORT: String(browser_port),
+              EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
+                workspaceSecretBroker.endpoint,
+              EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
+                workspaceSecretBroker.capability,
+            },
+            hooks
+          )
         );
-        startingBackendProcess = null;
-        if (isQuitCleanupInProgress) {
-          log.info('App started quitting while the backend started; stopping');
-          await cleanupPythonProcess();
+        if (!child) {
+          log.info('App is quitting; the backend start was cancelled');
           return QUITTING_RESULT;
         }
+        python_process = child as ChildProcessWithoutNullStreams;
 
         // Notify frontend that backend is ready
         log.info('Backend is ready, notifying frontend...');
@@ -4222,7 +4219,6 @@ const checkAndStartBackend = async (
         return result;
       }
     } catch (error) {
-      startingBackendProcess = null;
       log.error('Failed to start backend:', error);
       // Notify frontend of backend startup failure
       const result: BackendStartResult = {
@@ -4243,20 +4239,25 @@ const checkAndStartBackend = async (
 const cleanupPythonProcess = async () => {
   try {
     // First attempt: Try to kill using PID and all children
-    if (python_process?.pid) {
-      const pid = python_process.pid;
+    const child = python_process;
+    if (child?.pid) {
+      const pid = child.pid;
       log.info('Cleaning up Python process and all children', { pid });
 
       // Drop the stdout/stderr listeners a long-lived child accumulates, but
       // keep `close`/`exit`: they are the only reliable evidence that the
       // process actually stopped, and the previous cleanup discarded them
       // before signalling.
-      releaseChildListeners(python_process);
+      releaseChildListeners(child);
 
       // Resolve only once the process is gone, not once the signal is sent.
-      const stopped = await terminateProcessTree(python_process);
+      // A quit stopping the same backend shares this stop.
+      const stopped = await backendProcesses.stop(child);
       if (!stopped) {
-        log.error('Python backend did not stop; its port may stay held');
+        log.error(
+          'Could not confirm that the Python backend and its child ' +
+            'processes stopped; its port may stay held'
+        );
       }
     }
 
@@ -4288,7 +4289,8 @@ const cleanupPythonProcess = async () => {
       log.error('Error cleaning up temp files:', error);
     }
 
-    python_process = null;
+    // A start may have put a new backend here while this one was stopped.
+    if (python_process === child) python_process = null;
   } catch (error) {
     log.error('Error occurred while cleaning up process:', error);
   }
@@ -4514,6 +4516,8 @@ app.on('before-quit', async (event) => {
 
   if (isQuitCleanupInProgress) return;
   isQuitCleanupInProgress = true;
+  // No backend starts from here on; a start in progress gives up.
+  backendProcesses.cancelStarts();
 
   try {
     // NOTE: Profile sync removed - we now use app userData directly for all partitions
@@ -4534,16 +4538,17 @@ app.on('before-quit', async (event) => {
       win = null;
     }
 
-    // Wait for Python process cleanup
-    await cleanupPythonProcess();
-    // A restart may still be starting a new backend that is not
-    // python_process yet. Stop it too; the start then gives up.
-    if (startingBackendProcess) {
-      const stopped = await terminateProcessTree(startingBackendProcess);
-      if (!stopped) {
-        log.error('Starting backend did not stop; its port may stay held');
-      }
+    // Wait until every backend has stopped: the running one, one a restart
+    // is starting, and one that start spawns before it sees the quit.
+    const stopped = await backendProcesses.quit(() => python_process);
+    if (!stopped) {
+      log.error(
+        'Could not confirm that every backend process stopped; a port may ' +
+          'stay held'
+      );
     }
+    // Port and lock files; the backend itself is already stopped.
+    await cleanupPythonProcess();
     await closeWorkspaceSecretBroker();
 
     // Clean up file reader if exists
