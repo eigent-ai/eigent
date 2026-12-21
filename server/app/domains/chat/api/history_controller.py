@@ -286,7 +286,8 @@ def rename_automation_session(
     Earlier app versions named these Sessions "Automation: <name>". A device
     that still has that name cached asks for the plain name here, and the
     Session changes only while every saved copy of its name is still
-    `expected_name` and the Automation still owns it under `new_name`. The
+    `expected_name` (or already the Automation's name) and the Automation
+    still owns it under `new_name`. The
     check and the write hold the same row locks, in the same order, as the
     manual rename, so a rename from another device either lands first (and
     this one is refused with the newer name) or lands after (and wins).
@@ -328,8 +329,10 @@ def rename_automation_session(
     if not automation_name or automation_name != new_name.strip():
         raise _automation_rename_conflict("automation_renamed", current_name)
 
+    # A copy that already has the Automation's name (the Session row the
+    # server named when the Automation was created) is not a newer name.
     saved_names = ([project.name.strip()] if project else []) + history_names
-    if not expected or any(name != expected for name in saved_names):
+    if not expected or any(name not in (expected, automation_name) for name in saved_names):
         raise _automation_rename_conflict("name_changed", current_name)
 
     try:

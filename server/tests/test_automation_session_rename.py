@@ -153,6 +153,19 @@ def test_refuses_when_one_history_row_has_another_name(api):
     assert api.names() == (OLD_NAME, sorted([OLD_NAME, "Finance digest"]))
 
 
+def test_finishes_a_session_whose_title_already_has_the_new_name(api):
+    # Creating the Automation named the Session row after it; the history rows
+    # kept the generated name the app saved for each run.
+    with Session(api.engine) as db:
+        db.get(Project, "session-1").name = "Daily"
+        db.commit()
+
+    response = api.rename_if_unchanged()
+
+    assert response.status_code == 200
+    assert api.names() == ("Daily", ["Daily"])
+
+
 def test_refuses_when_the_automation_no_longer_owns_the_session(api):
     with Session(api.engine) as db:
         db.get(Trigger, api.trigger_id).project_id = "session-2"
