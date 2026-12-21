@@ -449,7 +449,6 @@ export const Inputbox = ({
           )}
           textClassName="text-ds-ink-default-default"
           style={{
-            fontFamily: 'Inter',
             fontSize: '13px',
             lineHeight: '20px',
           }}

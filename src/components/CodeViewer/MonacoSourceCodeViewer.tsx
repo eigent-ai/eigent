@@ -12,8 +12,8 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { useCodeFontFamily } from '@/hooks/useCodeFontFamily';
 import {
-  CODE_FONT_FAMILY,
   READ_ONLY_CODE_OPTIONS,
   codeThemeForAppearance,
   languageForPath,
@@ -36,24 +36,22 @@ export default function MonacoSourceCodeViewer({
   appearance,
   ariaLabel,
 }: SourceCodeViewerProps) {
+  const fontFamily = useCodeFontFamily();
   const language = useMemo(
     () => languageForPath(path, monaco.languages.getLanguages()),
     [path]
   );
   const options = useMemo(
-    () => ({ ...READ_ONLY_CODE_OPTIONS, ariaLabel: ariaLabel || path }),
-    [ariaLabel, path]
+    () => ({
+      ...READ_ONLY_CODE_OPTIONS,
+      fontFamily,
+      ariaLabel: ariaLabel || path,
+    }),
+    [ariaLabel, fontFamily, path]
   );
 
   return (
-    <div
-      className="code-editor-surface file-source-surface h-full min-h-0 w-full"
-      style={
-        {
-          '--code-font-family': CODE_FONT_FAMILY,
-        } as React.CSSProperties
-      }
-    >
+    <div className="code-editor-surface file-source-surface h-full min-h-0 w-full">
       <Editor
         height="100%"
         value={value}

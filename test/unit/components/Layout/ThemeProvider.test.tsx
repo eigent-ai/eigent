@@ -88,6 +88,31 @@ describe('ThemeProvider', () => {
     document.documentElement.style.removeProperty('--ds-theme-contrast');
   });
 
+  it('applies each font across themes and restores the generated stacks independently', () => {
+    const root = document.documentElement;
+    const font = (channel: string) =>
+      root.style.getPropertyValue('--ds-font-' + channel);
+    render(
+      <ThemeProvider>
+        <div />
+      </ThemeProvider>
+    );
+    expect(font('text')).toBe('');
+    expect(font('code')).toBe('');
+    act(() => useAuthStore.getState().setTextFont('Geist'));
+    expect(font('text')).toContain('"Geist Variable"');
+    expect(font('code')).toBe('');
+    act(() => useAuthStore.getState().setCodeFont('JetBrains Mono'));
+    act(() => useAuthStore.getState().setAppearanceMode('light'));
+    expect(font('code')).toContain('"JetBrains Mono Variable"');
+    expect(font('text')).toContain('"Geist Variable"');
+    act(() => useAuthStore.getState().setTextFont('Allo'));
+    expect(font('text')).toBe('');
+    expect(font('code')).toContain('"JetBrains Mono Variable"');
+    act(() => useAuthStore.getState().setCodeFont('default'));
+    expect(font('code')).toBe('');
+  });
+
   it('uses addListener fallback and follows system preference changes', async () => {
     const { unmount } = render(
       <ThemeProvider>

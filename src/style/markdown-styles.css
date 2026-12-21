@@ -124,6 +124,12 @@
   line-height: inherit;
 }
 
+.markdown-body pre,
+.markdown-body kbd,
+.markdown-body samp {
+  font-family: var(--ds-font-code);
+}
+
 /* Inline code */
 .markdown-body code {
   padding: 0.2em 0.4em;

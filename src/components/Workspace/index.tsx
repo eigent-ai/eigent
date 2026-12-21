@@ -832,8 +832,6 @@ export default function Workspace({
                 className="m-0 mb-ds-24 flex flex-col items-center justify-center gap-ds-12 text-center text-ds-text-display font-semibold text-ds-ink-default-default @min-[40rem]:flex-row"
               >
                 <EigentAppIcon className="size-11" />
-                {/* The display face goes on the text itself: a global `*` rule gives
-                    every element Inter, so it is not inherited from the h1. */}
                 <span className="min-w-0 font-display text-balance">
                   {t(welcomeKey)}
                 </span>

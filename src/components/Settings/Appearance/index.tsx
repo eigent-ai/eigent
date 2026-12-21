@@ -47,6 +47,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SettingsRow, SettingsRowGroup } from '../SettingsRowGroup';
 import SettingsSectionPage from '../SettingsSectionPage';
+import { FontSetting } from './FontSetting';
 
 const DEFAULT_EDITABLE_THEME_IDS = [
   'eigent',
@@ -399,7 +400,7 @@ export default function AppearanceSettings() {
 
   return (
     <SettingsSectionPage>
-      <SettingsRowGroup>
+      <SettingsRowGroup className="@container">
         <SettingsRow
           title={t('setting.color-mode')}
           description={t('setting.color-mode-description', {
@@ -537,6 +538,8 @@ export default function AppearanceSettings() {
             </Select>
           }
         />
+        <FontSetting channel="text" />
+        <FontSetting channel="code" />
       </SettingsRowGroup>
     </SettingsSectionPage>
   );

@@ -255,7 +255,7 @@ export function UserMessageCard({
                         {/* File Name */}
                         <span
                           className={cn(
-                            "relative block min-h-px min-w-px flex-1 overflow-hidden font-['Inter'] !text-ds-text-meta font-bold text-ellipsis whitespace-nowrap text-ds-ink-default-default"
+                            'relative block min-h-px min-w-px flex-1 overflow-hidden font-text !text-ds-text-meta font-bold text-ellipsis whitespace-nowrap text-ds-ink-default-default'
                           )}
                           title={file.fileName}
                         >
@@ -283,7 +283,7 @@ export function UserMessageCard({
                             e.stopPropagation();
                           }}
                         >
-                          <span className="font-['Inter'] !text-ds-text-meta leading-tight font-bold whitespace-nowrap text-ds-ink-default-default">
+                          <span className="font-text !text-ds-text-meta leading-tight font-bold whitespace-nowrap text-ds-ink-default-default">
                             {remainingCount}+
                           </span>
                         </Button>
@@ -327,7 +327,7 @@ export function UserMessageCard({
                                 <div className="flex h-6 w-6 items-center justify-center rounded-md">
                                   {getFileIcon(file.fileName)}
                                 </div>
-                                <span className="block flex-1 overflow-hidden font-['Inter'] !text-ds-text-meta font-bold text-ellipsis whitespace-nowrap text-ds-ink-default-default">
+                                <span className="block flex-1 overflow-hidden font-text !text-ds-text-meta font-bold text-ellipsis whitespace-nowrap text-ds-ink-default-default">
                                   {file.fileName}
                                 </span>
                               </div>

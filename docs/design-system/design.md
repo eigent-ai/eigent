@@ -150,6 +150,11 @@ not validation or action hierarchy.
 Use semantic HTML for meaning and a generated role for visual hierarchy. The
 two decisions are independent.
 
+[Settings → Appearance](../assets/font-preferences.png) lets users choose
+interface and code fonts independently. Inherit the interface font (Allo by
+default) or use `font-text`. Use `font-code` for code and terminal text
+(system monospace by default). Keep `font-display` for Palatino brand headings.
+
 Prefer `DsText` from `src/components/ui/ds-text.tsx`:
 
 ```tsx

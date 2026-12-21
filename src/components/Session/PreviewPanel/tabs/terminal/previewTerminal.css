@@ -12,27 +12,10 @@
  * limitations under the License.
  * ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. ========= */
 
-/* index.css applies `* { font-family: 'Inter' }` app-wide. That universal
- * rule matches xterm's glyph spans directly, so they render in proportional
- * Inter while xterm positions them on the monospace character cells it
- * measured — glyphs drift apart and overlap. Pin everything inside the
- * terminal screen to the same code stack markdown code blocks use
- * (`.markdown-body code`): the system default code font first, then explicit
- * fallbacks. Must match TERMINAL_FONT_FAMILY in terminalTheme.ts, which xterm
- * measures with. */
 /* Scoped to xterm's own DOM so design-system UI overlaid on the screen
  * (e.g. the shell-exited notice bar) keeps the app font. */
 .preview-terminal-screen .xterm,
 .preview-terminal-screen .xterm * {
-  font-family:
-    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
-    monospace;
+  font-family: var(--ds-font-code);
   font-variant-ligatures: none;
-}
-
-/* The legacy agent terminal (src/components/Terminal) injects a global
- * `.xterm span { letter-spacing: 0.5px !important }` workaround; neutralize
- * it here so cells keep the exact width xterm measured. */
-.preview-terminal-screen .xterm span {
-  letter-spacing: 0 !important;
 }

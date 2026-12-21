@@ -590,5 +590,9 @@
     "removed": "設定已移除",
     "saved": "設定已儲存",
     "loading": "載入中"
-  }
+  },
+  "interface-font": "介面字型",
+  "interface-font-description": "用於選單、訊息和其他介面文字。",
+  "code-font": "程式碼字型",
+  "code-font-description": "用於程式碼、差異比對和終端機。"
 }

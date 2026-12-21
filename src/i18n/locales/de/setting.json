@@ -599,5 +599,9 @@
     "removed": "Einstellungen entfernt",
     "saved": "Einstellungen gespeichert",
     "loading": "Wird geladen"
-  }
+  },
+  "interface-font": "Schriftart der Oberfläche",
+  "interface-font-description": "Für Menüs, Nachrichten und andere Texte in der App.",
+  "code-font": "Code-Schriftart",
+  "code-font-description": "Für Code, Dateivergleiche und Terminals."
 }
