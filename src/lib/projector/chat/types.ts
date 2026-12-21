@@ -54,6 +54,11 @@ export interface ChatMessageAttachment {
 export type ChatNoticeSeverity = 'info' | 'success' | 'warning' | 'error';
 export type ChatInteractionStatus =
   'requested' | 'responded' | 'cancelled' | 'expired';
+/**
+ * Who decided a human interaction: the person in the app (or on Remote
+ * Control), or the `eigent` command line.
+ */
+export type ChatInteractionDecider = 'user' | 'cli';
 export type ChatPlanTaskStatus =
   | 'pending'
   | 'running'
@@ -185,6 +190,8 @@ export interface ChatInteractionNode extends ChatProjectionNodeBase {
   reason?: string;
   /** Closed cause when this interaction's end also stopped its Run. */
   terminalReason?: RunTerminalReason;
+  /** Who recorded the decision, read from its durable actor. */
+  decidedBy?: ChatInteractionDecider;
   /** Presentation-only receipt links; source nodes remain unchanged. */
   requestEventId?: string;
   resolutionEventId?: string;

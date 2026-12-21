@@ -2877,6 +2877,80 @@ describe('ChatBox timeline modes', () => {
     ).toBeTruthy();
   });
 
+  it('credits the command line, not the user, for decisions sent from eigent', () => {
+    const cliDecisionNodes: ChatProjectionNode[] = [
+      {
+        ...base,
+        kind: 'interaction',
+        id: 'cli-answer',
+        eventId: 'cli-answer',
+        eventType: 'interaction.resolved',
+        runSequence: 1,
+        createdAt: '2026-08-19T00:00:00Z',
+        interactionId: 'cli-answer',
+        interactionType: 'question',
+        status: 'responded',
+        prompt: 'Which folder should I use?',
+        response: 'Use the docs folder',
+        decidedBy: 'cli',
+      },
+      {
+        ...base,
+        kind: 'interaction',
+        id: 'cli-approval',
+        eventId: 'cli-approval',
+        eventType: 'approval.decided',
+        runSequence: 2,
+        createdAt: '2026-08-19T00:00:01Z',
+        interactionId: 'approval:cli-write',
+        interactionType: 'approval',
+        status: 'responded',
+        prompt: 'Allow write_to_file?',
+        response: 'approved',
+        decidedBy: 'cli',
+      },
+      {
+        ...base,
+        kind: 'interaction',
+        id: 'app-approval',
+        eventId: 'app-approval',
+        eventType: 'approval.decided',
+        runSequence: 3,
+        createdAt: '2026-08-19T00:00:02Z',
+        interactionId: 'approval:app-write',
+        interactionType: 'approval',
+        status: 'responded',
+        prompt: 'Allow write_to_file again?',
+        response: 'rejected',
+        decidedBy: 'user',
+      },
+    ];
+
+    const { container } = render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns(cliDecisionNodes)}
+        sessionMode={SessionMode.SINGLE_AGENT}
+      />
+    );
+    const receipts = container.querySelectorAll(
+      '[data-timeline-call-executor="human"]'
+    );
+
+    expect(receipts).toHaveLength(3);
+    expect(
+      within(receipts[0] as HTMLElement).getByText('Command line · Answered')
+    ).toBeInTheDocument();
+    expect(
+      within(receipts[1] as HTMLElement).getByText('Command line · Allowed')
+    ).toBeInTheDocument();
+    expect(
+      within(receipts[2] as HTMLElement).getByText('You · Rejected')
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent('You · Answered');
+    expect(container).not.toHaveTextContent('You · Allowed');
+  });
+
   it('advances elapsed time from the authoritative attempt anchor', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-08-19T00:00:10Z'));

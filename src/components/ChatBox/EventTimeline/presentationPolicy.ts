@@ -743,6 +743,12 @@ function presentHumanInteractionReceipts(
             pair.resolution.kind === 'interaction'
               ? pair.resolution.terminalReason
               : undefined,
+          // A legacy reply mirror is only written for a reply typed in the
+          // app, so it names no decider and the title stays "You".
+          decidedBy:
+            pair.resolution.kind === 'interaction'
+              ? pair.resolution.decidedBy
+              : undefined,
           response: pair.response,
           requestEventId: node.eventId,
           resolutionEventId: pair.resolution.eventId,

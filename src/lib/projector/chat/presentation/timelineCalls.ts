@@ -43,7 +43,10 @@ export interface TimelineCall {
   id: string;
   runId: string;
   executor: TimelineCallExecutor;
-  /** `Toolkit · method` for a tool, `You · Allowed` for a human decision. */
+  /**
+   * `Toolkit · method` for a tool; `You · Allowed` or, for a decision sent
+   * from the eigent command line, `Command line · Allowed` for a human one.
+   */
   title: string;
   /** Projection-owned category consumed by the action icon matcher. */
   actionKind: TimelineActionKind;
@@ -193,6 +196,27 @@ export function humanCallTitle(node: ChatInteractionNode): string {
       : i18next.t('chat.timeline-input-expired', {
           defaultValue: 'Input expired',
         });
+
+  // A decision sent from the eigent command line names it as the executor,
+  // so the app never claims the person in front of it made that decision.
+  if (node.decidedBy === 'cli') {
+    if (family === 'authorize') {
+      return isRejectedDecision(node.response)
+        ? i18next.t('chat.timeline-cli-rejected', {
+            defaultValue: 'Command line · Rejected',
+          })
+        : i18next.t('chat.timeline-cli-allowed', {
+            defaultValue: 'Command line · Allowed',
+          });
+    }
+    if (family === 'choose')
+      return i18next.t('chat.timeline-cli-selected', {
+        defaultValue: 'Command line · Selected',
+      });
+    return i18next.t('chat.timeline-cli-answered', {
+      defaultValue: 'Command line · Answered',
+    });
+  }
 
   if (family === 'authorize') {
     return isRejectedDecision(node.response)
