@@ -22,7 +22,6 @@ import { presentationForKind } from '@/lib/sessionNavLead';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
 import { useSessionControlsStore } from '@/store/sessionControlsStore';
-import { useSettingsStore } from '@/store/settingsStore';
 import {
   pinnedSpaceOwnerKey,
   useSpaceStore,
@@ -236,21 +235,26 @@ describe('HomeSidebar', () => {
     });
   });
 
-  it('starts with New session, All Spaces, and Connectors, with New Space in the Spaces header', async () => {
+  it('starts with New session and All Spaces, with New Space in the Spaces header', async () => {
     const user = userEvent.setup();
     renderSidebar();
 
     const newSession = within(sidebar()).getByRole('button', {
       name: 'New session',
     });
+    expect(sidebar()).toHaveClass('bg-ds-neutral-subtle-default');
     expect(newSession).toHaveAttribute('aria-current', 'page');
+    expect(newSession).toHaveClass('bg-ds-neutral-default-default');
+    const allSpaces = within(sidebar()).getByRole('button', {
+      name: 'All Spaces',
+    });
+    expect(allSpaces).not.toHaveClass('bg-ds-neutral-default-default');
+    expect(allSpaces).toHaveClass('hover:bg-ds-neutral-default-default');
     await user.click(newSession);
     expect(usePageTabStore.getState().shellPlace).toBe('home');
     expect(mocks.executeAppCommand).toHaveBeenCalledWith('new-project');
 
-    await user.click(
-      within(sidebar()).getByRole('button', { name: 'All Spaces' })
-    );
+    await user.click(allSpaces);
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/home?section=spaces'
     );
@@ -292,28 +296,11 @@ describe('HomeSidebar', () => {
     ).toBeTruthy();
   });
 
-  it('opens Connectors in Settings from the row under All Spaces', async () => {
-    const user = userEvent.setup();
-    useSettingsStore.setState({ isOpen: false, activeSection: 'models' });
+  it('leaves Connectors to the app rail', () => {
     renderSidebar();
-
-    const allSpaces = within(sidebar()).getByRole('button', {
-      name: 'All Spaces',
-    });
-    const connectors = within(sidebar()).getByRole('button', {
-      name: 'Connectors',
-    });
     expect(
-      allSpaces.compareDocumentPosition(connectors) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(connectors).not.toHaveAttribute('aria-current');
-
-    await user.click(connectors);
-    expect(useSettingsStore.getState()).toMatchObject({
-      isOpen: true,
-      activeSection: 'connectors',
-    });
+      within(sidebar()).queryByRole('button', { name: 'Connectors' })
+    ).not.toBeInTheDocument();
   });
 
   it('sorts Spaces by creation time from the Spaces header menu', async () => {
@@ -594,9 +581,12 @@ describe('HomeSidebar', () => {
     mocks.deleteSpaceAndSessions.mockResolvedValue(undefined);
     renderSidebar();
 
-    await user.click(
-      within(sidebar()).getByRole('button', { name: 'More actions for Ops' })
-    );
+    const more = within(sidebar()).getByRole('button', {
+      name: 'More actions for Ops',
+    });
+    expect(more).toHaveClass('hover:bg-ds-neutral-subtle-default');
+    await user.click(more);
+    expect(more).toHaveClass('data-[state=open]:bg-ds-neutral-subtle-default');
     await user.click(
       await screen.findByRole('menuitem', { name: 'Pin Space' })
     );
@@ -837,6 +827,9 @@ describe('HomeSidebar', () => {
 
     const ops = within(sidebar()).getByRole('button', { name: 'Ops' });
     expect(ops).toHaveAttribute('aria-current', 'page');
+    expect(ops.closest('[data-sidebar-row]')).toHaveClass(
+      'bg-ds-neutral-default-default'
+    );
 
     await user.click(
       within(sidebar()).getByRole('button', { name: 'Research' })

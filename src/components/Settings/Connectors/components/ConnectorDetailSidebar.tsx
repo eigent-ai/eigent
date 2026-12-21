@@ -120,7 +120,7 @@ export default function ConnectorDetailSidebar({
                   <div
                     key={index}
                     aria-hidden
-                    className="h-8 animate-pulse rounded-ds-field bg-ds-neutral-subtle-default motion-reduce:animate-none"
+                    className="h-8 animate-pulse rounded-ds-field bg-ds-neutral-default-default motion-reduce:animate-none"
                   />
                 ))
               : null}

@@ -31,10 +31,10 @@ import { spaceEmoji } from '@/lib/spaceEmoji';
 import { getActiveSpaceTriggerLabel } from '@/lib/spaceLabel';
 import { APP_COMMAND, PINNED_SPACE_COMMANDS } from '@/shared/appCommands';
 import { usePageTabStore, type ShellPlace } from '@/store/pageTabStore';
-import { openSettings } from '@/store/settingsStore';
+import { openSettings, useSettingsStore } from '@/store/settingsStore';
 import { useSpaceStore } from '@/store/spaceStore';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { House, Settings } from 'lucide-react';
+import { Cable, House, Settings, Sparkles } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { matchPath, useLocation } from 'react-router-dom';
@@ -77,8 +77,8 @@ export function getAppRailPlace(
 /**
  * The window's places, under the top bar and left of every page: Home, up to
  * ten pinned Spaces, the active Space when it isn't pinned, the pin chooser,
- * Settings, and the account menu. It sits on the same chrome surface as the
- * top bar and stays when the page sidebar folds.
+ * Models, Connectors, Settings and the account menu. It shares the top bar
+ * surface and stays when the page sidebar folds.
  */
 function AppRail() {
   const { t } = useTranslation();
@@ -96,16 +96,27 @@ function AppRail() {
   const reduceMotion = useReducedMotion();
   const shellPlace = usePageTabStore((state) => state.shellPlace);
   const place = getAppRailPlace(location.pathname, shellPlace);
+  const lastSection = useSettingsStore((state) => state.activeSection);
+  const settingsTab =
+    place === 'settings'
+      ? (new URLSearchParams(location.search).get('tab') ?? lastSection)
+      : null;
+  const modelsSelected = settingsTab === 'models';
+  const connectorsSelected = settingsTab === 'connectors';
   useHomeVisitTracking(place === 'home');
 
   const openHome = useCallback(() => {
     executeAppCommand(APP_COMMAND.navigateHome);
   }, [executeAppCommand]);
 
-  // Reopen the section used last; ⌘, keeps opening the Settings section.
+  // Keep the gear distinct from sections with their own rail buttons.
   const openSettingsPage = useCallback(() => {
-    openSettings();
-  }, []);
+    openSettings(
+      lastSection === 'connectors' || lastSection === 'models'
+        ? 'settings'
+        : undefined
+    );
+  }, [lastSection]);
 
   const homeLabel = t('layout.home');
   const settingsLabel = t('layout.settings');
@@ -198,8 +209,7 @@ function AppRail() {
           className="my-ds-2 w-ds-24 shrink-0 border-x-0 border-y-0 border-t-ds-hairline border-solid border-ds-hairline-subtle-default"
         />
 
-        {/* Ten pins and the active tile fit at the minimum window height; a
-          shorter window or a large zoom scrolls the tiles instead. */}
+        {/* Only Space tiles scroll when the rail runs out of height. */}
         <div
           data-app-rail-spaces
           className="scrollbar-hide flex min-h-0 w-full flex-col items-center gap-ds-4 overflow-x-hidden overflow-y-auto"
@@ -214,6 +224,21 @@ function AppRail() {
         <div className="min-h-0 flex-1" />
 
         <AppRailButton
+          label={t('setting.models')}
+          selected={modelsSelected}
+          onClick={() => openSettings('models')}
+        >
+          <DsIcon icon={Sparkles} aria-hidden />
+        </AppRailButton>
+        <AppRailButton
+          label={t('layout.connectors')}
+          selected={connectorsSelected}
+          onClick={() => openSettings('connectors')}
+        >
+          <DsIcon icon={Cable} aria-hidden />
+        </AppRailButton>
+
+        <AppRailButton
           label={settingsLabel}
           tooltip={
             <ShortcutTooltipContent
@@ -221,7 +246,9 @@ function AppRail() {
               shortcutId="settings"
             />
           }
-          selected={place === 'settings'}
+          selected={
+            place === 'settings' && !modelsSelected && !connectorsSelected
+          }
           onClick={openSettingsPage}
         >
           <DsIcon icon={Settings} aria-hidden />

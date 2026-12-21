@@ -66,6 +66,7 @@ export interface SpaceSwitchDropdownProps {
   canRenameActiveSpace: boolean;
   onRenameSpace: () => void;
   onOpenSpaceSettings?: () => void;
+  spaceSettingsShortcut?: string;
   onOpenMemorySettings?: () => void;
   /** Pin Space / Unpin Space for the active Space. */
   pinMenu?: SpaceSwitchDropdownPinMenu;
@@ -89,6 +90,7 @@ export function SpaceSwitchDropdown({
   canRenameActiveSpace,
   onRenameSpace,
   onOpenSpaceSettings,
+  spaceSettingsShortcut,
   onOpenMemorySettings,
   pinMenu,
   onDeleteSpace,
@@ -140,19 +142,6 @@ export function SpaceSwitchDropdown({
           </DropdownMenuItem>
         ) : null}
 
-        {onDeleteSpace ? (
-          <DropdownMenuItem
-            className={DESTRUCTIVE_MENU_ITEM_CLASS}
-            onSelect={() => {
-              setOpen(false);
-              onDeleteSpace();
-            }}
-          >
-            <DsIcon icon={Trash2} aria-hidden />
-            <span>{t('layout.delete-space')}</span>
-          </DropdownMenuItem>
-        ) : null}
-
         {onOpenSpaceSettings ? (
           <DropdownMenuItem
             className="gap-2"
@@ -163,9 +152,14 @@ export function SpaceSwitchDropdown({
             }}
           >
             <DsIcon icon={Settings} aria-hidden />
-            <span>
+            <span className="min-w-0 flex-1">
               {t('layout.space-settings', { defaultValue: 'Space settings' })}
             </span>
+            {spaceSettingsShortcut ? (
+              <ShortcutKeycap aria-hidden>
+                {spaceSettingsShortcut}
+              </ShortcutKeycap>
+            ) : null}
           </DropdownMenuItem>
         ) : null}
 
@@ -270,6 +264,22 @@ export function SpaceSwitchDropdown({
                 })}
               </DropdownMenuItem>
             ) : null}
+          </>
+        ) : null}
+
+        {onDeleteSpace ? (
+          <>
+            <DropdownMenuSeparator className="mx-2" />
+            <DropdownMenuItem
+              className={DESTRUCTIVE_MENU_ITEM_CLASS}
+              onSelect={() => {
+                setOpen(false);
+                onDeleteSpace();
+              }}
+            >
+              <DsIcon icon={Trash2} aria-hidden />
+              <span>{t('layout.delete-space')}</span>
+            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>

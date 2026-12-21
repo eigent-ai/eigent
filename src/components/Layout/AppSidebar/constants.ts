@@ -14,6 +14,14 @@
 
 import type { Transition } from 'framer-motion';
 
+// Standalone controls share the same fill as selected navigation rows.
+export const SIDEBAR_CONTROL_STATE_CLASS =
+  'hover:bg-ds-neutral-default-default data-[state=open]:bg-ds-neutral-default-default aria-pressed:bg-ds-neutral-default-default';
+
+// Icon actions sit on a highlighted tab, so their fill uses the sidebar surface.
+export const SIDEBAR_ROW_ACTION_CLASS =
+  'hover:bg-ds-neutral-subtle-default data-[state=open]:bg-ds-neutral-subtle-default';
+
 /** Shared spring for app-sidebar fold and page-layout motion. */
 export const SIDEBAR_FOLD_SPRING: Transition = {
   type: 'spring',

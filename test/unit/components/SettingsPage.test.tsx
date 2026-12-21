@@ -428,9 +428,21 @@ describe('SettingsPage', () => {
     });
     const modelsSettings = await screen.findByTestId('models-settings');
     expect(main).toContainElement(modelsSettings);
+    const title = within(sidebar).getByRole('heading', { name: 'Settings' });
+    const navigation = within(sidebar).getByRole('navigation', {
+      name: 'Settings',
+    });
+    expect(title).toHaveClass(
+      'h-8',
+      'px-3',
+      'text-ds-text-body-large',
+      'font-bold'
+    );
+    expect(navigation).not.toContainElement(title);
     expect(
-      within(sidebar).getByRole('navigation', { name: 'Settings' })
-    ).toBeInTheDocument();
+      title.compareDocumentPosition(navigation) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(
       screen.queryByRole('button', { name: 'Workspace Bundle' })
     ).not.toBeInTheDocument();
@@ -442,12 +454,22 @@ describe('SettingsPage', () => {
       })
     ).not.toBeInTheDocument();
     expect(selectedTab).toHaveAttribute('aria-current', 'page');
+    expect(sidebar).toHaveClass('bg-ds-neutral-subtle-default');
     expect(selectedTab).toHaveClass(
-      'bg-ds-neutral-subtle-default',
+      'bg-ds-neutral-default-default',
       'h-8',
       'w-full'
     );
-    const globalSettingLabel = within(sidebar).getByText('Global Settings');
+    const globalSettingLabel = within(navigation).getByText('Global Settings');
+    const generalTab = within(navigation).getByRole('button', {
+      name: 'General',
+    });
+    expect(within(navigation).getAllByRole('button')[0]).toBe(generalTab);
+    expect(
+      generalTab.compareDocumentPosition(globalSettingLabel) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(within(navigation).getByText('Device')).toBeVisible();
     // Home has its own page; Settings lists only app-wide sections.
     expect(within(sidebar).queryByText('Home')).not.toBeInTheDocument();
     expect(
@@ -478,16 +500,10 @@ describe('SettingsPage', () => {
     expect(
       screen.getByRole('button', { name: 'Extension' }).querySelector('svg')
     ).toHaveClass('lucide-puzzle');
-    // App-wide settings are the General tab, with no group heading of its own.
-    expect(
-      within(sidebar)
-        .getByRole('button', { name: 'General' })
-        .querySelector('svg')
-    ).toHaveClass('lucide-settings');
+    expect(generalTab.querySelector('svg')).toHaveClass('lucide-settings');
     expect(
       within(sidebar).queryByRole('button', { name: 'Settings' })
     ).not.toBeInTheDocument();
-    expect(within(sidebar).queryByText('Settings')).not.toBeInTheDocument();
     expect(
       within(sidebar).queryByRole('button', { name: 'Appearance' })
     ).not.toBeInTheDocument();

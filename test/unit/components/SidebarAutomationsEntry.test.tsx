@@ -72,7 +72,17 @@ const mocks = vi.hoisted(() => {
   };
 });
 vi.mock('@/components/Home/SpaceHeaderMenu', () => ({
-  SpaceHeaderMenu: () => <button type="button" aria-label="Space menu" />,
+  SpaceHeaderMenu: ({
+    onOpenSpaceSettings,
+  }: {
+    onOpenSpaceSettings: () => void;
+  }) => (
+    <button
+      type="button"
+      aria-label="Space menu"
+      onClick={onOpenSpaceSettings}
+    />
+  ),
 }));
 vi.mock('@/api/http', () => ({
   fetchDelete: vi.fn(),
@@ -264,18 +274,14 @@ describe('Sidebar Automations entry', () => {
 });
 
 describe('Space sidebar first rows', () => {
-  it('starts with the Space menu and settings, then New session, then Files', () => {
+  it('starts with the Space menu, then New session and Files', () => {
     renderSidebar();
 
     const names = screen
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label'));
-    expect(names.slice(0, 4)).toEqual([
-      'Space menu',
-      'Space settings',
-      'New session',
-      'Files',
-    ]);
+    expect(names.slice(0, 3)).toEqual(['Space menu', 'New session', 'Files']);
+    expect(names).not.toContain('Space settings');
     for (const removed of ['Workspace', 'Configuration']) {
       expect(
         screen.queryByRole('button', { name: removed })
@@ -302,10 +308,10 @@ describe('Space sidebar first rows', () => {
     ).toBeTruthy();
   });
 
-  it('opens Space settings from the row button', () => {
+  it('routes the Space menu settings action through the workspace command', () => {
     renderSidebar();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Space menu' }));
     expect(mocks.executeAppCommand).toHaveBeenCalledWith(
       'navigate-configuration'
     );

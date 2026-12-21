@@ -170,6 +170,8 @@ describe('AppRail', () => {
       'Home',
       'Research',
       'Add or pin Spaces',
+      'Models',
+      'Connectors',
       'Settings',
       'Profile',
     ]);
@@ -180,11 +182,19 @@ describe('AppRail', () => {
     ['/', 'Research'],
     ['/home?section=spaces', 'Home'],
     ['/home?section=spaces&spaceId=space-research', 'Home'],
-    ['/settings?tab=models', 'Settings'],
+    ['/settings?tab=models', 'Models'],
+    ['/settings?tab=skills', 'Settings'],
+    ['/settings?tab=connectors&connectorId=test', 'Connectors'],
   ])('marks the selected place on %s', (entry, selectedName) => {
     renderRail(entry);
 
-    for (const name of ['Home', 'Research', 'Settings']) {
+    for (const name of [
+      'Home',
+      'Research',
+      'Models',
+      'Connectors',
+      'Settings',
+    ]) {
       const button = within(rail()).getByRole('button', { name });
       const row = button.closest('div');
       if (name === selectedName) {
@@ -225,8 +235,39 @@ describe('AppRail', () => {
       within(rail())
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['Home', 'Add or pin Spaces', 'Settings', 'Profile']);
+    ).toEqual([
+      'Home',
+      'Add or pin Spaces',
+      'Models',
+      'Connectors',
+      'Settings',
+      'Profile',
+    ]);
   });
+
+  it.each([
+    ['Models', 'models'],
+    ['Connectors', 'connectors'],
+  ] as const)(
+    'opens %s directly and keeps the gear separate',
+    async (name, section) => {
+      const user = userEvent.setup();
+      renderRail('/');
+      const button = within(rail()).getByRole('button', { name });
+      expect(button).not.toHaveAttribute('aria-haspopup');
+      await user.click(button);
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(useSettingsStore.getState()).toMatchObject({
+        isOpen: true,
+        activeSection: section,
+        modelProvider: null,
+      });
+      await user.click(
+        within(rail()).getByRole('button', { name: 'Settings' })
+      );
+      expect(useSettingsStore.getState().activeSection).toBe('settings');
+    }
+  );
 
   it('opens each place', async () => {
     const user = userEvent.setup();
@@ -241,10 +282,9 @@ describe('AppRail', () => {
     expect(mocks.openSpaceView).toHaveBeenCalledWith('space-research');
 
     await user.click(within(rail()).getByRole('button', { name: 'Settings' }));
-    // The route bridge turns the request into `/settings?tab=models`.
     expect(useSettingsStore.getState()).toMatchObject({
       isOpen: true,
-      activeSection: 'models',
+      activeSection: 'settings',
     });
   });
 });
