@@ -163,6 +163,31 @@ describe('isGeneratedAutomationSessionName', () => {
 });
 
 describe('renameGeneratedAutomationSessions', () => {
+  it.each([
+    { code: 11, text: 'Authentication required' },
+    { code: 11, name: 'Daily' },
+    { name: '   ' },
+    { name: null },
+  ])(
+    'keeps both local names until the server confirms a saved name (%j)',
+    async (response) => {
+      const device = makeDevice({ 'session-1': 'Automation: Daily' });
+      proxyFetchPutMock.mockResolvedValueOnce(response);
+
+      await expect(
+        renameGeneratedAutomationSessions([daily], device.stores)
+      ).resolves.toEqual([]);
+      expect(device.stores.projectStore.updateProject).not.toHaveBeenCalled();
+      expect(device.stores.spaceStore.updateProjectMeta).not.toHaveBeenCalled();
+
+      proxyFetchPutMock.mockResolvedValueOnce({ name: 'Daily' });
+      await expect(
+        renameGeneratedAutomationSessions([daily], device.stores)
+      ).resolves.toEqual(['session-1']);
+      expect(device.name('session-1')).toBe('Daily');
+    }
+  );
+
   it('renames a linked Session that still has the generated name, here and on the server', async () => {
     const device = makeDevice({ 'session-1': 'Automation: Daily' });
     const server = makeServer({ 'session-1': 'Automation: Daily' }, [daily]);

@@ -103,7 +103,12 @@ export const renameAutomationSessionIfUnchanged: RenameAutomationSessionIfUnchan
       );
       const saved =
         typeof response?.name === 'string' ? response.name.trim() : '';
-      return { status: 'renamed', name: saved || newName };
+      // The proxy can return an application error with HTTP 200. Only the
+      // server's confirmed title may replace a local name.
+      if (!saved || (response.code != null && Number(response.code) !== 0)) {
+        throw new Error('The server did not confirm the saved Session name');
+      }
+      return { status: 'renamed', name: saved };
     } catch (error) {
       const status = (error as { status?: number })?.status;
       if (status === 404 || status === 405) return { status: 'unsupported' };

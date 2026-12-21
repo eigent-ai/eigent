@@ -15,6 +15,7 @@
 import { ensureProjectRuntimeLoaded } from '@/lib/projectRuntimeHydration';
 import { markSessionOutcomeSeen } from '@/lib/sessionOutcome';
 import { openSessionWindow } from '@/lib/sessionWindows';
+import { hasSessionTitle } from '@/lib/spaceLabel';
 import { executionScope } from '@/service/executionApi';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
@@ -141,6 +142,10 @@ export async function openSessionInShell(projectId: string): Promise<void> {
     projectInStore?.metadata?.tags?.includes('replay')
   );
   setActiveWorkspaceTab(
-    isReplayProject || sessionHasStarted(projectId) ? 'project' : 'new-project'
+    isReplayProject ||
+      hasSessionTitle(meta ?? projectInStore) ||
+      sessionHasStarted(projectId)
+      ? 'project'
+      : 'new-project'
   );
 }

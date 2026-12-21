@@ -1113,6 +1113,64 @@ describe('projectStore runtime shape', () => {
     }
   });
 
+  it('keeps the Space model pending for a locally created Automation across reload before its first Task', async () => {
+    const store = useProjectStore.getState();
+    const create = (name: string) =>
+      store.createProject(name, '', undefined, undefined, undefined, false);
+    const id = create('Monthly digest');
+    const other = create('Weekly digest');
+    const admitted = create('Daily digest');
+    const pinned = { modelType: 'cloud', cloud_model_type: 'chosen' };
+    // Reload drops the runtime, leaving just this device's saved Space list.
+    useProjectStore.setState({ projects: {}, activeProjectId: null });
+    const automation = {
+      id,
+      user_id: '7',
+      space_id: 'space_test',
+      name: 'Finance digest',
+      status: 'active',
+      metadata: { createdFrom: 'trigger' },
+    };
+    proxyFetchSpaceProjectsMock.mockResolvedValueOnce([
+      automation,
+      {
+        ...automation,
+        id: other,
+        metadata: { ...automation.metadata, modelSelection: pinned },
+      },
+      {
+        ...automation,
+        id: admitted,
+        metadata: {
+          ...automation.metadata,
+          spaceModelAdmissionRunId: 'first-run',
+        },
+      },
+      { ...automation, id: 'another-device' },
+    ]);
+
+    await useSpaceStore.getState().syncProjectsFromServer('space_test', []);
+
+    const projects = useProjectStore.getState().projects;
+    expect(projects[id].name).toBe('Finance digest');
+    expect(projects[id].metadata?.spaceModelDefaultPending).toBe(true);
+    expect(
+      useSpaceStore.getState().getProjectMeta(id)?.metadata
+        ?.spaceModelDefaultPending
+    ).toBe(true);
+    expect(projects[other].metadata?.spaceModelDefaultPending).toBeUndefined();
+    expect(store.getProjectModel(other)).toEqual(pinned);
+    expect(
+      projects[admitted].metadata?.spaceModelDefaultPending
+    ).toBeUndefined();
+    expect(projects[admitted].metadata?.spaceModelAdmissionRunId).toBe(
+      'first-run'
+    );
+    expect(
+      projects['another-device'].metadata?.spaceModelDefaultPending
+    ).toBeUndefined();
+  });
+
   it('limits Space default eligibility to fresh Session containers and clears it when pinned', () => {
     const store = useProjectStore.getState();
     const fresh = store.createProject(

@@ -29,7 +29,7 @@ import {
 } from '@/hooks/useSessionProjectId';
 import { isProjectAchieved } from '@/lib/projectAchievement';
 import { inferSessionModeFromTask } from '@/lib/sessionMode';
-import { getSessionMetaDisplayName } from '@/lib/spaceLabel';
+import { getSessionMetaDisplayName, hasSessionTitle } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { isChatEventTimelineEnabled } from '@/store/chatEventProjectionBridge';
 import {
@@ -267,6 +267,7 @@ function SessionContent({
     () => Boolean(activeProjectMeta?.metadata?.tags?.includes('replay')),
     [activeProjectMeta?.metadata?.tags]
   );
+  const hasTitle = hasSessionTitle(activeProjectMeta);
 
   useEffect(() => {
     // The New Project shell stays selected on its own tab — never redirect
@@ -292,7 +293,8 @@ function SessionContent({
       sessionExecution.state.error
     )
       return;
-    if (!hasSessionStarted) {
+    // Keep the Session id in the header even before an Automation first runs.
+    if (!hasSessionStarted && !hasTitle) {
       setActiveWorkspaceTab('workforce');
     }
   }, [
@@ -301,6 +303,7 @@ function SessionContent({
     activeWorkspaceTab,
     chatStore,
     hasSessionStarted,
+    hasTitle,
     sessionExecution.state,
     isHistoryLoadingActiveProject,
     isNewProject,
