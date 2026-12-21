@@ -160,8 +160,26 @@ jobs:
           VITE_REMOTE_CONTROL_LOCAL_API_URL: ${{ secrets.VITE_REMOTE_CONTROL_LOCAL_API_URL }}
           USE_NPM_INSTALL_BUN: 'true'
 
-      # Step for Windows builds without signing
-      - name: Build Release Files (Windows without signing)
+      # Windows code signing with Azure Artifact Signing. It is on when the
+      # repository variable ARTIFACT_SIGNING_ACCOUNT_NAME is set; see
+      # docs/windows-code-signing.md. Without it the installer stays unsigned.
+      - name: Set up .NET for Windows signing
+        if: runner.os == 'Windows' && vars.ARTIFACT_SIGNING_ACCOUNT_NAME != ''
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Prepare Windows signing (Azure Artifact Signing)
+        if: runner.os == 'Windows' && vars.ARTIFACT_SIGNING_ACCOUNT_NAME != ''
+        shell: pwsh
+        run: ./scripts/windows-signing/prepare-artifact-signing.ps1
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT_NAME: ${{ vars.ARTIFACT_SIGNING_ACCOUNT_NAME }}
+          ARTIFACT_SIGNING_CERTIFICATE_PROFILE: ${{ vars.ARTIFACT_SIGNING_CERTIFICATE_PROFILE }}
+
+      # Step for Windows builds (signed by config/win-sign.cjs when signing is on)
+      - name: Build Release Files (Windows)
         if: runner.os == 'Windows'
         timeout-minutes: 90
         run: npm run build -- --${{ matrix.arch }}
@@ -177,6 +195,16 @@ jobs:
           VITE_REMOTE_CONTROL_WEB_ORIGIN: ${{ secrets.VITE_REMOTE_CONTROL_WEB_ORIGIN }}
           VITE_REMOTE_CONTROL_LOCAL_API_URL: ${{ secrets.VITE_REMOTE_CONTROL_LOCAL_API_URL }}
           USE_NPM_INSTALL_BUN: 'true'
+          # Azure Artifact Signing sign-in for config/win-sign.cjs (empty when off)
+          AZURE_TENANT_ID: ${{ secrets.ARTIFACT_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.ARTIFACT_SIGNING_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.ARTIFACT_SIGNING_CLIENT_SECRET }}
+          WIN_SIGNING_REQUIRED: ${{ vars.ARTIFACT_SIGNING_ACCOUNT_NAME != '' }}
+
+      - name: Verify Windows signatures
+        if: runner.os == 'Windows' && vars.ARTIFACT_SIGNING_ACCOUNT_NAME != ''
+        shell: pwsh
+        run: ./scripts/windows-signing/verify-signatures.ps1 -ReleaseDir release
 
       # Step for Linux builds
       - name: Build Release Files (Linux)

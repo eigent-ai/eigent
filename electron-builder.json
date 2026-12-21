@@ -147,6 +147,8 @@
   "win": {
     "icon": "build/icon.ico",
     "artifactName": "${productName}.Setup.${version}.exe",
+    "sign": "./config/win-sign.cjs",
+    "signingHashAlgorithms": ["sha256"],
     "target": [
       {
         "target": "nsis",
