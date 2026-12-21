@@ -595,5 +595,9 @@
     "removed": "Settings removed",
     "saved": "Settings saved",
     "loading": "Loading"
-  }
+  },
+  "interface-font": "Interface font",
+  "interface-font-description": "Used for menus, messages, and other app text.",
+  "code-font": "Code font",
+  "code-font-description": "Used for code, diffs, and terminals."
 }

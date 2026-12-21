@@ -13,34 +13,68 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import AppearanceSettings from '@/components/Settings/Appearance';
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '@/store/authStore';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/store/authStore', () => {
-  const state = {
-    appearanceMode: 'light',
-    appearance: 'light',
-    setAppearanceMode: vi.fn(),
-    lightColorThemeId: 'eigent',
-    darkColorThemeId: 'eigent',
-    setColorThemeForMode: vi.fn(),
-    customThemeCatalog: { light: {}, dark: {} },
-    upsertCustomThemeTemplate: vi.fn(),
-    removeCustomThemeTemplate: vi.fn(),
-    themeContrast: 50,
-    setThemeContrast: vi.fn(),
-    workspaceMainBackground: 'empty',
-    setWorkspaceMainBackground: vi.fn(),
-  };
-
-  return {
-    useAuthStore: (selector: (value: typeof state) => unknown) =>
-      selector(state),
-  };
-});
+vi.mock('@/components/Toast/storageToast', () => ({
+  showStorageToast: vi.fn(),
+}));
 
 describe('Appearance settings layout', () => {
-  it('groups its three settings into divided title-description rows', () => {
+  beforeEach(() => {
+    HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    cleanup();
+    useAuthStore.setState({ textFont: 'Allo', codeFont: 'default' });
+  });
+
+  const select = async (name: string, option: string) => {
+    fireEvent.keyDown(screen.getByRole('combobox', { name }), {
+      key: 'ArrowDown',
+    });
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  };
+
+  it('offers the system monospace and four bundled developer fonts', async () => {
+    render(<AppearanceSettings />);
+    const trigger = screen.getByRole('combobox', { name: 'Code font' });
+    expect(trigger).toHaveTextContent('System Default');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'System Default',
+      'JetBrains Mono',
+      'Fira Code',
+      'Source Code Pro',
+      'Geist Mono',
+    ]);
+  });
+
+  it.each(['Inter', 'DM Sans'])(
+    'uses defaults for removed choices including %s',
+    (textFont) => {
+      useAuthStore.setState({ textFont, codeFont: 'monospace' });
+      render(<AppearanceSettings />);
+      expect(
+        screen.getByRole('combobox', { name: 'Interface font' })
+      ).toHaveTextContent('Allo (Default)');
+      expect(
+        screen.getByRole('combobox', { name: 'Code font' })
+      ).toHaveTextContent('System Default');
+    }
+  );
+
+  it('groups its settings into divided title-description rows', () => {
     const { container } = render(<AppearanceSettings />);
     const group = container.querySelector('[data-settings-row-group]');
 
@@ -49,8 +83,8 @@ describe('Appearance settings layout', () => {
     const rows = group?.querySelectorAll('[data-settings-row]') ?? [];
     const dividers =
       group?.querySelectorAll('[data-settings-row-divider]') ?? [];
-    expect(rows).toHaveLength(3);
-    expect(dividers).toHaveLength(2);
+    expect(rows).toHaveLength(5);
+    expect(dividers).toHaveLength(4);
     expect(dividers[0]).toHaveClass(
       'mx-4',
       'border-x-0',
@@ -77,6 +111,12 @@ describe('Appearance settings layout', () => {
         /Pattern for the Workforce and Session main panels only/
       )
     ).toBeInTheDocument();
+    expect(rows[3]).toContainElement(
+      screen.getByRole('combobox', { name: 'Interface font' })
+    );
+    expect(rows[4]).toContainElement(
+      screen.getByRole('combobox', { name: 'Code font' })
+    );
     expect(rows[0]).toContainElement(colorMode);
     expect(rows[1]).toContainElement(theme);
     expect(rows[2]).toContainElement(workspaceBackground);
@@ -96,5 +136,42 @@ describe('Appearance settings layout', () => {
     expect(rows[2].querySelector('[data-settings-row-action]')).toHaveClass(
       'w-[280px]'
     );
+  });
+
+  it('offers Allo by default and four alternatives on every device', async () => {
+    render(<AppearanceSettings />);
+    const trigger = screen.getByRole('combobox', { name: 'Interface font' });
+    expect(trigger).toHaveTextContent('Allo (Default)');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const options = await screen.findAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Allo (Default)',
+      'System Default',
+      'Geist',
+      'Newsreader',
+      'IBM Plex Serif',
+    ]);
+  });
+
+  it('saves independent font choices and lets users return to the defaults', async () => {
+    render(<AppearanceSettings />);
+    await select('Interface font', 'Newsreader');
+    await select('Code font', 'Fira Code');
+    expect(useAuthStore.getState()).toMatchObject({
+      textFont: 'Newsreader',
+      codeFont: 'Fira Code',
+    });
+    const saved = JSON.parse(localStorage.getItem('auth-storage')!);
+    expect(saved.state).toMatchObject({
+      textFont: 'Newsreader',
+      codeFont: 'Fira Code',
+    });
+    await select('Interface font', 'Allo (Default)');
+    expect(useAuthStore.getState().codeFont).toBe('Fira Code');
+    await select('Code font', 'System Default');
+    expect(useAuthStore.getState()).toMatchObject({
+      textFont: 'Allo',
+      codeFont: 'default',
+    });
   });
 });

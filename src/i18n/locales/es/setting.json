@@ -608,5 +608,9 @@
     "removed": "Configuración quitada",
     "saved": "Configuración guardada",
     "loading": "Cargando"
-  }
+  },
+  "interface-font": "Fuente de la interfaz",
+  "interface-font-description": "Se usa en menús, mensajes y otros textos de la aplicación.",
+  "code-font": "Fuente del código",
+  "code-font-description": "Se usa en el código, las comparaciones y las terminales."
 }

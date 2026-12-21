@@ -590,5 +590,9 @@
     "removed": "설정을 제거했습니다",
     "saved": "설정을 저장했습니다",
     "loading": "불러오는 중"
-  }
+  },
+  "interface-font": "인터페이스 글꼴",
+  "interface-font-description": "메뉴, 메시지 등 앱 내 텍스트에 사용합니다.",
+  "code-font": "코드 글꼴",
+  "code-font-description": "코드, 변경 사항 비교 및 터미널에 사용합니다."
 }

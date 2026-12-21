@@ -16,10 +16,15 @@ import { XtermViewer } from '@/components/Session/PreviewPanel/tabs/terminal/Xte
 import { render } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+vi.mock('@/components/Toast/storageToast', () => ({
+  showStorageToast: vi.fn(),
+}));
+
 const terminal = vi.hoisted(() => ({ reset: vi.fn(), write: vi.fn() }));
 
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
+    options = { fontFamily: 'monospace' };
     reset = terminal.reset;
     write = terminal.write;
     loadAddon() {}

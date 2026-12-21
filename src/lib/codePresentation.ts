@@ -12,11 +12,11 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { CODE_FONT_FAMILY } from '@/lib/fontPreferences';
 import '@/style/codeEditor.css';
-import fontStacks from '@/style/fontStacks.json';
 import type * as Monaco from 'monaco-editor';
 
-export const CODE_FONT_FAMILY = fontStacks.code.join(', ');
+export { CODE_FONT_FAMILY };
 export const CODE_FONT_SIZE = 13;
 export const CODE_LINE_HEIGHT = 20;
 

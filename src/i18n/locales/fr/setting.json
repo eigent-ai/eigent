@@ -600,5 +600,9 @@
     "removed": "Paramètres supprimés",
     "saved": "Paramètres enregistrés",
     "loading": "Chargement"
-  }
+  },
+  "interface-font": "Police de l’interface",
+  "interface-font-description": "Utilisée pour les menus, les messages et les autres textes de l’application.",
+  "code-font": "Police du code",
+  "code-font-description": "Utilisée pour le code, les comparaisons et les terminaux."
 }

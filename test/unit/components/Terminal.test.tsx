@@ -41,6 +41,10 @@ if (
 }
 import { render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/components/Toast/storageToast', () => ({
+  showStorageToast: vi.fn(),
+}));
 // We'll import `TerminalComponent` and `useChatStore` after we setup mocks below
 // to ensure the mocks are active before the modules are loaded.
 // Import the mocked Terminal constructor so we can reset implementation
@@ -58,6 +62,7 @@ vi.mock('../../../src/hooks/useChatStoreAdapter', () => ({
 
 // Mock xterm.js and its addons
 const mockTerminal = {
+  options: { fontFamily: 'monospace' },
   open: vi.fn(),
   dispose: vi.fn(),
   write: vi.fn(),
@@ -194,7 +199,7 @@ describe('Terminal Component', async () => {
               foreground: '#ffffff',
               cursor: '#00ff00',
             }),
-            fontFamily: '"Courier New", Courier, monospace',
+            fontFamily: expect.stringContaining('ui-monospace'),
             fontSize: 12,
             cursorBlink: true,
           })
@@ -699,7 +704,7 @@ describe('Terminal Component', async () => {
       await waitFor(() => {
         expect(Terminal).toHaveBeenCalledWith(
           expect.objectContaining({
-            fontFamily: '"Courier New", Courier, monospace',
+            fontFamily: expect.stringContaining('ui-monospace'),
             fontSize: 12,
             lineHeight: 1.2,
             letterSpacing: 0,
@@ -708,17 +713,18 @@ describe('Terminal Component', async () => {
       });
     });
 
-    it('should render custom CSS styles', () => {
-      render(<TerminalComponent />);
-
-      // Some test environments inject many style tags; check any style tag contains our rules
-      const styleElements = Array.from(document.querySelectorAll('style'));
-      const found = styleElements.some(
-        (s) =>
-          s.innerHTML.includes('.xterm span') &&
-          s.innerHTML.includes('letter-spacing: 0.5px')
-      );
-      expect(found).toBe(true);
+    it('updates the measured font without replacing the terminal', async () => {
+      const { useAuthStore } = await import('@/store/authStore');
+      const { unmount } = render(<TerminalComponent />);
+      try {
+        useAuthStore.getState().setCodeFont('Fira Code');
+        expect(mockTerminal.options.fontFamily).toContain('Fira Code');
+        expect(mockTerminal.dispose).not.toHaveBeenCalled();
+      } finally {
+        unmount();
+        useAuthStore.getState().setCodeFont('default');
+      }
+      expect(mockTerminal.options.fontFamily).toContain('Fira Code');
     });
   });
 

@@ -601,5 +601,9 @@
     "removed": "设置已移除",
     "saved": "设置已保存",
     "loading": "加载中"
-  }
+  },
+  "interface-font": "界面字体",
+  "interface-font-description": "用于菜单、消息和其他界面文字。",
+  "code-font": "代码字体",
+  "code-font-description": "用于代码、差异对比和终端。"
 }

@@ -12,6 +12,8 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { CODE_FONT_FAMILY } from '@/lib/fontPreferences';
+import { followTerminalFont } from '@/lib/terminalFont';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
@@ -20,7 +22,6 @@ import { useEffect, useRef } from 'react';
 import './previewTerminal.css';
 import {
   TERMINAL_BASE_THEME,
-  TERMINAL_FONT_FAMILY,
   TERMINAL_FONT_SIZE,
   TERMINAL_LINE_HEIGHT,
   TERMINAL_SCREEN_BACKGROUND,
@@ -86,7 +87,7 @@ export function XtermViewer({
       cursorBlink: false,
       fontSize: TERMINAL_FONT_SIZE,
       lineHeight: TERMINAL_LINE_HEIGHT,
-      fontFamily: TERMINAL_FONT_FAMILY,
+      fontFamily: CODE_FONT_FAMILY,
       scrollback: 5000,
       theme: TERMINAL_THEME,
     });
@@ -135,9 +136,11 @@ export function XtermViewer({
       frame = requestAnimationFrame(safeFit);
     });
     observer.observe(container);
+    const unsubscribeFont = followTerminalFont(terminal, safeFit);
 
     return () => {
       cancelAnimationFrame(frame);
+      unsubscribeFont();
       observer.disconnect();
       terminal.dispose();
       terminalRef.current = null;

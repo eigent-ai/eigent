@@ -13,6 +13,8 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
+import { CODE_FONT_FAMILY } from '@/lib/fontPreferences';
+import { followTerminalFont } from '@/lib/terminalFont';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
@@ -135,7 +137,7 @@ export default function TerminalComponent({
         cursor: '#00ff00',
         cursorAccent: '#00ff00',
       },
-      fontFamily: '"Courier New", Courier, monospace', // monospace font
+      fontFamily: CODE_FONT_FAMILY,
       fontSize: 12, // font size
       lineHeight: 1.2, // line height
       letterSpacing: 0, // letter spacing
@@ -184,8 +186,13 @@ export default function TerminalComponent({
     // add keyboard input handling
     terminal.onKey(handleKeyInput);
 
+    const unsubscribeFont = followTerminalFont(terminal, () => {
+      if (terminalRef.current?.clientWidth && terminalRef.current.clientHeight)
+        fitAddon.fit();
+    });
     // clean up function
     return () => {
+      unsubscribeFont();
       terminal.dispose(); // destroy terminal instance
       xtermRef.current = null;
       isInitialized.current = false;
@@ -354,32 +361,19 @@ export default function TerminalComponent({
   return (
     <div
       ref={terminalContainerRef}
-      className="rounded-2xl relative flex h-full w-full flex-col overflow-hidden"
-      style={{ fontFamily: '"Courier New", Courier, monospace' }}
+      className="relative flex h-full w-full flex-col overflow-hidden rounded-2xl"
     >
       {/* background blur effect */}
-      <div className="blur-bg inset-0 rounded-xl bg-terminal-viewport-surface pointer-events-none absolute"></div>
+      <div className="blur-bg pointer-events-none absolute inset-0 rounded-xl bg-terminal-viewport-surface"></div>
 
       {/* terminal container */}
       <div
         ref={terminalRef}
-        className="inset-0 absolute z-10"
+        className="absolute inset-0 z-10"
         style={{
           margin: '16px',
           width: 'calc(100% - 32px)',
           height: 'calc(100% - 32px)',
-          fontFamily: '"Courier New", Courier, monospace',
-        }}
-      />
-
-      {/* custom style: override xterm.js character spacing */}
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-					.xterm span {
-						letter-spacing: 0.5px !important;
-					}
-				`,
         }}
       />
     </div>

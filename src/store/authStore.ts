@@ -23,6 +23,7 @@ import {
   recordUserIdentityAvailable,
   recordUserSessionCleared,
 } from '@/lib/events/appEvents';
+import { DEFAULT_CODE_FONT, DEFAULT_TEXT_FONT } from '@/lib/fontPreferences';
 import { clearAllCachedProjects } from '@/lib/projectCache';
 import {
   DEFAULT_COLOR_THEME_ID,
@@ -94,6 +95,8 @@ interface AuthState {
 
   /** Pattern behind the main workspace area (Workforce / Session). */
   workspaceMainBackground: WorkspaceMainBackground;
+  textFont: string;
+  codeFont: string;
 
   /** Role saved to the user's profile; `others` when skipped. */
   workProfile: WorkProfileId;
@@ -136,6 +139,8 @@ interface AuthState {
   setIsFirstLaunch: (isFirstLaunch: boolean) => void;
   setOnboardingCompleted: (completed: boolean) => void;
   setPreferredIDE: (ide: PreferredIDE) => void;
+  setTextFont: (value: string) => void;
+  setCodeFont: (value: string) => void;
   setWorkspaceMainBackground: (value: WorkspaceMainBackground) => void;
   setWorkProfile: (workProfile: WorkProfileId) => void;
 
@@ -240,6 +245,8 @@ const authStore = create<AuthState>()(
       hasModelConfigured: false,
       preferredIDE: 'system',
       workspaceMainBackground: 'empty',
+      textFont: DEFAULT_TEXT_FONT,
+      codeFont: DEFAULT_CODE_FONT,
       workProfile: DEFAULT_WORK_PROFILE,
       initState: 'carousel',
       share_token: null,
@@ -394,6 +401,8 @@ const authStore = create<AuthState>()(
 
       setPreferredIDE: (preferredIDE) => set({ preferredIDE }),
 
+      setTextFont: (textFont) => set({ textFont }),
+      setCodeFont: (codeFont) => set({ codeFont }),
       setWorkspaceMainBackground: (workspaceMainBackground) =>
         set({ workspaceMainBackground }),
 
@@ -581,6 +590,8 @@ const authStore = create<AuthState>()(
         onboardingCompleted: state.onboardingCompleted,
         preferredIDE: state.preferredIDE,
         workspaceMainBackground: state.workspaceMainBackground,
+        textFont: state.textFont,
+        codeFont: state.codeFont,
         workProfile: state.workProfile,
         localProxyValue: state.localProxyValue,
         authEnvironmentKey: state.authEnvironmentKey,

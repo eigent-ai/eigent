@@ -15,9 +15,9 @@
 import ContentHeader from '@/components/Layout/ContentHeader';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useCodeFontFamily } from '@/hooks/useCodeFontFamily';
 import { useHost } from '@/host';
 import {
-  CODE_FONT_FAMILY,
   READ_ONLY_CODE_OPTIONS,
   codeThemeForAppearance,
   languageForPath,
@@ -349,10 +349,12 @@ export const DiffFileCard = forwardRef<DiffFileCardHandle, DiffFileCardProps>(
       () => languageForPath(file.path, monaco.languages.getLanguages()),
       [file.path]
     );
+    const fontFamily = useCodeFontFamily();
     const codeTheme = codeThemeForAppearance(appearance);
     const diffOptions = useMemo<monaco.editor.IDiffEditorConstructionOptions>(
       () => ({
         ...READ_ONLY_CODE_OPTIONS,
+        fontFamily,
         wordWrap: wordWrap ? 'on' : 'off',
         glyphMargin: true,
         lineDecorationsWidth: 22,
@@ -363,12 +365,16 @@ export const DiffFileCard = forwardRef<DiffFileCardHandle, DiffFileCardProps>(
         hideUnchangedRegions: { enabled: true, contextLineCount: 3 },
         diffAlgorithm: 'advanced',
       }),
-      [viewMode, wordWrap]
+      [fontFamily, viewMode, wordWrap]
     );
     const wholeFileOptions =
       useMemo<monaco.editor.IStandaloneEditorConstructionOptions>(
-        () => ({ ...WHOLE_FILE_OPTIONS, wordWrap: wordWrap ? 'on' : 'off' }),
-        [wordWrap]
+        () => ({
+          ...WHOLE_FILE_OPTIONS,
+          fontFamily,
+          wordWrap: wordWrap ? 'on' : 'off',
+        }),
+        [fontFamily, wordWrap]
       );
 
     const wholeFileSide: 'modified' | 'original' | null = !sides
@@ -824,14 +830,7 @@ export const DiffFileCard = forwardRef<DiffFileCardHandle, DiffFileCardProps>(
           ) : displayMode === 'preview' && semanticKind ? (
             <SemanticDiffView file={file} kind={semanticKind} sides={sides} />
           ) : sides ? (
-            <div
-              className="code-editor-surface review-diff-surface h-full w-full bg-ds-neutral-subtle-default"
-              style={
-                {
-                  '--code-font-family': CODE_FONT_FAMILY,
-                } as React.CSSProperties
-              }
-            >
+            <div className="code-editor-surface review-diff-surface h-full w-full bg-ds-neutral-subtle-default">
               {wholeFileSide ? (
                 <Editor
                   value={

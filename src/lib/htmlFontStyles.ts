@@ -12,18 +12,19 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-/**
- * Scoped font style for HTML fragments rendered in the main document (e.g. CSV in FolderComponent).
- * Uses a wrapper class so styles do not leak to the rest of the app (sidebar, file list, etc.).
- */
-const SCOPED_FONT_STYLE = `<style data-eigent-fonts>
-  .eigent-file-content *, .eigent-file-content *::before, .eigent-file-content *::after {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif !important;
+// Sanitized tables and snippets share the app document. Always scope these
+// rules, including when the fragment contains a <header> or a table <thead>.
+export function styleFileFragment(html: string): string {
+  return `<style data-eigent-fonts>
+  .eigent-file-content, .eigent-file-content * {
+    font-family: var(--ds-font-text, system-ui, sans-serif) !important;
   }
-  .eigent-file-content code, .eigent-file-content pre, .eigent-file-content kbd, .eigent-file-content samp {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace !important;
+  .eigent-file-content :is(code, pre, kbd, samp),
+  .eigent-file-content :is(code, pre, kbd, samp) * {
+    font-family: var(--ds-font-code, ui-monospace, monospace) !important;
   }
-</style>`;
+</style><div class="eigent-file-content">${html}</div>`;
+}
 
 /**
  * Unscoped font style for full HTML documents rendered in an iframe (e.g. HtmlRenderer).
@@ -52,10 +53,7 @@ export function injectFontStyles(html: string): string {
   if (/<html[^>]*>/i.test(html)) {
     return html.replace(/(<html[^>]*>)/i, `$1${FONT_STYLE_TAG}`);
   }
-  // Fragment (e.g. CSV table): scope to wrapper so styles don't affect sidebar/app
-  return (
-    SCOPED_FONT_STYLE + '<div class="eigent-file-content">' + html + '</div>'
-  );
+  return styleFileFragment(html);
 }
 
 /**

@@ -368,7 +368,7 @@ export default function SignUp() {
                   variant="primary"
                   size="lg"
                   onClick={() => handleReloadBtn('google')}
-                  className="mb-4 w-full justify-center rounded-2xl text-center font-inter text-ds-text-body-large font-bold text-ds-accent-on-strong"
+                  className="mb-4 w-full justify-center rounded-2xl text-center font-text text-ds-text-body-large font-bold text-ds-accent-on-strong"
                   disabled={isLoading}
                 >
                   <img src={google} className="h-5 w-5" />
@@ -380,7 +380,7 @@ export default function SignUp() {
                   variant="primary"
                   size="lg"
                   onClick={() => handleReloadBtn('github')}
-                  className="mb-4 w-full justify-center rounded-2xl text-center font-inter text-ds-text-body-large font-bold text-ds-accent-on-strong"
+                  className="mb-4 w-full justify-center rounded-2xl text-center font-text text-ds-text-body-large font-bold text-ds-accent-on-strong"
                   disabled={isLoading}
                 >
                   <img src={github2} className="h-5 w-5" />
@@ -391,7 +391,7 @@ export default function SignUp() {
               </div>
             )}
             {HAS_STACK_KEYS && (
-              <div className="mt-2 mb-6 w-full text-center font-inter text-ds-text-body-large font-medium text-ds-ink-default-default">
+              <div className="mt-2 mb-6 w-full text-center font-text text-ds-text-body-large font-medium text-ds-ink-default-default">
                 {t('layout.or')}
               </div>
             )}

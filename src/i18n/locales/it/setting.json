@@ -604,5 +604,9 @@
     "removed": "Impostazioni rimosse",
     "saved": "Impostazioni salvate",
     "loading": "Caricamento"
-  }
+  },
+  "interface-font": "Carattere dell’interfaccia",
+  "interface-font-description": "Usato per menu, messaggi e altri testi dell’app.",
+  "code-font": "Carattere del codice",
+  "code-font-description": "Usato per codice, confronti e terminali."
 }
