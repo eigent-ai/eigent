@@ -320,7 +320,7 @@
   "approval-mode-read-only": "للقراءة فقط",
   "approval-mode-read-only-description": "يمكن لـ Eigent قراءة ملفاتك، لكنه لا يستطيع تغيير أي شيء.",
   "approval-mode-update-failed": "تعذّر تحديث وضع الموافقة. حاول مرة أخرى.",
-  "approval-mode-updated": "تم تحديث وضع الموافقة. وينطبق على المهام الجديدة.",
+  "approval-mode-updated": "تم تحديث وضع الموافقة.",
   "attachment-only-message": "يُرجى استخدام الملفات المرفقة.",
   "attempt-number": "المحاولة {{count}}",
   "back-to-agent-details": "العودة إلى تفاصيل الوكيل",

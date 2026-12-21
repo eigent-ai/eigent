@@ -114,7 +114,7 @@ export function isHumanInteractionReadOnly(input: {
   return input.taskType === 'replay' || input.taskStatus === 'finished';
 }
 
-export type ApprovalTargetKind = 'path' | 'url' | 'command';
+export type ApprovalTargetKind = 'path' | 'url' | 'command' | 'action';
 
 export interface ApprovalTarget {
   kind: ApprovalTargetKind;
@@ -127,6 +127,9 @@ const POLICY_DIGEST_TARGET_PREFIXES = [
   'tool-identity:sha256:',
 ];
 const COMMAND_ARGUMENT_KEYS = ['command', 'cmd', 'script'];
+// A connector call is bound to the provider action it names, such as
+// `gmail.fetch_emails`. It is not a file.
+const CONNECTOR_ACTION_TARGET_PREFIX = 'connector-action:';
 
 function shellQuote(word: string): string {
   if (/^[\w@%+=:,./-]+$/.test(word)) return word;
@@ -148,7 +151,8 @@ function commandLines(displayArguments: Record<string, unknown>): string[] {
 
 /**
  * What an approval acts on, as a person recognises it: file paths and URLs as
- * requested, and a shell command as its command line. The command comes from
+ * requested, a connector action by its id, and a shell command as its command
+ * line. The command comes from
  * the Brain's redacted display arguments, because the policy target is only a
  * digest of it.
  */
@@ -177,6 +181,13 @@ export function approvalTargets(input: {
       )
     )
       continue;
+    if (resource.startsWith(CONNECTOR_ACTION_TARGET_PREFIX)) {
+      targets.push({
+        kind: 'action',
+        value: resource.slice(CONNECTOR_ACTION_TARGET_PREFIX.length),
+      });
+      continue;
+    }
     targets.push({
       kind: /^[a-z][a-z\d+.-]*:\/\//i.test(resource) ? 'url' : 'path',
       value: resource,

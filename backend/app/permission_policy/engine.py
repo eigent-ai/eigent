@@ -25,6 +25,7 @@ from app.permission_policy.models import (
     PolicyDecision,
     PolicyEffect,
     PolicyRule,
+    concrete_target_resources,
 )
 from app.run_policy import ToolSafetyClass
 
@@ -185,9 +186,15 @@ class PermissionPolicyEngine:
             return False
         if rule.resource_pattern is None:
             return True
+        resources = descriptor.target_resources
+        if rule.action_pattern.startswith("action-identity:sha256:"):
+            # The action identity already binds any named connector action,
+            # so the resource matcher covers the concrete resources. A call
+            # with only a named action is matched on that action.
+            resources = concrete_target_resources(resources) or resources
         resource_matches = tuple(
             fnmatchcase(resource, rule.resource_pattern)
-            for resource in descriptor.target_resources
+            for resource in resources
         )
         if rule.effect is PolicyEffect.ALLOW:
             # An allow rule grants the entire action, so every target must be

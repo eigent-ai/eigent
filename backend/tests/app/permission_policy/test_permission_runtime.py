@@ -29,7 +29,9 @@ from app.agent.listen_chat_agent import ListenChatAgent
 from app.permission_policy import (
     ToolPermissionRejectedError,
     authorize_tool_checkpoint,
+    build_tool_action_descriptor,
 )
+from app.permission_policy.runtime import approval_input_key
 from app.permission_policy.service import PermissionPolicyService
 from app.run_context import RunContext, run_context_scope
 from app.run_journal import SQLiteRunJournal
@@ -123,7 +125,10 @@ async def test_unsafe_tool_is_not_dispatched_until_digest_bound_approval(
                 now=2,
             )
             await asyncio.sleep(0)
-            await task_lock.put_human_input("worker", "approved")
+            await task_lock.put_human_input(
+                approval_input_key("worker", approval.approval_id),
+                "approved",
+            )
             await waiter
             dispatch_tool_checkpoint(checkpoint, journal=journal)
 
@@ -201,7 +206,10 @@ async def test_durable_approval_wait_outlives_agent_execution_timeout(
                         continue_active_attempt=True,
                         now=2,
                     )
-                    await task_lock.put_human_input("worker", "approved")
+                    await task_lock.put_human_input(
+                        approval_input_key("worker", approval.approval_id),
+                        "approved",
+                    )
                     decision = await waiter
                     assert decision.action_digest == ask.data["action_digest"]
                     # Resuming restores the budget the wait did not consume.
@@ -349,7 +357,10 @@ async def test_direct_sqlite_approval_edit_has_no_live_dispatch_authority(
                     """,
                     (approval.approval_id,),
                 )
-            await task_lock.put_human_input("worker", "approved")
+            await task_lock.put_human_input(
+                approval_input_key("worker", approval.approval_id),
+                "approved",
+            )
 
             with pytest.raises(ToolPermissionRejectedError):
                 await waiter
@@ -404,7 +415,9 @@ async def test_missing_approval_expiry_fails_closed_and_cleans_listener(
                     journal=journal,
                 )
 
-    assert task_lock.human_input_waiters["worker"] == []
+    # The Approval's own input channel is gone once nothing waits on it.
+    assert task_lock.human_input_waiters == {}
+    assert task_lock.human_input == {}
 
 
 @pytest.mark.asyncio
@@ -513,7 +526,10 @@ async def test_expired_tool_is_reevaluated_with_new_approval_identity_on_resume(
                     decision_request_id="resumed-decision",
                     continue_active_attempt=True,
                 )
-                await task_lock.put_human_input("worker", "approved")
+                await task_lock.put_human_input(
+                    approval_input_key("worker", new_ask.data["approval_id"]),
+                    "approved",
+                )
                 await waiter
                 dispatch_tool_checkpoint(new, journal=journal)
             finally:
@@ -667,3 +683,349 @@ async def test_quit_while_a_tool_waits_for_approval_is_a_restart(
     ]
     assert "brain_restart_before_dispatch" in cancelled
     assert "rejected" not in cancelled
+
+
+@pytest.mark.asyncio
+async def test_always_allow_releases_the_agents_other_waiting_calls(
+    tmp_path,
+):
+    """Parallel calls must not keep asking after "Always allow".
+
+    The agent asks for several connector calls at once. Answering the newest
+    one with "Always allow" must also answer the waiting call that the new
+    rule covers, and wake each call on its own channel: the decision used to
+    wake whichever call of the agent started waiting first.
+    """
+
+    from unittest.mock import patch
+
+    from app.controller.run_controller import (
+        InteractionDecisionBody,
+        decide_run_interaction,
+    )
+
+    task_lock = TaskLock("project-1", asyncio.Queue(), {})
+    calls = {
+        "call-fetch-1": {
+            "actionId": "gmail.fetch_emails",
+            "input": {"query": "from:boss@company.com"},
+        },
+        "call-send": {"actionId": "gmail.send_email"},
+        "call-fetch-2": {"actionId": "gmail.fetch_emails", "input": {}},
+    }
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(run_id="run-1", project_id="project-1")
+        journal.create_run_attempt(
+            "run-1",
+            request_id="initial",
+            reason="initial_execution",
+            activate=True,
+            now=1,
+        )
+        waiters = {}
+        asks = {}
+        with run_context_scope(_context(tmp_path)):
+            for call_id, arguments in calls.items():
+                checkpoint = prepare_tool_checkpoint(
+                    raw_tool_call_id=call_id,
+                    tool_name="execute_action",
+                    arguments=arguments,
+                    dispatch_immediately=False,
+                    journal=journal,
+                )
+                waiters[call_id] = asyncio.create_task(
+                    authorize_tool_checkpoint(
+                        checkpoint,
+                        arguments=arguments,
+                        toolkit_name="MCP Toolkit",
+                        agent_name="worker",
+                        task_lock=task_lock,
+                        journal=journal,
+                    )
+                )
+                asks[call_id] = (await task_lock.get_queue()).data
+            try:
+                assert asks["call-fetch-2"]["target_resources"] == [
+                    "connector-action:gmail.fetch_emails"
+                ]
+                assert asks["call-fetch-2"]["allowed_scopes"] == [
+                    "once",
+                    "space",
+                ]
+                with (
+                    patch(
+                        "app.controller.run_controller."
+                        "get_default_run_journal",
+                        return_value=journal,
+                    ),
+                    patch(
+                        "app.service.task.get_task_lock_if_exists",
+                        return_value=task_lock,
+                    ),
+                ):
+                    await decide_run_interaction(
+                        "run-1",
+                        asks["call-fetch-2"]["interaction_id"],
+                        InteractionDecisionBody(
+                            decision_request_id="always-allow",
+                            decision={
+                                "decision": "approved",
+                                "scope": "space",
+                            },
+                            expected_version=0,
+                            action_digest=asks["call-fetch-2"][
+                                "action_digest"
+                            ],
+                        ),
+                    )
+                fetched = await asyncio.wait_for(
+                    asyncio.gather(
+                        waiters["call-fetch-1"], waiters["call-fetch-2"]
+                    ),
+                    1,
+                )
+                await asyncio.sleep(0)
+                statuses = {
+                    item.approval_id: item.status
+                    for item in journal.list_approvals("run-1")
+                }
+                assert not waiters["call-send"].done()
+            finally:
+                for waiter in waiters.values():
+                    waiter.cancel()
+                await asyncio.gather(*waiters.values(), return_exceptions=True)
+
+    assert [decision.effect.value for decision in fetched] == [
+        "prompt",
+        "prompt",
+    ]
+    assert statuses == {
+        asks["call-fetch-1"]["approval_id"]: "approved",
+        asks["call-send"]["approval_id"]: "pending",
+        asks["call-fetch-2"]["approval_id"]: "approved",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("profile_name", "actor_type", "reason"),
+    [
+        ("full_access", "system", "full_access_profile"),
+        ("auto_reviewer", "auto_reviewer", "auto_reviewer_approved"),
+    ],
+)
+async def test_switching_mode_answers_the_waiting_request(
+    tmp_path, monkeypatch, profile_name, actor_type, reason
+):
+    """A request waiting when the person switches mode gets its answer."""
+
+    from unittest.mock import patch
+
+    from app.controller.permission_controller import (
+        PermissionProfileBody,
+        put_permission_profile,
+    )
+    from app.service import task as task_service
+
+    task_lock = TaskLock("project-1", asyncio.Queue(), {})
+    task_lock.run_context = _context(tmp_path)
+    monkeypatch.setitem(task_service.task_locks, "project-1", task_lock)
+    arguments = {"path": "report.md", "content": "hello"}
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(run_id="run-1", project_id="project-1")
+        journal.create_run_attempt(
+            "run-1",
+            request_id="initial",
+            reason="initial_execution",
+            activate=True,
+            now=1,
+        )
+        with run_context_scope(_context(tmp_path)):
+            checkpoint = prepare_tool_checkpoint(
+                raw_tool_call_id="call-1",
+                tool_name="write_file",
+                arguments=arguments,
+                dispatch_immediately=False,
+                journal=journal,
+            )
+            waiter = asyncio.create_task(
+                authorize_tool_checkpoint(
+                    checkpoint,
+                    arguments=arguments,
+                    toolkit_name="File Toolkit",
+                    agent_name="worker",
+                    task_lock=task_lock,
+                    journal=journal,
+                )
+            )
+            ask = await task_lock.get_queue()
+            try:
+                with patch(
+                    "app.controller.permission_controller."
+                    "get_default_run_journal",
+                    return_value=journal,
+                ):
+                    await put_permission_profile(
+                        "space-1",
+                        PermissionProfileBody(
+                            profile_name=profile_name,
+                            request_id="switch-1",
+                            updated_by="user-1",
+                            expected_revision=0,
+                        ),
+                    )
+                await asyncio.wait_for(waiter, 1)
+                dispatch_tool_checkpoint(checkpoint, journal=journal)
+                # The Task's later requests no longer ask either.
+                later = PermissionPolicyService(journal).evaluate(
+                    build_tool_action_descriptor(
+                        action_id="call-2",
+                        tool_name="write_file",
+                        toolkit_name="File Toolkit",
+                        safety_class=checkpoint.safety_class,
+                        arguments={"path": "other.md"},
+                        run_id="run-1",
+                        attempt_id=checkpoint.attempt_id,
+                        environment_spec_digest="legacy-unbound:run-1",
+                        idempotency_key=None,
+                        workspace_root=tmp_path,
+                    ),
+                    space_id="space-1",
+                )
+            finally:
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+        approval = journal.list_approvals("run-1")[0]
+        decisions = journal.list_human_interaction_decisions(
+            ask.data["approval_id"]
+        )
+        tool_status = journal.list_tool_calls("run-1")[0].status
+
+    assert approval.status == "approved"
+    assert approval.decision["reason"] == reason
+    assert [(item.actor_type, item.actor_id) for item in decisions] == [
+        (actor_type, "permission_policy")
+    ]
+    assert tool_status == "dispatched"
+    # The Task's later requests follow the new mode too.
+    assert later.effect.value == (
+        "allow" if profile_name == "full_access" else "prompt"
+    )
+    assert later.auto_review_eligible is (profile_name == "auto_reviewer")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("profile_name", "actor_type"),
+    [("full_access", "system"), ("auto_reviewer", "auto_reviewer")],
+)
+async def test_cancelled_mode_change_still_answers_the_approved_request(
+    tmp_path, monkeypatch, profile_name, actor_type
+):
+    """A mode change cancelled mid-release must not strand an approved call.
+
+    A later scan skips approved requests, so the answer has to reach the
+    waiting call before the cancellation does.
+    """
+
+    from unittest.mock import patch
+
+    from app.controller.permission_controller import (
+        PermissionProfileBody,
+        put_permission_profile,
+    )
+    from app.permission_policy.runtime import (
+        release_waiting_approvals_in_space,
+    )
+    from app.service import task as task_service
+
+    loop = asyncio.get_running_loop()
+    task_lock = TaskLock("project-1", asyncio.Queue(), {})
+    task_lock.run_context = _context(tmp_path)
+    monkeypatch.setitem(task_service.task_locks, "project-1", task_lock)
+    deliveries: list[str] = []
+    put_human_input = task_lock.put_human_input
+
+    async def record_delivery(key: str, value: str) -> None:
+        deliveries.append(key)
+        await put_human_input(key, value)
+
+    monkeypatch.setattr(task_lock, "put_human_input", record_delivery)
+    arguments = {"path": "report.md", "content": "hello"}
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(run_id="run-1", project_id="project-1")
+        journal.create_run_attempt(
+            "run-1",
+            request_id="initial",
+            reason="initial_execution",
+            activate=True,
+            now=1,
+        )
+        request: asyncio.Task | None = None
+        decide_approval = journal.decide_approval
+
+        def decide_then_cancel(*args, **kwargs):
+            # The decision commits, then the request that changed the mode
+            # is cancelled before the answer is delivered.
+            result = decide_approval(*args, **kwargs)
+            assert request is not None
+            loop.call_soon_threadsafe(request.cancel)
+            return result
+
+        monkeypatch.setattr(journal, "decide_approval", decide_then_cancel)
+        with run_context_scope(_context(tmp_path)):
+            checkpoint = prepare_tool_checkpoint(
+                raw_tool_call_id="call-1",
+                tool_name="write_file",
+                arguments=arguments,
+                dispatch_immediately=False,
+                journal=journal,
+            )
+            waiter = asyncio.create_task(
+                authorize_tool_checkpoint(
+                    checkpoint,
+                    arguments=arguments,
+                    toolkit_name="File Toolkit",
+                    agent_name="worker",
+                    task_lock=task_lock,
+                    journal=journal,
+                )
+            )
+            ask = await task_lock.get_queue()
+            try:
+                with patch(
+                    "app.controller.permission_controller."
+                    "get_default_run_journal",
+                    return_value=journal,
+                ):
+                    request = asyncio.create_task(
+                        put_permission_profile(
+                            "space-1",
+                            PermissionProfileBody(
+                                profile_name=profile_name,
+                                request_id="switch-1",
+                                updated_by="user-1",
+                                expected_revision=0,
+                            ),
+                        )
+                    )
+                    with pytest.raises(asyncio.CancelledError):
+                        await request
+                await asyncio.wait_for(waiter, 1)
+                retried = await release_waiting_approvals_in_space(
+                    "space-1", journal=journal
+                )
+            finally:
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+        approval = journal.list_approvals("run-1")[0]
+        decisions = journal.list_human_interaction_decisions(
+            ask.data["approval_id"]
+        )
+
+    # The cancellation still reaches the caller once the answer is out.
+    assert request.cancelled()
+    assert approval.status == "approved"
+    assert [item.actor_type for item in decisions] == [actor_type]
+    assert retried == 0
+    assert deliveries == [approval_input_key("worker", approval.approval_id)]

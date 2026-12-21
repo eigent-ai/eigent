@@ -65,6 +65,21 @@ describe('approvalTargets', () => {
     ).toEqual([]);
   });
 
+  it('names a connector action by its id, not as a file', () => {
+    expect(
+      approvalTargets({
+        operation: 'mcp.tool.write',
+        targetResources: [
+          'connector-action:gmail.fetch_emails',
+          '/Users/me/Downloads/report.pdf',
+        ],
+      })
+    ).toEqual([
+      { kind: 'action', value: 'gmail.fetch_emails' },
+      { kind: 'path', value: '/Users/me/Downloads/report.pdf' },
+    ]);
+  });
+
   it('omits opaque tool identities and command fields of other operations', () => {
     expect(
       approvalTargets({

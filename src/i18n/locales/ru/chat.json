@@ -318,7 +318,7 @@
   "approval-mode-read-only": "Только чтение",
   "approval-mode-read-only-description": "Eigent может читать ваши файлы, но не может ничего изменять.",
   "approval-mode-update-failed": "Не удалось обновить режим одобрения. Повторите попытку.",
-  "approval-mode-updated": "Режим одобрения обновлён. Он применяется к новым задачам.",
+  "approval-mode-updated": "Режим одобрения обновлён.",
   "attachment-only-message": "Используйте прикреплённые файлы.",
   "attempt-number": "Попытка {{count}}",
   "back-to-agent-details": "Назад к сведениям об агенте",

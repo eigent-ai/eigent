@@ -37,7 +37,15 @@ from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
 from app.auth.cli_access import cli_scope_enabled
-from app.permission_policy import literal_resource_pattern
+from app.permission_policy import (
+    PermissionPolicyService,
+    literal_resource_pattern,
+    persistent_rule_resource,
+)
+from app.permission_policy.runtime import (
+    approval_input_key,
+    deliver_released_approvals,
+)
 from app.run_journal import (
     CommittedRunEvent,
     IdempotencyConflictError,
@@ -792,8 +800,15 @@ async def decide_run_interaction(
                 sort_keys=True,
             )
         if reply_value is not None:
+            # An Approval waits on its own channel: one agent can wait on
+            # several tool calls at once.
+            input_key = (
+                approval_input_key(agent, interaction_id)
+                if interaction.interaction_type == "approval"
+                else agent
+            )
             try:
-                await task_lock.put_human_input(agent, str(reply_value))
+                await task_lock.put_human_input(input_key, str(reply_value))
             except KeyError:
                 logger.info(
                     "Interaction decision persisted without a live waiter",
@@ -802,6 +817,35 @@ async def decide_run_interaction(
                         "interaction_id": interaction_id,
                     },
                 )
+        if (
+            interaction.interaction_type == "approval"
+            and body.decision.get("decision") == "approved"
+            and body.decision.get("scope") in {"run", "space"}
+            and interaction.attempt_id
+            and isinstance(interaction.request.get("space_id"), str)
+        ):
+            await release_covered_waiters(task_lock)
+
+    async def release_covered_waiters(task_lock: Any) -> None:
+        """Answer the agent's other waiting requests the new rule covers."""
+
+        try:
+            released = await asyncio.to_thread(
+                PermissionPolicyService(journal).release_covered_approvals,
+                run_id=run_id,
+                attempt_id=str(interaction.attempt_id),
+                space_id=str(interaction.request["space_id"]),
+                continue_active_attempt=body.continue_active_attempt,
+            )
+        except Exception:
+            # The person's own decision is committed and delivered. A failed
+            # release leaves the other requests waiting for their answer.
+            logger.exception(
+                "Could not release requests covered by a new approval rule",
+                extra={"run_id": run_id, "interaction_id": interaction_id},
+            )
+            return
+        await deliver_released_approvals(task_lock, released)
 
     try:
         interaction = await asyncio.to_thread(
@@ -862,10 +906,13 @@ async def decide_run_interaction(
                 raise ValueError(
                     f"approval scope {decision_scope!r} was not offered"
                 )
+            rule_resource = persistent_rule_resource(
+                [str(item) for item in target_resources]
+            )
             resource_pattern = (
-                literal_resource_pattern(str(target_resources[0]))
+                literal_resource_pattern(rule_resource)
                 if decision_scope in {"run", "space"}
-                and len(target_resources) == 1
+                and rule_resource is not None
                 else None
             )
             if (

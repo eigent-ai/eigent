@@ -315,7 +315,7 @@
   "approval-mode-read-only": "読み取り専用",
   "approval-mode-read-only-description": "Eigent はファイルを読み取れますが、変更はできません。",
   "approval-mode-update-failed": "承認モードを更新できませんでした。もう一度お試しください。",
-  "approval-mode-updated": "承認モードを更新しました。新しいタスクから適用されます。",
+  "approval-mode-updated": "承認モードを更新しました。",
   "attachment-only-message": "添付ファイルを使用してください。",
   "attempt-number": "試行 {{count}}",
   "back-to-agent-details": "エージェントの詳細に戻る",

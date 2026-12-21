@@ -317,7 +317,7 @@
   "approval-mode-read-only": "Letto solo",
   "approval-mode-read-only-description": "L'Eigent può leggere i suoi file, ma non puoi cambiare nulla.",
   "approval-mode-update-failed": "Impossibile aggiornare il modo di approvazione. Prova nuovamente.",
-  "approval-mode-updated": "Il modo di approvazione è stato aggiornato. Si applica ai nuovi compiti.",
+  "approval-mode-updated": "Il modo di approvazione è stato aggiornato.",
   "attachment-only-message": "Pleasce utilizzare il file allegato(s).",
   "attempt-number": "Prova {{count}}",
   "back-to-agent-details": "Torna alle informazioni dell'agente",

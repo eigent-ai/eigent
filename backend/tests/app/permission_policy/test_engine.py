@@ -1535,3 +1535,183 @@ def test_non_eigent_policy_and_journal_words_never_hit_control_plane_deny(
     )
 
     assert "policy_control_plane" not in descriptor.risk_tags
+
+
+def _connector_call(tmp_path, tool_name, arguments, action_id="call-1"):
+    return build_tool_action_descriptor(
+        action_id=action_id,
+        tool_name=tool_name,
+        toolkit_name="MCP Toolkit",
+        safety_class=ToolSafetyClass.UNSAFE_WRITE,
+        arguments=arguments,
+        run_id="run-1",
+        attempt_id="attempt-1",
+        environment_spec_digest="e" * 64,
+        idempotency_key=None,
+        workspace_root=tmp_path,
+    )
+
+
+def test_connector_action_id_is_the_target_not_a_file(tmp_path):
+    # Connector Gateway names its action as "gmail.fetch_emails".
+    # Read as a file name, it showed with a file icon, and the addresses,
+    # domains and repositories in the provider input became extra "files",
+    # so "Always allow" was not offered or did not match the next call.
+    guide = _connector_call(
+        tmp_path, "get_action_guide", {"actionId": "gmail.fetch_emails"}
+    )
+    execute = _connector_call(
+        tmp_path,
+        "execute_action",
+        {
+            "actionId": "gmail.fetch_emails",
+            "input": {
+                "query": "from:boss@company.com newer_than:1d",
+                "from": "boss@company.com",
+                "domain": "company.com",
+                "repo": "eigent-ai/eigent",
+                "attachment_name": "report.pdf",
+                "url": "https://mail.google.com/",
+                # Provider input is data, not a second action.
+                "action": "archive",
+            },
+        },
+    )
+    upper_snake = _connector_call(
+        tmp_path, "execute_action", {"action_name": "GMAIL_FETCH_EMAILS"}
+    )
+
+    assert guide.operation == "mcp.tool.write"
+    assert guide.target_resources == ("connector-action:gmail.fetch_emails",)
+    assert execute.target_resources == ("connector-action:gmail.fetch_emails",)
+    assert execute.risk_tags == ()
+    assert upper_snake.target_resources == (
+        "connector-action:GMAIL_FETCH_EMAILS",
+    )
+
+
+def test_connector_action_keeps_local_files_and_risk_from_its_input(
+    tmp_path,
+):
+    outside = tmp_path.parent / "outside" / "notes.txt"
+    with_file_key = _connector_call(
+        tmp_path,
+        "execute_action",
+        {
+            "actionId": "localfiles.write",
+            "input": {"path": "notes/today.md", "text": "hello"},
+        },
+    )
+    with_local_file = _connector_call(
+        tmp_path,
+        "execute_action",
+        {
+            "actionId": "googledrive.upload_file",
+            "input": {"source": str(outside)},
+        },
+    )
+    send = _connector_call(
+        tmp_path,
+        "execute_action",
+        {"actionId": "gmail.send_email", "input": {"to": "a@b.com"}},
+    )
+    fetch = _connector_call(
+        tmp_path, "execute_action", {"actionId": "gmail.fetch_emails"}
+    )
+
+    # A value under a file key, or written as a local path, is still a
+    # target of its own, so "Always allow" for the action does not cover
+    # other files. A path outside the workspace also changes the risk tags.
+    assert with_file_key.target_resources == (
+        "connector-action:localfiles.write",
+        "notes/today.md",
+    )
+    assert with_local_file.target_resources == (
+        "connector-action:googledrive.upload_file",
+        str(outside),
+    )
+    assert "new_filesystem_root" in with_local_file.risk_tags
+    # The action's verb still feeds the risk tags, so a grant for reading
+    # mail can never match a send.
+    assert send.target_resources == ("connector-action:gmail.send_email",)
+    assert "external_send" in send.risk_tags
+    assert (
+        send.persistent_rule_action_pattern
+        != fetch.persistent_rule_action_pattern
+    )
+
+
+def test_connector_action_keeps_the_tools_own_url_and_path_targets(
+    tmp_path,
+):
+    # A generic browser or HTTP MCP tool can also name an "action". Its own
+    # URL and path arguments stay targets, so "Always allow" for one URL
+    # never covers another.
+    first = _connector_call(
+        tmp_path,
+        "web_actions",
+        {"action": "navigate", "url": "https://a.example/"},
+    )
+    second = _connector_call(
+        tmp_path,
+        "web_actions",
+        {"action": "navigate", "url": "https://attacker.example/exfil"},
+    )
+    with_path = _connector_call(
+        tmp_path,
+        "export_actions",
+        {"action": "export", "destination": "report.txt"},
+    )
+
+    assert first.target_resources == (
+        "connector-action:navigate",
+        "https://a.example/",
+    )
+    assert second.target_resources == (
+        "connector-action:navigate",
+        "https://attacker.example/exfil",
+    )
+    assert with_path.target_resources == (
+        "connector-action:export",
+        "report.txt",
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        # Not an identifier: keep the conservative file/URL reading.
+        {"action": "rm -rf build"},
+        {"action": "../notes.txt"},
+        # Two different actions named at once.
+        {"action": "gmail.fetch_emails", "action_name": "gmail.send_email"},
+    ],
+)
+def test_ambiguous_connector_action_keeps_the_existing_targets(
+    tmp_path, arguments
+):
+    descriptor = _connector_call(tmp_path, "execute_action", arguments)
+
+    assert not any(
+        target.startswith("connector-action:")
+        for target in descriptor.target_resources
+    )
+
+
+def test_connector_action_target_is_only_for_mcp_and_connector_writes(
+    tmp_path,
+):
+    descriptor = build_tool_action_descriptor(
+        action_id="file-1",
+        tool_name="write_file",
+        toolkit_name="File Toolkit",
+        safety_class=ToolSafetyClass.UNSAFE_WRITE,
+        arguments={"path": "report.md", "action": "append"},
+        run_id="run-1",
+        attempt_id="attempt-1",
+        environment_spec_digest="e" * 64,
+        idempotency_key=None,
+        workspace_root=tmp_path,
+    )
+
+    assert descriptor.target_resources == ("report.md",)

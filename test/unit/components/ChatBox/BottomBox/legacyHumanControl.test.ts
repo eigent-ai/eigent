@@ -90,6 +90,25 @@ describe('legacy BottomBox human control', () => {
     expect(onReject).toHaveBeenCalledOnce();
   });
 
+  it('shows a connector action as context, not as a file', () => {
+    const variant = createLegacyApprovalVariant({
+      interaction: {
+        ...approval,
+        agent: 'single_agent',
+        operation: 'mcp.tool.write',
+        target_resources: ['connector-action:gmail.fetch_emails'],
+      },
+      t,
+      onApprove: vi.fn(),
+      onReject: vi.fn(),
+    });
+
+    expect(variant?.header.contextItems?.[0]).toMatchObject({
+      label: 'gmail.fetch_emails',
+      kind: 'external-context',
+    });
+  });
+
   it('leaves ordinary questions in the composer path', () => {
     expect(
       createLegacyApprovalVariant({

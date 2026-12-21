@@ -17,8 +17,8 @@
  * `ModelAndThinkingEffortSelect` / `ProjectModeToggle` so the
  * controls read as one family in the `BoxFooter` row.
  *
- * A Space-level permission-profile picker. Changes apply to future Runs;
- * active RunAttempts keep their immutable admission-time profile revision.
+ * A Space-level permission-profile picker. A running Task follows a change
+ * from its next request on, unless a Workspace Bundle set its mode.
  */
 
 import {
@@ -184,7 +184,7 @@ export function ApprovalModeSelect({
       setRevision(updated.revision);
       toast.success(
         t('chat.approval-mode-updated', {
-          defaultValue: 'Approval mode updated. It applies to new tasks.',
+          defaultValue: 'Approval mode updated.',
         })
       );
     } catch {
