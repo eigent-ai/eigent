@@ -14,10 +14,12 @@
 
 import { proxyFetchGet } from '@/api/http';
 import i18n from '@/i18n';
+import { isGeneratedAutomationSessionName } from '@/lib/automationSessionName';
 import { notifyExecutionError } from '@/lib/notifyError';
 import { withoutTriggerPlaceholderTasks } from '@/lib/projectRuntimeHydration';
 import { parseServerTimestamp } from '@/lib/serverTimestamp';
 import { onSessionWindowMessage } from '@/lib/sessionWindows';
+import { isPlaceholderProjectName } from '@/lib/spaceLabel';
 import { triggerExecutionEvent } from '@/lib/triggerExecutionRequests';
 import { executionScope } from '@/service/executionApi';
 import { createFollowUpRequest } from '@/service/followUpQueueApi';
@@ -51,8 +53,39 @@ const RECONCILE_INTERVAL_MS = 30 * 1000;
 const RECONCILE_MAX_AGE_MS = 10 * 60 * 1000;
 const ADMITTED_EXECUTION_LIMIT = 500;
 
+/** An Automation's Session is named after the Automation, like any Session. */
 function automationProjectName(task: TriggeredTask): string {
-  return i18n.t('triggers.automation-project-name', { name: task.triggerName });
+  return (
+    task.triggerName?.trim() ||
+    i18n.t('triggers.automation-fallback-name', { id: task.triggerId })
+  );
+}
+
+/**
+ * The name a Session restored from history takes. The name saved for it (in
+ * its history, else in the Space's Session list) wins, unless it is a system
+ * default (empty, "New project", the server's "Project <id>") or the
+ * "Automation: <name>" an earlier version generated; then the Automation's
+ * name, and only then `fallback`. A default-looking name the Session meta
+ * marks as chosen (`nameSource`) is kept.
+ */
+function restoredAutomationSessionName(
+  savedName: string | null | undefined,
+  projectId: string,
+  task: Pick<TriggeredTask, 'triggerName'>,
+  fallback: string
+): string {
+  const meta = useSpaceStore.getState().getProjectMeta(projectId);
+  for (const candidate of [savedName, meta?.name]) {
+    const name = candidate?.trim();
+    if (!name || isGeneratedAutomationSessionName(name, task.triggerName)) {
+      continue;
+    }
+    const chosen =
+      Boolean(meta?.metadata?.nameSource) && meta?.name?.trim() === name;
+    if (chosen || !isPlaceholderProjectName(name, projectId)) return name;
+  }
+  return task.triggerName?.trim() || fallback;
 }
 
 /**
@@ -108,13 +141,16 @@ export function useTriggerTaskExecutor() {
   });
 
   /**
-   * Helper function to load a project from history if it doesn't exist locally.
+   * Restore a Session the app does not have from its history. Its saved
+   * name is read even when it has no Task to replay, so a Session renamed
+   * before its first run keeps that name.
    */
   const loadProjectFromHistory = useCallback(
     async (
       projectId: string,
-      store: typeof projectStoreRef.current
-    ): Promise<boolean> => {
+      store: typeof projectStoreRef.current,
+      task: TriggeredTask
+    ): Promise<{ loaded: boolean; savedName?: string | null }> => {
       try {
         console.log(
           '[TriggerTaskExecutor] Project not found locally, attempting to load from history:',
@@ -125,6 +161,10 @@ export function useTriggerTaskExecutor() {
         const historyProject = await proxyFetchGet(
           `/api/v1/chat/histories/grouped/${projectId}?include_tasks=true`
         );
+        const savedName =
+          typeof historyProject?.project_name === 'string'
+            ? historyProject.project_name
+            : null;
 
         const tasks = withoutTriggerPlaceholderTasks<{
           id?: string | number | null;
@@ -136,7 +176,7 @@ export function useTriggerTaskExecutor() {
             '[TriggerTaskExecutor] Project not found in history:',
             projectId
           );
-          return false;
+          return { loaded: false, savedName };
         }
 
         // Get task IDs and question from history
@@ -156,7 +196,7 @@ export function useTriggerTaskExecutor() {
         // Use replayProject to load the project from history
         // store.replayProject(taskIdsList, question, projectId, historyId);
         store.createProject(
-          i18n.t('triggers.automation-project-name', { name: question }),
+          restoredAutomationSessionName(savedName, projectId, task, question),
           `No tasks to replay`,
           projectId,
           ProjectType.NORMAL,
@@ -164,13 +204,13 @@ export function useTriggerTaskExecutor() {
           false
         );
 
-        return true;
+        return { loaded: true, savedName };
       } catch (error) {
         console.error(
           '[TriggerTaskExecutor] Failed to load project from history:',
           error
         );
-        return false;
+        return { loaded: false };
       }
     },
     []
@@ -247,14 +287,23 @@ export function useTriggerTaskExecutor() {
 
           if (!existingProject) {
             // Project doesn't exist locally, try to load from history
-            const loaded = await loadProjectFromHistory(targetProjectId, store);
+            const restored = await loadProjectFromHistory(
+              targetProjectId,
+              store,
+              task
+            );
 
-            if (!loaded) {
+            if (!restored.loaded) {
               console.log(
                 '[TriggerTaskExecutor] Creating new project for specified ID:',
                 targetProjectId
               );
-              const projectName = automationProjectName(task);
+              const projectName = restoredAutomationSessionName(
+                restored.savedName,
+                targetProjectId,
+                task,
+                automationProjectName(task)
+              );
               const projectDescription = automationProjectDescription(task);
               targetProjectId = store.createProject(
                 projectName,

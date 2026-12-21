@@ -105,9 +105,12 @@ export async function ensureProjectRuntimeLoaded(
         projectStore.updateProject(projectId, {
           metadata: { remoteHistoryHydrationPending: false },
         });
-        return;
       }
-      projectStore.appendInitChatStore(projectId);
+      // A reload can keep the pending flag without the background chat.
+      // Recheck after the read so a run that started meanwhile keeps its chat.
+      if (!projectStore.peekActiveChatStore(projectId)) {
+        projectStore.appendInitChatStore(projectId);
+      }
       return;
     }
 

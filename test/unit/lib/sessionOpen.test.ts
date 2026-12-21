@@ -94,6 +94,26 @@ describe('openSessionInShell', () => {
     expect(tab()).toBe('project');
   });
 
+  it.each([
+    ['Weekly digest', 'project'],
+    ['new project', 'new-project'],
+  ])(
+    'opens "%s" before its first Task on the %s tab',
+    async (name, expected) => {
+      seedRuntime(false);
+      const session = { ...meta, name, metadata: {} };
+      useSpaceStore.setState({
+        projectsBySpaceId: { 'space-a': { 'session-1': session } },
+      });
+      mocks.routeState.route = { route: 'legacy' };
+      mocks.ensureProjectRuntimeLoaded.mockResolvedValue(undefined);
+
+      await openSessionInShell('session-1');
+
+      expect(tab()).toBe(expected);
+    }
+  );
+
   it('stays on the Session tab when the route read fails', async () => {
     seedRuntime(false);
     mocks.ensureProjectRuntimeLoaded.mockRejectedValue(new Error('offline'));

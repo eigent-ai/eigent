@@ -63,6 +63,18 @@ type SessionNameMeta = {
   metadata?: { historyDisplayName?: unknown; nameSource?: unknown } | null;
 };
 
+/** A named Session (including a new Automation) can exist before its first Task. */
+export function hasSessionTitle(
+  meta: SessionNameMeta | null | undefined
+): boolean {
+  if (!meta) return false;
+  return Boolean(
+    (meta.metadata?.nameSource && meta.name?.trim()) ||
+    !isPlaceholderProjectName(meta.name, meta.id) ||
+    sessionHistoryDisplayName(meta)
+  );
+}
+
 /**
  * The restored history title that stands in for a Session's system default
  * name, as the Session list shows it. Null when the user named the Session or

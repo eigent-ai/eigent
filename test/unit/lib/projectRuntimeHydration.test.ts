@@ -77,6 +77,32 @@ describe('ensureProjectRuntimeLoaded with only the placeholder', () => {
     expect(projectStore.mergeProjectHistory).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    'finishes loading a pending Automation with only a placeholder (chat already present: %s)',
+    async (hasChat) => {
+      mocks.proxyFetchGet.mockResolvedValue({ tasks: [PLACEHOLDER] });
+      const projectStore = {
+        getProjectById: () => ({
+          id: 'session-1',
+          metadata: { remoteHistoryHydrationPending: true },
+        }),
+        peekActiveChatStore: () => (hasChat ? {} : null),
+        historyLoadIncompleteProjectIds: {},
+        appendInitChatStore: vi.fn(),
+        updateProject: vi.fn(),
+      };
+
+      await ensureProjectRuntimeLoaded(projectStore as any, 'session-1');
+
+      expect(projectStore.updateProject).toHaveBeenCalledWith('session-1', {
+        metadata: { remoteHistoryHydrationPending: false },
+      });
+      expect(projectStore.appendInitChatStore).toHaveBeenCalledTimes(
+        hasChat ? 0 : 1
+      );
+    }
+  );
+
   it('merges only real Tasks into a Session that ran in the background', async () => {
     const task = { id: 2, task_id: 'task-2', question: 'Hello' };
     mocks.proxyFetchGet.mockResolvedValue({
