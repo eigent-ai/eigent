@@ -316,7 +316,7 @@
   "approval-mode-read-only": "Read only",
   "approval-mode-read-only-description": "Eigent can read your files but cannot change anything.",
   "approval-mode-update-failed": "Couldn't update the approval mode. Try again.",
-  "approval-mode-updated": "Approval mode updated. It applies to new tasks.",
+  "approval-mode-updated": "Approval mode updated.",
   "attachment-only-message": "Please use the attached file(s).",
   "attempt-number": "Attempt {{count}}",
   "back-to-agent-details": "Back to agent details",

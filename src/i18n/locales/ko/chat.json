@@ -315,7 +315,7 @@
   "approval-mode-read-only": "읽기 전용",
   "approval-mode-read-only-description": "Eigent가 파일을 읽을 수 있지만 변경할 수는 없습니다.",
   "approval-mode-update-failed": "승인 모드를 업데이트하지 못했습니다. 다시 시도해 주세요.",
-  "approval-mode-updated": "승인 모드가 업데이트되었습니다. 새 작업부터 적용됩니다.",
+  "approval-mode-updated": "승인 모드가 업데이트되었습니다.",
   "attachment-only-message": "첨부된 파일을 사용해 주세요.",
   "attempt-number": "{{count}}번째 시도",
   "back-to-agent-details": "에이전트 상세 정보로 돌아가기",

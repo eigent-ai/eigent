@@ -23,7 +23,10 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from app.permission_policy.models import ActionDescriptor
+from app.permission_policy.models import (
+    CONNECTOR_ACTION_TARGET_PREFIX,
+    ActionDescriptor,
+)
 from app.permission_policy.protected import (
     is_distinctive_private_name,
     is_protected_path,
@@ -189,6 +192,12 @@ _EXTERNAL_ACTION_HINT_KEYS = (
     "method",
     "operation",
     "operation_name",
+)
+# Top-level argument a connector tool uses to name the provider action it
+# runs, such as Connector Gateway's ``actionId: "gmail.fetch_emails"``.
+_CONNECTOR_ACTION_ID_KEYS = frozenset({"action", "action_id", "action_name"})
+_CONNECTOR_ACTION_ID = re.compile(
+    r"^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$"
 )
 _BROWSER_READ_NAMES = frozenset(
     {
@@ -452,9 +461,18 @@ def _looks_like_filesystem_key(key: str) -> bool:
 
 
 def _filesystem_path_values(
-    arguments: dict[str, Any], *, skip_keys: frozenset[str] = frozenset()
+    arguments: dict[str, Any],
+    *,
+    skip_keys: frozenset[str] = frozenset(),
+    local_values_only: bool = False,
 ) -> tuple[str, ...]:
-    """Extract explicit and structurally path-like argument values."""
+    """Extract explicit and structurally path-like argument values.
+
+    With ``local_values_only``, a value under a key that does not name a
+    file counts only when it is written as a local path. A connector's
+    input uses such keys for addresses, domains and names on the provider's
+    side, which only look like file names.
+    """
 
     values = list(_argument_values(arguments, _PATH_KEYS))
     command_keys = {
@@ -470,8 +488,9 @@ def _filesystem_path_values(
             values.append(value)
         if key in _NON_PATH_VALUE_KEYS or key in command_keys:
             continue
-        if _looks_like_filesystem_key(key) or _looks_like_filesystem_path(
-            value
+        if _looks_like_filesystem_key(key) or (
+            _looks_like_filesystem_path(value)
+            and (not local_values_only or _names_local_file(value))
         ):
             values.append(value)
     return tuple(dict.fromkeys(values))
@@ -483,9 +502,96 @@ def _normalized_argument_key(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
+def _connector_action_id(arguments: dict[str, Any]) -> str | None:
+    """The provider action a connector tool call names, if exactly one.
+
+    Only the tool's own top-level arguments count: the provider input nested
+    under them is data for that action, not a second action.
+    """
+
+    values = {
+        value.strip()
+        for key, value in arguments.items()
+        if _normalized_argument_key(key) in _CONNECTOR_ACTION_ID_KEYS
+        and isinstance(value, str)
+    }
+    if len(values) != 1:
+        return None
+    (value,) = values
+    if len(value) > 200 or not _CONNECTOR_ACTION_ID.fullmatch(value):
+        return None
+    return value
+
+
+def _top_level_scalar_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The tool's own arguments, without the provider input nested in them."""
+
+    return {
+        key: value
+        for key, value in arguments.items()
+        if not isinstance(value, dict)
+        and not (
+            isinstance(value, (list, tuple))
+            and any(isinstance(item, (dict, list, tuple)) for item in value)
+        )
+    }
+
+
+def _names_local_file(value: str) -> bool:
+    """Whether a value is written as a path on this computer.
+
+    That is an absolute, home or dot-relative path, a drive, a file: URI or
+    a sensitive local file name. Addresses, domains, repository names and
+    action ids are not.
+    """
+
+    text = value.strip().strip("'\"")
+    normalized = text.replace("\\", "/")
+    name = Path(normalized).name.lower()
+    return bool(
+        re.match(
+            r"^(?:/|~|\./|\.\./|\$HOME\b|\$\{HOME\}|[A-Za-z]:/|file:)",
+            normalized,
+            re.I,
+        )
+        or (name.startswith(".") and name not in {".", ".."})
+        or _is_control_plane_filename(name)
+        or name in _AUTO_EXECUTED_WORKSPACE_FILENAMES
+    )
+
+
 def _target_resources(
     *, operation: str, arguments: dict[str, Any]
 ) -> tuple[str, ...]:
+    if operation in {"mcp.tool.write", "connector.write"}:
+        action_id = _connector_action_id(arguments)
+        if action_id is not None:
+            # A connector call is bound to the provider action it names, so
+            # "Always allow" covers that action whatever its provider input.
+            # A file named in that input (by a file key, or written as a
+            # local path) stays a target of its own, and every input still
+            # feeds the risk tags (outside the workspace, credentials,
+            # protected files) that keep a rule from matching.
+            #
+            # The tool's own top-level arguments keep the usual reading: a
+            # generic MCP tool called as {action: "navigate", url: ...} is
+            # still bound to that URL and to any path it names, so a rule
+            # for one URL never covers another.
+            top_level = _top_level_scalar_arguments(arguments)
+            return tuple(
+                dict.fromkeys(
+                    (
+                        CONNECTOR_ACTION_TARGET_PREFIX + action_id,
+                        *_filesystem_path_values(
+                            top_level, skip_keys=_CONNECTOR_ACTION_ID_KEYS
+                        ),
+                        *_argument_values(top_level, _URL_KEYS),
+                        *_filesystem_path_values(
+                            arguments, local_values_only=True
+                        ),
+                    )
+                )
+            )
     resources = list(_filesystem_path_values(arguments))
     resources.extend(_argument_values(arguments, _URL_KEYS))
     if operation == "terminal.execute":

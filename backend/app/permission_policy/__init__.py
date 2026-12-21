@@ -23,6 +23,7 @@ from app.permission_policy.models import (
     PolicyEffect,
     PolicyRule,
     literal_resource_pattern,
+    persistent_rule_resource,
     redact_action_arguments,
     redact_sensitive_text,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "build_tool_action_descriptor",
     "operation_for_tool",
     "literal_resource_pattern",
+    "persistent_rule_resource",
     "redact_action_arguments",
     "redact_sensitive_text",
 ]

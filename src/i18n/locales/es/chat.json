@@ -317,7 +317,7 @@
   "approval-mode-read-only": "Solo lectura",
   "approval-mode-read-only-description": "Eigent puede leer tus archivos, pero no puede cambiar nada.",
   "approval-mode-update-failed": "No se pudo actualizar el modo de aprobación. Inténtalo de nuevo.",
-  "approval-mode-updated": "Modo de aprobación actualizado. Se aplica a las tareas nuevas.",
+  "approval-mode-updated": "Modo de aprobación actualizado.",
   "attachment-only-message": "Usa los archivos adjuntos.",
   "attempt-number": "Intento {{count}}",
   "back-to-agent-details": "Volver a los detalles del agente",

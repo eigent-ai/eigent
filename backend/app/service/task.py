@@ -679,6 +679,17 @@ class TaskLock:
         self.human_input.setdefault(agent, asyncio.Queue(1))
         self.human_input_waiters.setdefault(agent, [])
 
+    def remove_human_input_listen(self, agent: str) -> None:
+        """Forget a one-off input channel once nothing waits on it."""
+
+        if any(
+            not waiter.done()
+            for waiter in self.human_input_waiters.get(agent, [])
+        ):
+            return
+        self.human_input.pop(agent, None)
+        self.human_input_waiters.pop(agent, None)
+
     def add_background_task(self, task: asyncio.Task) -> None:
         r"""Add a task to track and clean up weak references"""
         logger.debug(
@@ -919,6 +930,7 @@ async def delete_task_lock(id: str):
 
 _Committed = TypeVar("_Committed")
 _Delivered = TypeVar("_Delivered")
+_Finished = TypeVar("_Finished")
 
 
 async def commit_and_deliver(
@@ -944,7 +956,18 @@ async def commit_and_deliver(
         delivered = await deliver() if decision_applied else None
         return committed, decision_applied, delivered
 
-    task = asyncio.create_task(commit_then_deliver())
+    return await finish_before_cancelling(commit_then_deliver())
+
+
+async def finish_before_cancelling(work: Awaitable[_Finished]) -> _Finished:
+    """Run ``work`` to its end even if the caller is cancelled meanwhile.
+
+    Use it where a decision is committed and then delivered to a live waiter:
+    a cancellation between the two would leave a committed decision that no
+    waiter ever hears. The caller's cancellation is raised once ``work`` ends.
+    """
+
+    task = asyncio.ensure_future(work)
     cancelled = None
     while not task.done():
         try:

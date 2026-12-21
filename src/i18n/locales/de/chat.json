@@ -316,7 +316,7 @@
   "approval-mode-read-only": "Lesezugriff",
   "approval-mode-read-only-description": "Eigent kann Ihre Dateien lesen, aber ändern nichts.",
   "approval-mode-update-failed": "Konnte die Genehmigungsmodus aktualisieren. Versuchen Sie es noch einmal.",
-  "approval-mode-updated": "Sitzungseinstellungen aktualisiert. Dies gilt für neue Aufgaben.",
+  "approval-mode-updated": "Genehmigungsmodus aktualisiert.",
   "attachment-only-message": "Bitte das beigefügte Datei(Objekt) verwenden.",
   "attempt-number": "Versuch {{count}}.",
   "back-to-agent-details": "Zurück zur Agenten-Einzelansicht.",

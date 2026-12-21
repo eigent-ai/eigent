@@ -317,7 +317,7 @@
   "approval-mode-read-only": "Lecture seule",
   "approval-mode-read-only-description": "Eigent peut lire vos fichiers, mais ne peut rien modifier.",
   "approval-mode-update-failed": "Impossible de mettre à jour le mode d’approbation. Réessayez.",
-  "approval-mode-updated": "Mode d’approbation mis à jour. Il s’applique aux nouvelles tâches.",
+  "approval-mode-updated": "Mode d’approbation mis à jour.",
   "attachment-only-message": "Veuillez utiliser le ou les fichiers joints.",
   "attempt-number": "Tentative {{count}}",
   "back-to-agent-details": "Retour aux détails de l’agent",

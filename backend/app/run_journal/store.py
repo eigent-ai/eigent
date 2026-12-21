@@ -2726,6 +2726,9 @@ class SQLiteRunJournal:
             tuple[str, str | None]
         ] = set()
         self._trusted_approval_rules: set[str] = set()
+        # Space modes the person chose in this process. A running Task picks
+        # up only these, so another process cannot widen a live Task.
+        self._trusted_space_profile_revisions: set[str] = set()
         self._connection = sqlite3.connect(
             str(self.path),
             timeout=busy_timeout_ms / 1000,
@@ -2742,6 +2745,7 @@ class SQLiteRunJournal:
                 self._connection.execute("PRAGMA journal_mode = WAL")
                 self._connection.execute("PRAGMA synchronous = FULL")
                 self._migrate()
+                self._trust_durable_approval_rules()
                 # Legacy CLI Sessions used plain UUIDs. Their Session file
                 # names and local folder bindings predate the first Run.
                 # Use both so deleting the Session file cannot opt a Run in.
@@ -16641,7 +16645,16 @@ class SQLiteRunJournal:
                         """,
                         (audit_event_id, *audit_values, timestamp),
                     )
-            return self._space_permission_profile_from_row(row)
+            resolved = self._space_permission_profile_from_row(row)
+        self._trusted_space_profile_revisions.add(
+            f"space:{space_id}:{resolved.revision}"
+        )
+        return resolved
+
+    def space_permission_profile_is_trusted(self, revision_id: str) -> bool:
+        """Whether this process recorded the person's choice of this mode."""
+
+        return revision_id in self._trusted_space_profile_revisions
 
     def create_approval_rule(
         self,
@@ -16723,7 +16736,111 @@ class SQLiteRunJournal:
             return resolved
 
     def approval_rule_is_trusted(self, rule_id: str) -> bool:
+        """Return whether an ALLOW rule may grant dispatch permission.
+
+        A rule this process committed is trusted, and so is a rule from an
+        earlier run of the app that traced back to the person's own decision
+        when this store opened (see ``_trust_durable_approval_rules``). Rows
+        written while the app runs, by another process, stay inert: a live
+        Task never gains a grant that the person did not make here.
+        """
+
         return rule_id in self._trusted_approval_rules
+
+    def _trust_durable_approval_rules(self) -> None:
+        """Trust saved "Always allow" rules the person made, once, at open.
+
+        A rule from an earlier run of the app is trusted when it traces back
+        to the person's own "Always allow" or "Allow for this task" decision
+        in this journal: that approval was offered with exactly this
+        matcher, was approved by a user (not the command line, the
+        auto-reviewer or the system) with the rule's scope, and names the
+        rule's Space. Without this, every persistent grant was lost on
+        restart although the person chose it "from now on". The check runs
+        only when the store opens, as the Space permission profile is read
+        when a Task starts, so a durable rule is held to at least that
+        standard; a rule with no such decision behind it, or one written
+        while the app runs, stays inert.
+        """
+
+        with self._lock:
+            rule_ids = [
+                row["rule_id"]
+                for row in self._connection.execute(
+                    """
+                    SELECT rule_id FROM approval_rules
+                    WHERE effect = 'allow'
+                      AND source_interaction_id IS NOT NULL
+                      AND source_interaction_id != ''
+                    """
+                )
+            ]
+        for rule_id in rule_ids:
+            if self._approval_rule_traces_to_user_decision(rule_id):
+                self._trusted_approval_rules.add(rule_id)
+
+    def _approval_rule_traces_to_user_decision(self, rule_id: str) -> bool:
+        with self._lock:
+            rule = self._connection.execute(
+                "SELECT * FROM approval_rules WHERE rule_id = ?",
+                (rule_id,),
+            ).fetchone()
+            if (
+                rule is None
+                or rule["effect"] != "allow"
+                or not rule["source_interaction_id"]
+                or rule["rule_id"]
+                != (
+                    f"approval-rule:{rule['source_interaction_id']}:"
+                    f"{rule['scope']}"
+                )
+            ):
+                return False
+            approval = self._connection.execute(
+                "SELECT * FROM approvals WHERE approval_id = ?",
+                (rule["source_interaction_id"],),
+            ).fetchone()
+            if (
+                approval is None
+                or approval["status"] != "approved"
+                or approval["decision_scope"] != rule["scope"]
+                or (
+                    rule["scope"] == "run"
+                    and approval["run_id"] != rule["run_id"]
+                )
+            ):
+                return False
+            user_decision = self._connection.execute(
+                """
+                SELECT 1 FROM human_interaction_decisions
+                WHERE interaction_id = ? AND actor_type = 'user'
+                  AND action_digest = ?
+                LIMIT 1
+                """,
+                (approval["approval_id"], approval["action_digest"]),
+            ).fetchone()
+        if user_decision is None:
+            return False
+        try:
+            prompt = json.loads(approval["prompt_json"])
+        except (TypeError, ValueError):
+            return False
+        matcher = (
+            prompt.get("rule_matcher") if isinstance(prompt, dict) else None
+        )
+        scopes = (
+            prompt.get("allowed_scopes") if isinstance(prompt, dict) else None
+        )
+        if (
+            not isinstance(matcher, dict)
+            or not isinstance(scopes, list)
+            or rule["scope"] not in scopes
+            or prompt.get("space_id") != rule["space_id"]
+            or matcher.get("action_pattern") != rule["action_pattern"]
+            or matcher.get("resource_pattern") != rule["resource_pattern"]
+        ):
+            return False
+        return True
 
     def list_approval_rules(
         self,

@@ -316,7 +316,7 @@
   "approval-mode-read-only": "只讀",
   "approval-mode-read-only-description": "Eigent 可以讀取你的檔案，但無法進行更改。",
   "approval-mode-update-failed": "無法更新批准模式，請重試。",
-  "approval-mode-updated": "批准模式已更新，將應用於新任務。",
+  "approval-mode-updated": "批准模式已更新。",
   "attachment-only-message": "請使用隨附的檔案。",
   "attempt-number": "第 {{count}} 次嘗試",
   "back-to-agent-details": "返回智能體詳細資料",

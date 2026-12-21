@@ -23,8 +23,9 @@ from typing import Any
 from app.permission_policy.models import PolicyDecision, PolicyEffect
 from app.permission_policy.service import PermissionPolicyService
 from app.permission_policy.tool_actions import build_tool_action_descriptor
-from app.run_context import get_current_run_context
+from app.run_context import RunContext, get_current_run_context
 from app.run_journal import (
+    ApprovalRecord,
     InvalidRunTransitionError,
     SQLiteRunJournal,
     get_default_run_journal,
@@ -37,6 +38,78 @@ from app.service.task import TASK_LOCK_CLEANUP_SENTINEL, Action, ActionAskData
 
 class ToolPermissionRejectedError(RuntimeError):
     """The action was denied before dispatch, so its outcome is known."""
+
+
+def approval_input_key(agent_name: str, approval_id: str) -> str:
+    """The human-input channel that delivers one Approval's decision.
+
+    An agent can wait on several Approvals at once when it makes tool calls
+    in parallel. A channel per Approval wakes the call that was decided,
+    not whichever call of that agent started waiting first.
+    """
+
+    return f"{agent_name}\x00approval\x00{approval_id}"
+
+
+async def deliver_released_approvals(
+    task_lock: Any, approvals: list[ApprovalRecord]
+) -> None:
+    """Wake the tool calls whose Approvals policy approved for the person."""
+
+    for approval in approvals:
+        agent_name = approval.prompt.get("agent")
+        if not isinstance(agent_name, str) or not agent_name:
+            continue
+        try:
+            await task_lock.put_human_input(
+                approval_input_key(agent_name, approval.approval_id),
+                "approved",
+            )
+        except KeyError:
+            # The call stopped waiting meanwhile; its decision is durable.
+            continue
+
+
+async def release_waiting_approvals_in_space(
+    space_id: str, *, journal: SQLiteRunJournal | None = None
+) -> int:
+    """Re-check the Space's live waiting requests after its mode changed.
+
+    A request the new mode allows is approved and its tool call continues,
+    as it would have if it had been asked after the change. A cancelled
+    caller waits until every approved call has heard its answer, then gets
+    its cancellation: a later scan skips approved requests, so an answer
+    lost here would leave its tool waiting until it expires.
+    """
+
+    from app.service.task import finish_before_cancelling, task_locks
+
+    store = journal or get_default_run_journal()
+
+    async def release_and_deliver() -> int:
+        released_count = 0
+        for task_lock in list(task_locks.values()):
+            context = getattr(task_lock, "run_context", None)
+            if (
+                not isinstance(context, RunContext)
+                or context.space_id != space_id
+            ):
+                continue
+            run = await asyncio.to_thread(store.get_run, context.run_id)
+            if run is None or not run.active_attempt_id:
+                continue
+            released = await asyncio.to_thread(
+                PermissionPolicyService(store).release_covered_approvals,
+                run_id=run.run_id,
+                attempt_id=run.active_attempt_id,
+                space_id=space_id,
+                continue_active_attempt=True,
+            )
+            await deliver_released_approvals(task_lock, released)
+            released_count += len(released)
+        return released_count
+
+    return await finish_before_cancelling(release_and_deliver())
 
 
 async def authorize_tool_checkpoint(
@@ -108,9 +181,10 @@ async def authorize_tool_checkpoint(
     if result.approval is None:
         return result.decision
 
-    task_lock.add_human_input_listen(agent_name)
+    input_key = approval_input_key(agent_name, result.approval.approval_id)
+    task_lock.add_human_input_listen(input_key)
     human_input_task = asyncio.create_task(
-        task_lock.get_human_input(agent_name)
+        task_lock.get_human_input(input_key)
     )
     # Register the waiter before publishing the card. A fast local renderer
     # can otherwise decide before get_human_input has appended its Future.
@@ -222,3 +296,6 @@ async def authorize_tool_checkpoint(
         if not human_input_task.done():
             human_input_task.cancel()
             await asyncio.gather(human_input_task, return_exceptions=True)
+        remove_listen = getattr(task_lock, "remove_human_input_listen", None)
+        if callable(remove_listen):
+            remove_listen(input_key)
