@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -363,6 +364,95 @@ def _worker(journal, transport, **kwargs) -> CloudSyncWorker:
         )
     )
     return worker
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ownership", ["prefix", "session_file", "binding", "unavailable"]
+)
+async def test_cli_history_and_artifacts_stay_local_after_login(
+    tmp_path, monkeypatch, ownership
+):
+    from app.artifacts import record_artifact_manifest
+    from app.dispatch.sessions import sessions_dir
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    path = tmp_path / "journal.sqlite3"
+    project = "cli-123" if ownership == "prefix" else "legacy"
+    artifact = tmp_path / "private.txt"
+    artifact.write_text("private")
+    with SQLiteRunJournal(path) as journal:
+        journal.ensure_run(run_id="private", project_id=project)
+        journal.append_event(
+            "private",
+            RunEventDraft(
+                event_id="local-message",
+                event_type="user.message",
+                payload={"content": "private"},
+            ),
+        )
+        record_artifact_manifest(
+            journal,
+            run_id="private",
+            project_id=project,
+            artifacts=[
+                {
+                    "filename": artifact.name,
+                    "path": str(artifact),
+                    "relativePath": artifact.name,
+                    "changeType": "generated",
+                    "size": artifact.stat().st_size,
+                    "uploadPolicy": "agent_generated",
+                }
+            ],
+        )
+        journal.append_event(
+            "private",
+            RunEventDraft(
+                event_id="local-done", event_type="run.completed", payload={}
+            ),
+        )
+        assert journal.list_events("private")
+        if ownership == "prefix":
+            assert not journal.list_pending_outbox()
+            assert not journal.claim_ready_artifact_uploads()
+        else:
+            # Recreate a journal from before CLI Sessions were excluded.
+            assert journal.list_pending_outbox()
+            if ownership in {"session_file", "unavailable"}:
+                sessions_dir().mkdir(parents=True)
+                (sessions_dir() / "legacy.json").write_text("unreadable")
+            else:
+                journal.bind_memory_project_scopes(
+                    project_id=project,
+                    space_id="local-" + "a" * 20,
+                    user_id=None,
+                )
+        _append(journal, "desktop")
+    if ownership == "unavailable":
+        real_iterdir = Path.iterdir
+
+        def unavailable(folder):
+            if folder == sessions_dir():
+                raise PermissionError
+            return real_iterdir(folder)
+
+        monkeypatch.setattr(Path, "iterdir", unavailable)
+
+    with SQLiteRunJournal(path) as journal:
+        if ownership == "unavailable":
+            assert not journal.claim_ready_artifact_uploads()
+            assert not journal.claim_ready_outbox_batches()
+            monkeypatch.setattr(Path, "iterdir", real_iterdir)
+        transport = FakeTransport()
+        worker = _worker(journal, transport, max_parallel_runs=1)
+        assert await worker.drain_once() == 1
+        assert await worker.drain_once() == 0
+        await worker.close()
+        assert [p["run_id"] for p in transport.payloads] == ["desktop"]
+        assert not transport.artifact_uploads
+        assert not journal.claim_ready_artifact_uploads(now=float("inf"))
+        assert journal.get_run("private").status == "completed"
 
 
 @pytest.mark.asyncio

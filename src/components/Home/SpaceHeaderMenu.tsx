@@ -242,6 +242,7 @@ export const SpaceHeaderMenu = forwardRef<
                   versionHistory.loading || versionHistory.status === null,
                 saving: versionHistory.saving,
                 enabled: versionHistory.status?.enabled === true,
+                unavailable: versionHistory.unavailable,
                 needsAttention:
                   versionHistory.status?.enabled === true &&
                   (versionHistory.status.state !== 'ready' ||

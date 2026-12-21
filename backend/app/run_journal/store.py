@@ -35,6 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from app.dispatch.sessions import CLI_SESSION_PREFIX, legacy_session_ids
 from app.run_journal.cloud_projection import cloud_event_payload
 from app.run_journal.memory_policy import (
     assert_memory_entry_policy,
@@ -2632,7 +2633,18 @@ class IdempotencyConflictError(RunJournalError):
 
 
 class UnsupportedSchemaVersionError(RunJournalError):
-    pass
+    """The database was written by a newer Eigent than this build."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        found_version: int | None = None,
+        supported_version: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.found_version = found_version
+        self.supported_version = supported_version
 
 
 class OutboxLeaseLostError(RunJournalError):
@@ -2721,14 +2733,55 @@ class SQLiteRunJournal:
             check_same_thread=False,
         )
         self._connection.row_factory = sqlite3.Row
-        with self._lock:
-            self._connection.execute("PRAGMA foreign_keys = ON")
-            self._connection.execute(
-                f"PRAGMA busy_timeout = {busy_timeout_ms}"
-            )
-            self._connection.execute("PRAGMA journal_mode = WAL")
-            self._connection.execute("PRAGMA synchronous = FULL")
-            self._migrate()
+        try:
+            with self._lock:
+                self._connection.execute("PRAGMA foreign_keys = ON")
+                self._connection.execute(
+                    f"PRAGMA busy_timeout = {busy_timeout_ms}"
+                )
+                self._connection.execute("PRAGMA journal_mode = WAL")
+                self._connection.execute("PRAGMA synchronous = FULL")
+                self._migrate()
+                # Legacy CLI Sessions used plain UUIDs. Their Session file
+                # names and local folder bindings predate the first Run.
+                # Use both so deleting the Session file cannot opt a Run in.
+                legacy_ids = legacy_session_ids()
+                self._can_identify_cli_sessions = legacy_ids is not None
+                self._cli_projects = legacy_ids or set()
+                self._cli_projects.update(
+                    row["project_id"]
+                    for row in self._connection.execute(
+                        """SELECT project_id FROM memory_project_scope_bindings
+                           WHERE space_id GLOB 'local-????????????????????'
+                             AND substr(space_id, 7) NOT GLOB '*[^0-9a-f]*'
+                             AND user_id IS NULL"""
+                    )
+                )
+                self._connection.create_function(
+                    "is_cli_project", 1, self._is_cli_project
+                )
+        except BaseException:
+            # A half-opened store must not keep the file open: on Windows an
+            # open handle blocks other processes and builds from using it.
+            self._connection.close()
+            raise
+
+    def _can_claim_uploads(self) -> bool:
+        if not self._can_identify_cli_sessions:
+            # A transient directory error must neither expose older Sessions
+            # nor disable Desktop sync after access is restored.
+            ids = legacy_session_ids()
+            if ids is None:
+                return False
+            self._cli_projects.update(ids)
+            self._can_identify_cli_sessions = True
+        return True
+
+    def _is_cli_project(self, project_id: str) -> bool:
+        return (
+            project_id.startswith(CLI_SESSION_PREFIX)
+            or project_id in self._cli_projects
+        )
 
     def __enter__(self) -> SQLiteRunJournal:
         return self
@@ -9830,6 +9883,22 @@ class SQLiteRunJournal:
             ).fetchall()
             return [self._follow_up_request_from_row(row) for row in rows]
 
+    def get_follow_up_request(
+        self, request_id: str
+    ) -> FollowUpRequestRecord | None:
+        """Return one queued instruction in any state, by its request id."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM follow_up_requests WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()
+            return (
+                self._follow_up_request_from_row(row)
+                if row is not None
+                else None
+            )
+
     def get_follow_up_request_by_source_command_id(
         self, *, source_command_id: str
     ) -> FollowUpRequestRecord | None:
@@ -11731,8 +11800,8 @@ class SQLiteRunJournal:
             )
             return committed[-1]
 
-    @staticmethod
     def _enqueue_artifact_uploads_in_transaction(
+        self,
         connection: sqlite3.Connection,
         *,
         run_id: str,
@@ -11740,6 +11809,8 @@ class SQLiteRunJournal:
         manifest_payload: dict[str, Any],
         created_at: float,
     ) -> None:
+        if self._is_cli_project(project_id):
+            return
         artifacts = manifest_payload.get("artifacts")
         if not isinstance(artifacts, list):
             return
@@ -17076,7 +17147,6 @@ class SQLiteRunJournal:
                     "bounded approval scope requires space, rule id, action, "
                     "and an exact resource matcher"
                 )
-        timestamp = now if now is not None else time.time()
         decision_value = {"decision": decision, **(details or {})}
         decision_json = json.dumps(
             decision_value,
@@ -17142,6 +17212,18 @@ class SQLiteRunJournal:
             if int(approval["version"]) != expected_version:
                 raise OptimisticConcurrencyError(
                     f"approval {approval_id!r} expected version {expected_version}"
+                )
+            # Check after acquiring the write lock, even if the timeout
+            # worker has not yet recorded the expiry. A committed retry
+            # above still returns the original decision.
+            timestamp = now if now is not None else time.time()
+            if (
+                approval["expiry_action"] == "reject"
+                and approval["expires_at"] is not None
+                and timestamp >= approval["expires_at"]
+            ):
+                raise InvalidRunTransitionError(
+                    f"approval {approval_id!r} has expired"
                 )
             run = connection.execute(
                 "SELECT status FROM runs WHERE run_id = ?",
@@ -18904,6 +18986,8 @@ class SQLiteRunJournal:
     ) -> list[ArtifactUploadSyncItem]:
         if limit < 1 or lease_seconds <= 0:
             raise ValueError("artifact upload claim limits must be positive")
+        if not self._can_claim_uploads():
+            return []
         timestamp = now if now is not None else time.time()
         with self._write_transaction() as connection:
             connection.execute(
@@ -18923,6 +19007,7 @@ class SQLiteRunJournal:
                 JOIN runs USING(run_id)
                 WHERE artifact_upload_outbox.status = 'pending'
                   AND artifact_upload_outbox.next_attempt_at <= ?
+                  AND NOT is_cli_project(runs.project_id)
                   AND runs.status IN (
                       'completed', 'failed', 'cancelled', 'timed_out'
                   )
@@ -19091,6 +19176,8 @@ class SQLiteRunJournal:
 
         if max_runs < 1 or batch_size < 1 or lease_seconds <= 0:
             raise ValueError("outbox claim limits and lease must be positive")
+        if not self._can_claim_uploads():
+            return []
         timestamp = now if now is not None else time.time()
         lease_until = timestamp + lease_seconds
         batches: list[RunEventSyncBatch] = []
@@ -19111,6 +19198,7 @@ class SQLiteRunJournal:
                 FROM run_event_sync_outbox AS o
                 JOIN runs AS r ON r.run_id = o.run_id
                 WHERE o.status = 'pending'
+                  AND NOT is_cli_project(r.project_id)
                   AND o.next_attempt_at <= ?
                   AND o.run_sequence = (
                       SELECT MIN(head.run_sequence)
@@ -21177,22 +21265,24 @@ class SQLiteRunJournal:
             event_id=draft.event_id,
             created_at=draft.created_at,
         )
-        connection.execute(
-            """
-            INSERT INTO run_event_sync_outbox(
-                event_id, run_id, run_sequence, status, attempt_count,
-                next_attempt_at, last_error, created_at, updated_at
-            ) VALUES (?, ?, ?, 'pending', 0, ?, NULL, ?, ?)
-            """,
-            (
-                draft.event_id,
-                run_id,
-                sequence,
-                draft.created_at,
-                draft.created_at,
-                draft.created_at,
-            ),
-        )
+        # Local command-line Sessions have no cloud account owner.
+        if not self._is_cli_project(str(run["project_id"])):
+            connection.execute(
+                """
+                INSERT INTO run_event_sync_outbox(
+                    event_id, run_id, run_sequence, status, attempt_count,
+                    next_attempt_at, last_error, created_at, updated_at
+                ) VALUES (?, ?, ?, 'pending', 0, ?, NULL, ?, ?)
+                """,
+                (
+                    draft.event_id,
+                    run_id,
+                    sequence,
+                    draft.created_at,
+                    draft.created_at,
+                    draft.created_at,
+                ),
+            )
         updated = connection.execute(
             """UPDATE runs
             SET version = version + 1,
@@ -21365,7 +21455,9 @@ class SQLiteRunJournal:
         if version > SCHEMA_VERSION:
             raise UnsupportedSchemaVersionError(
                 f"RunJournal schema {version} is newer than supported "
-                f"version {SCHEMA_VERSION}"
+                f"version {SCHEMA_VERSION}",
+                found_version=version,
+                supported_version=SCHEMA_VERSION,
             )
         if version < 1:
             self._connection.executescript(_MIGRATION_V1)

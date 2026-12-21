@@ -1931,3 +1931,98 @@ class TestChatServiceErrorCases:
 
         # Should filter out empty content tasks
         assert len(result) <= 1
+
+
+async def _run_final_plan(sample_chat_data, mock_task_lock, *, auto_start):
+    from app.service.task import ActionDecomposeProgressData, ActionStartData
+
+    options = Chat(**sample_chat_data)
+    request = MagicMock()
+    request.state.hands = None
+    if auto_start is not None:
+        request.state.auto_start_plan = auto_start
+    request.headers = {}
+    mock_task_lock.get_queue = AsyncMock(
+        side_effect=[
+            # The first item is always read as the Task's question.
+            ActionImproveData(
+                action=Action.improve,
+                data=ImprovePayload(question="Write three lines"),
+            ),
+            ActionDecomposeProgressData(
+                data={"project_id": "p", "task_id": "t", "is_final": True}
+            ),
+            ActionStopData(),
+        ]
+    )
+    mock_task_lock.conversation_history = []
+    mock_task_lock.agent_memory_history = []
+    mock_task_lock.memory_summary = ""
+    mock_task_lock.summary_generated = False
+    mock_task_lock.memory_service = None
+    mock_task_lock.run_context = None
+    mock_task_lock.question_agent = MagicMock()
+    with (
+        patch(
+            "app.service.chat_service._activate_improve_admission",
+            new=AsyncMock(return_value=True),
+        ),
+        patch(
+            "app.service.chat_service.question_confirm",
+            new=AsyncMock(return_value=False),
+        ),
+        patch(
+            "app.service.chat_service._answer_simple_question",
+            new=AsyncMock(return_value="answer"),
+        ),
+        patch(
+            "app.service.chat_service.construct_workforce",
+            return_value=(MagicMock(), MagicMock()),
+        ),
+        patch(
+            "app.service.chat_service.delete_task_lock",
+            new=AsyncMock(),
+        ),
+        patch(
+            "app.run_runtime.get_default_run_coordinator",
+            return_value=SimpleNamespace(
+                complete_turn_with_receipt=AsyncMock(return_value=(True, None))
+            ),
+        ),
+    ):
+        responses = [
+            response
+            async for response in step_solve(options, request, mock_task_lock)
+        ]
+    started = [
+        call.args[0]
+        for call in mock_task_lock.put_queue.await_args_list
+        if isinstance(call.args[0], ActionStartData)
+    ]
+    return responses, started
+
+
+@pytest.mark.asyncio
+async def test_brain_started_task_starts_its_final_plan(
+    sample_chat_data, mock_task_lock
+):
+    # eigent run --mode workforce: no app confirms the plan.
+    responses, started = await _run_final_plan(
+        sample_chat_data, mock_task_lock, auto_start=True
+    )
+
+    assert any("to_sub_tasks" in response for response in responses)
+    assert len(started) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auto_start", [None, "1"])
+async def test_app_task_waits_for_the_app_to_start_its_plan(
+    sample_chat_data, mock_task_lock, auto_start
+):
+    responses, started = await _run_final_plan(
+        sample_chat_data, mock_task_lock, auto_start=auto_start
+    )
+
+    assert any("to_sub_tasks" in response for response in responses)
+    assert started == []

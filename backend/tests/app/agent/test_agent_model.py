@@ -324,6 +324,81 @@ class TestAgentFactoryFunctions:
         assert "store" not in model_config
         assert kwargs["url"] == "https://api.openai.com/v1"
 
+    @pytest.mark.parametrize(
+        ("extra_params", "expected_headers"),
+        [
+            ({}, {"x-goog-api-client": "eigent"}),
+            (
+                {"default_headers": {"X-Other": "1"}},
+                {"X-Other": "1", "x-goog-api-client": "eigent"},
+            ),
+            (
+                {"default_headers": {"X-Goog-Api-Client": "custom/1.0"}},
+                {"X-Goog-Api-Client": "custom/1.0"},
+            ),
+        ],
+    )
+    def test_gemini_model_sends_client_header(
+        self, sample_chat_data, extra_params, expected_headers
+    ):
+        """Gemini requests identify the client and keep the caller's headers."""
+        options = Chat(
+            **{
+                **sample_chat_data,
+                "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "model_platform": "gemini",
+                "model_type": "gemini-2.5-flash",
+                "extra_params": extra_params,
+            }
+        )
+
+        from app.service.task import task_locks
+
+        mock_task_lock = MagicMock()
+        task_locks[options.task_id] = mock_task_lock
+        mock_task_lock.put_queue = AsyncMock()
+
+        _m = sys.modules["app.agent.agent_model"]
+        with (
+            patch.object(_m, "ListenChatAgent"),
+            patch.object(_m, "ModelFactory") as mock_model_factory,
+            patch.object(_m, "get_task_lock", return_value=mock_task_lock),
+            patch("asyncio.create_task"),
+        ):
+            mock_model_factory.create.return_value = MagicMock()
+
+            agent_model("TestAgent", "You are helpful", options, [])
+
+        _, kwargs = mock_model_factory.create.call_args
+        assert kwargs["model_platform"] == "gemini"
+        assert kwargs["default_headers"] == expected_headers
+
+    def test_non_gemini_model_does_not_send_gemini_client_header(
+        self, sample_chat_data
+    ):
+        options = Chat(**sample_chat_data)
+
+        from app.service.task import task_locks
+
+        mock_task_lock = MagicMock()
+        task_locks[options.task_id] = mock_task_lock
+        mock_task_lock.put_queue = AsyncMock()
+
+        _m = sys.modules["app.agent.agent_model"]
+        with (
+            patch.object(_m, "ListenChatAgent"),
+            patch.object(_m, "ModelFactory") as mock_model_factory,
+            patch.object(_m, "get_task_lock", return_value=mock_task_lock),
+            patch("asyncio.create_task"),
+        ):
+            mock_model_factory.create.return_value = MagicMock()
+
+            agent_model("TestAgent", "You are helpful", options, [])
+
+        _, kwargs = mock_model_factory.create.call_args
+        assert kwargs["model_platform"] == "openai"
+        assert "default_headers" not in kwargs
+
     def test_explicit_model_config_wins_over_legacy_extra_params(
         self, sample_chat_data
     ):

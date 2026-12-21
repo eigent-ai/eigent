@@ -12,6 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import json
 import logging
 import os
 import uuid
@@ -23,6 +24,7 @@ from camel.toolkits import FileToolkit as BaseFileToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.permission_policy.protected import is_protected_path
 from app.run_context import RunContext
 from app.run_runtime.tool_checkpoint import (
     ToolInvocationNotDispatchedError,
@@ -109,6 +111,123 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
         )
         self.api_task_id = api_task_id
 
+    def _check_path(self, path: str | Path) -> None:
+        if is_protected_path(path, self.working_directory):
+            raise ToolInvocationNotDispatchedError(
+                "Access to protected files is denied."
+            )
+
+    def _resolve_existing_filepath(self, file_path: str) -> Path:
+        # CAMEL uses this for single and batch reads, edits and notebooks.
+        self._check_path(file_path)
+        resolved = super()._resolve_existing_filepath(file_path)
+        self._check_path(resolved)
+        return resolved
+
+    def _resolve_filepath(self, file_path: str) -> Path:
+        self._check_path(file_path)
+        resolved = super()._resolve_filepath(file_path)
+        # CAMEL sanitizes the name and adds .md to extensionless targets.
+        self._check_path(resolved)
+        if not resolved.suffix:
+            self._check_path(resolved.with_suffix(".md"))
+        return resolved
+
+    def _resolve_search_path(self, path: str | None = None) -> Path:
+        self._check_path(path or self.working_directory)
+        root = super()._resolve_search_path(path)
+        self._check_path(root)
+        return root
+
+    def _iter_grep_candidate_files(
+        self, root: Path, glob_pattern: str, file_type: str | None
+    ) -> list[Path]:
+        suffix = f".{file_type.lstrip('.')}".lower() if file_type else None
+        return sorted(
+            item
+            for item in root.rglob(glob_pattern)
+            if (not suffix or item.suffix.lower() == suffix)
+            and not is_protected_path(item)
+            and item.is_file()
+        )
+
+    def glob_files(
+        self, pattern: str, path: str | None = None
+    ) -> list[str] | str:
+        try:
+            root = self._resolve_search_path(path)
+            if not root.exists():
+                return self._tool_error(f"Search path does not exist: {root}")
+            matches = [
+                item
+                for item in root.glob(pattern)
+                if not is_protected_path(item) and item.is_file()
+            ]
+            matches.sort(
+                key=lambda item: (item.stat().st_mtime, str(item)),
+                reverse=True,
+            )
+            return [str(item.resolve()) for item in matches]
+        except (OSError, ValueError, RuntimeError) as exc:
+            return self._tool_error(f"Glob search failed: {exc}")
+
+    def search_files(
+        self,
+        pattern: str,
+        file_types: list[str] | None = None,
+        file_pattern: str | None = None,
+        path: str | None = None,
+    ) -> str:
+        # CAMEL's substring search reads every rglob result directly. Keep
+        # its JSON shape but exclude protected candidates before opening.
+        try:
+            root = self._resolve_search_path(path)
+            if not root.is_dir():
+                return json.dumps({"error": f"Invalid search path: {root}"})
+            if file_pattern:
+                patterns = [file_pattern]
+            else:
+                extensions = ["md"] if file_types is None else file_types
+                types = sorted(
+                    {kind.lstrip(".") for kind in extensions} - {""}
+                )
+                patterns = [f"*.{kind}" for kind in types]
+            matches = []
+            searched = 0
+            needle = pattern.lower()
+            for glob in patterns:
+                for item in self._iter_grep_candidate_files(root, glob, None):
+                    searched += 1
+                    try:
+                        lines = item.read_text(
+                            encoding=self.default_encoding
+                        ).splitlines()
+                    except (OSError, UnicodeError):
+                        continue
+                    for number, line in enumerate(lines, start=1):
+                        if needle in line.lower():
+                            matches.append(
+                                {
+                                    "file": str(item.relative_to(root)),
+                                    "line": number,
+                                    "content": line.strip(),
+                                }
+                            )
+            result = {
+                "pattern": pattern,
+                "searched_path": str(root),
+                "matches": matches,
+                "total_matches": len(matches),
+                "files_searched": searched,
+            }
+            if file_pattern:
+                result["file_pattern"] = file_pattern
+            else:
+                result["file_types"] = types or ["md"]
+            return json.dumps(result, indent=2)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return json.dumps({"error": f"Error during file search: {exc}"})
+
     def _prepare_file_write(
         self,
         mutation_service,
@@ -186,6 +305,7 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
         if resolved is None:
             return None
         rel_path, target_path = resolved
+        self._check_path(target_path)
         if not should_record_overlay(context, target_path):
             return None
         return OverlayWriteContext(context, rel_path, target_path)
@@ -226,6 +346,7 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
         Returns:
             str: A message indicating success or error details.
         """
+        self._check_path(filename)
         if title is None:
             # Models often fill only the status-message title; the document
             # title is cosmetic, so its absence must not fail the write.
@@ -321,6 +442,7 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
         exact-path mutation used by ``write_to_file`` instead.
         """
 
+        self._check_path(file_path)
         run_context = run_context_for_task(self.api_task_id)
         prepared_write = None
         relative_path = None

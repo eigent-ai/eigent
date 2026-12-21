@@ -80,10 +80,10 @@ def test_format_args_with_kwargs():
 def test_format_args_with_both():
     """Format both positional and keyword arguments."""
     args = ("self", "pos_arg")
-    kwargs = {"key": "value"}
+    kwargs = {"name": "value"}
     result = _format_args(args, kwargs, None)
     assert "'pos_arg'" in result
-    assert "key='value'" in result
+    assert "name='value'" in result
 
 
 @pytest.mark.unit

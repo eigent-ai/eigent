@@ -239,6 +239,69 @@ class WorkspaceStore:
             else None
         )
 
+    def desktop_bindings_for_folder(
+        self, folder: Path
+    ) -> list[tuple[str, WorkspaceBinding, bool]]:
+        """Find matching account bindings, including stale directory identities."""
+        fingerprint = _folder_fingerprint(folder)
+        directory = workspace_state_root("")
+        matches = []
+        complete = True
+        # An unreadable account or binding cannot establish that a grant
+        # is unique. Avoid glob(), which can silently ignore IO errors.
+        try:
+            for account in directory.iterdir():
+                owner = account.name.removeprefix("user_")
+                if (
+                    not account.name.startswith("user_")
+                    or not owner.isdecimal()
+                ):
+                    continue
+                spaces = account / "spaces"
+                if account.is_symlink() or spaces.is_symlink():
+                    complete = False
+                    continue
+                try:
+                    paths = list(spaces.iterdir())
+                except FileNotFoundError:
+                    continue
+                for path in paths:
+                    if path.suffix != ".json":
+                        continue
+                    if path.is_symlink():
+                        complete = False
+                        continue
+                    binding = self.get_canonical_binding(owner, path.stem)
+                    if binding is None or not isinstance(
+                        binding.workspace_root, str
+                    ):
+                        complete = False
+                        continue
+                    if not _same_workspace_path(
+                        binding.workspace_root, str(folder)
+                    ):
+                        continue
+                    matches.append((owner, binding))
+        except (OSError, ValueError):
+            complete = False
+
+        def verified(binding: WorkspaceBinding) -> bool:
+            original = binding.root_fingerprint
+            return (
+                complete
+                and not directory.is_symlink()
+                and isinstance(original, dict)
+                and bool(fingerprint["inode"])
+                and all(
+                    fingerprint[key] == original.get(key)
+                    for key in ("kind", "path", "device", "inode")
+                )
+            )
+
+        return [
+            (owner, binding, verified(binding)) for owner, binding in matches
+        ]
+
     def _state_roots(
         self, email: str, user_id: str | int | None = None
     ) -> tuple[Path, ...]:

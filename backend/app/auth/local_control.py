@@ -5,13 +5,21 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 from fastapi import HTTPException, Request
 
 from app.auth.brain_auth import (
     get_brain_auth_context,
     get_brain_auth_provider,
+)
+from app.auth.cli_access import (
+    CLI_SCOPES,
+    CLI_TOKEN_HEADER,
+    cli_scope_enabled,
+    current_cli_token,
 )
 from app.auth.interface import NoneAuth
 
@@ -116,7 +124,24 @@ def _authorize_desktop_renderer(
 async def require_local_control_principal(
     request: Request,
 ) -> LocalControlPrincipal:
-    """Authorize the renderer capability or an authenticated remote Brain user."""
+    """Authorize the renderer capability or an authenticated remote Brain user.
+
+    Routes that declared ``allow_cli_token`` also accept the CLI token.
+    """
+
+    endpoint = request.scope.get("endpoint")
+    if cli_operation_allowed(endpoint):
+        principal = _authorize_cli_token(request)
+        if principal is not None:
+            if not cli_scope_enabled(endpoint.__eigent_cli_scope__):
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "cli_scope_required",
+                        "message": "This command is disabled by EIGENT_CLI_SCOPES.",
+                    },
+                )
+            return principal
 
     principal = _authorize_desktop_renderer(request)
     if principal is not None:
@@ -146,6 +171,66 @@ async def require_local_control_principal(
     )
     request.state.local_control_principal = principal
     return principal
+
+
+def _authorize_cli_token(request: Request) -> LocalControlPrincipal | None:
+    """Authorize the opt-in ``eigent`` CLI token, if one was presented.
+
+    Returns None when the request carries no CLI token, so other credentials
+    are checked as before. A presented token never falls through: it is
+    either valid or the request is refused.
+    """
+
+    presented = request.headers.get(CLI_TOKEN_HEADER)
+    if presented is None:
+        return None
+    expected = current_cli_token()
+    if not expected:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "cli_access_disabled",
+                "message": "CLI access is turned off.",
+            },
+        )
+    if not _is_loopback(getattr(request.client, "host", None)):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "local_control_loopback_required",
+                "message": "CLI access only accepts loopback clients.",
+            },
+        )
+    if not hmac.compare_digest(presented.encode(), expected.encode()):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "cli_token_invalid",
+                "message": "The CLI token does not match this Eigent.",
+            },
+        )
+    principal = LocalControlPrincipal(kind="cli", user_id="local")
+    request.state.local_control_principal = principal
+    return principal
+
+
+_Endpoint = TypeVar("_Endpoint", bound=Callable)
+
+
+def allow_cli_token(scope: str) -> Callable[[_Endpoint], _Endpoint]:
+    """Assign a single operation to a supported command-line grant."""
+    if scope not in CLI_SCOPES:
+        raise ValueError("Unknown command line access scope")
+
+    def decorate(endpoint: _Endpoint) -> _Endpoint:
+        endpoint.__eigent_cli_scope__ = scope  # type: ignore[attr-defined]
+        return endpoint
+
+    return decorate
+
+
+def cli_operation_allowed(endpoint: object) -> bool:
+    return getattr(endpoint, "__eigent_cli_scope__", None) in CLI_SCOPES
 
 
 async def require_local_control_if_configured(request: Request) -> None:

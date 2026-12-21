@@ -179,7 +179,31 @@ class TestChatController:
 
         assert mock_request.state.cdp_url == "http://127.0.0.1:9444"
         assert mock_request.state.browser_port == 9444
-        mock_external_launcher.assert_called_once_with(9222)
+        mock_external_launcher.assert_called_once_with(9222, launch=False)
+
+    @pytest.mark.asyncio
+    async def test_standalone_brain_opens_no_browser_when_a_task_starts(
+        self, mock_request
+    ):
+        # Chrome opens at the Task's first browser action instead.
+        mock_request.state = SimpleNamespace()
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch(
+                "app.controller.chat_controller.is_cdp_url_available",
+                return_value=False,
+            ),
+            patch(
+                "app.controller.chat_controller.ensure_cdp_browser_endpoint",
+                return_value=None,
+            ) as mock_external_launcher,
+        ):
+            assert await _prepare_browser_for_request(mock_request, 9222)
+
+        mock_external_launcher.assert_called_once_with(9222, launch=False)
+        assert mock_request.state.browser_available is True
+        assert mock_request.state.cdp_url is None
+        assert mock_request.state.browser_port == 9222
 
     @pytest.mark.asyncio
     async def test_post_chat_endpoint_success(
@@ -1441,7 +1465,11 @@ class TestChatController:
             ),
             patch.dict(
                 os.environ,
-                {"EIGENT_CDP_URL": "http://127.0.0.1:9222"},
+                {
+                    "EIGENT_CDP_URL": "http://127.0.0.1:9222",
+                    # Otherwise Chrome opens at the first browser action.
+                    "EIGENT_BRAIN_LAUNCH_BROWSER": "false",
+                },
                 clear=True,
             ),
         ):

@@ -42,7 +42,8 @@ ChatBox
         ├── BoxHeader
         ├── ControlInputRouter
         │   ├── InputBox
-        │   │   └── RichChatInput
+        │   │   └── RichChatInput (text with inline #skill, @connector
+        │   │       and [file] chips)
         │   └── approval / selection / form / feedback / blocked controls
         └── BoxFooter
             ├── project mode
@@ -72,6 +73,9 @@ ChatBox/
     ├── ControlInput.tsx
     ├── InputBox.tsx
     ├── RichChatInput.tsx
+    ├── fileChipHtml.tsx
+    ├── useInlineFileChips.ts
+    ├── useInlineFileTokens.ts
     ├── BoxHeader.tsx
     ├── BoxFooter.tsx
     ├── QueuedBox.tsx

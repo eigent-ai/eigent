@@ -13,15 +13,21 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import logging
+from types import SimpleNamespace
 from typing import Literal
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from app.auth import require_local_control_if_configured
+from app.component.device_settings import refresh_connector_values
 from app.component.environment import sanitize_env_path, set_user_env_path
 from app.model.chat import NewAgent, UpdateData
+from app.model.local_model_configuration import (
+    LocalModelConfigurationError,
+    apply_local_model_configurations,
+)
 from app.service.task import (
     Action,
     ActionNewAgent,
@@ -46,17 +52,6 @@ def _queue_action_from_worker(task_lock, action, description: str) -> None:
         timeout=5.0,
         description=description,
     )
-
-
-@router.post("/v1/tasks", name="dispatch task placeholder")
-def create_dispatch_task():
-    return Response(status_code=501, content="Not implemented yet")
-
-
-@router.get("/v1/tasks/{task_id}", name="dispatch task status placeholder")
-def get_dispatch_task(task_id: str):
-    _ = task_id
-    return Response(status_code=501, content="Not implemented yet")
 
 
 @router.post("/task/{id}/start", name="start task")
@@ -145,6 +140,18 @@ def add_agent(id: str, data: NewAgent):
             "has_custom_model_config": data.custom_model_config is not None,
         },
     )
+    try:
+        # A model saved on this device arrives as a reference; read its key
+        # from the desktop app for this agent only.
+        apply_local_model_configurations(
+            SimpleNamespace(model_credential=None, new_agents=[data])
+        )
+    except LocalModelConfigurationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from None
+    refresh_connector_values(data.device_account)
     # Set user-specific environment path for this thread
     set_user_env_path(data.env_path)
     # Load environment with validated path

@@ -23,6 +23,7 @@ import {
 import { shouldExposeBuiltInConnector } from '@/lib/builtInConnectorPolicy';
 import { rememberConnectorChipIcon } from '@/lib/connectorChipIcon';
 import { integrationLeadingIconUrl } from '@/lib/connectorIcons';
+import { listToolServers } from '@/lib/deviceSettings';
 import { connectorNameToToken } from '@/lib/richText';
 import { skillNameToDirName } from '@/lib/skillToolkit';
 import { cn } from '@/lib/utils';
@@ -82,8 +83,8 @@ function useSkillItems(): ContextItem[] {
 /**
  * Connected connectors only, matching the Connectors page sidebar: connected
  * hosted connectors (when the Connector Gateway is enabled), connected built-in
- * integrations (`/api/v1/config/info` + configs), and the user's enabled MCPs
- * (`/api/v1/mcp/users`), in that order.
+ * integrations (`/api/v1/config/info` + the settings saved on this device),
+ * and the user's enabled tool servers, in that order.
  */
 function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
   const [builtInItems, setBuiltInItems] = useState<IntegrationItem[]>([]);
@@ -111,7 +112,7 @@ function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
     let cancelled = false;
     Promise.allSettled([
       proxyFetchGet('/api/v1/config/info'),
-      proxyFetchGet('/api/v1/mcp/users'),
+      listToolServers(),
     ])
       .then(([infoRes, usersRes]) => {
         if (cancelled) return;
@@ -133,11 +134,8 @@ function useConnectorItems(): { items: ContextItem[]; loading: boolean } {
           );
         }
         if (usersRes.status === 'fulfilled') {
-          const list = Array.isArray(usersRes.value)
-            ? usersRes.value
-            : (usersRes.value?.items ?? []);
           setMcpItems(
-            list
+            usersRes.value
               .filter((item: { status?: number }) => Number(item.status) === 1)
               .map((item: { id: number; mcp_name: string }) => ({
                 id: `mcp-${item.id}`,
@@ -505,27 +503,25 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       !(connectors.loading && connectors.items.length === 0);
 
     return (
-      <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-x border-y border-solid border-ds-hairline-default-default bg-ds-neutral-subtle-default">
-        <div
-          id={listId}
-          role="listbox"
-          aria-label={t('chat.input-add-context')}
-          className="scrollbar-always-visible flex max-h-[240px] flex-col gap-1 overflow-y-auto p-1"
-        >
-          {uploadRows.map(renderRow)}
-          {renderSection('skills', t('chat.input-attach-skills'), skillSection)}
-          {renderSection(
-            'connectors',
-            t('chat.input-attach-connectors'),
-            connectorSection,
-            connectorsLoading && !needle
-          )}
-          {noMatches && (
-            <div className="px-2 py-2 text-ds-text-meta text-ds-ink-muted-default">
-              {t('chat.input-context-no-matches', { query: query.trim() })}
-            </div>
-          )}
-        </div>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label={t('chat.input-add-context')}
+        className="scrollbar-always-visible flex max-h-[240px] flex-col gap-1 overflow-y-auto p-1"
+      >
+        {uploadRows.map(renderRow)}
+        {renderSection('skills', t('chat.input-attach-skills'), skillSection)}
+        {renderSection(
+          'connectors',
+          t('chat.input-attach-connectors'),
+          connectorSection,
+          connectorsLoading && !needle
+        )}
+        {noMatches && (
+          <div className="px-2 py-2 text-ds-text-meta text-ds-ink-muted-default">
+            {t('chat.input-context-no-matches', { query: query.trim() })}
+          </div>
+        )}
       </div>
     );
   }

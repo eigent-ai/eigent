@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { Input } from '@/components/ui/input';
+import { SAVED_VALUE_MARKER } from '@/lib/deviceSettings';
 import {
   hasRemoteSubAgentSettings,
   remoteSubAgentProviderDefinition,
@@ -78,7 +79,9 @@ export function SubAgentConfigurationDialog({
 }: Props) {
   const { t } = useTranslation();
   const definition = remoteSubAgentProviderDefinition(form.provider);
-  const [apiKey, setApiKey] = useState(form.apiKey);
+  // A key that is already saved is not shown: an empty field keeps it.
+  const hasSavedKey = form.apiKey === SAVED_VALUE_MARKER;
+  const [apiKey, setApiKey] = useState(hasSavedKey ? '' : form.apiKey);
   const [baseUrl, setBaseUrl] = useState(form.baseUrl);
   const [agentName, setAgentName] = useState(form.agentName);
   const [environmentId, setEnvironmentId] = useState(form.environmentId);
@@ -111,7 +114,7 @@ export function SubAgentConfigurationDialog({
     const next: RemoteSubAgentFormState = {
       ...form,
       enabled: form.enabled || enableOnSave,
-      apiKey,
+      apiKey: apiKey.trim() || (hasSavedKey ? SAVED_VALUE_MARKER : ''),
       baseUrl,
       agentName,
       environmentId,
@@ -195,7 +198,11 @@ export function SubAgentConfigurationDialog({
                     type={showKey ? 'text' : 'password'}
                     autoComplete="off"
                     value={apiKey}
-                    placeholder={t('setting.enter-your-api-key')}
+                    placeholder={t(
+                      hasSavedKey
+                        ? 'setting.model-list.key-saved-placeholder'
+                        : 'setting.enter-your-api-key'
+                    )}
                     aria-describedby={describedBy}
                     onChange={(event) => setApiKey(event.target.value)}
                   />

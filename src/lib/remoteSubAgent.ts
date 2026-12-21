@@ -267,7 +267,7 @@ export function toRemoteSubAgentRuntimeConfig(
 
 /**
  * Runtime settings for the provider that is switched on. Only one provider
- * is enabled at a time; the server turns the others off when one is enabled.
+ * is enabled at a time; saving one as enabled turns the others off.
  */
 export function enabledRemoteSubAgentRuntimeConfig(
   providers: any[]

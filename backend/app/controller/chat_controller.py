@@ -35,6 +35,10 @@ from app.auth import (
 )
 from app.auth.local_control import LocalControlPrincipal
 from app.component import code
+from app.component.device_settings import (
+    fill_search_settings,
+    refresh_connector_values,
+)
 from app.component.environment import env, sanitize_env_path, set_user_env_path
 from app.exception.exception import UserException
 from app.model.chat import (
@@ -48,6 +52,10 @@ from app.model.chat import (
     Status,
     SupplementChat,
     sse_json,
+)
+from app.model.local_model_configuration import (
+    LocalModelConfigurationError,
+    apply_local_model_configurations,
 )
 from app.model.model_platform import canonical_model_platform
 from app.run_context import (
@@ -103,6 +111,7 @@ from app.utils.browser_launcher import (
     ensure_cdp_browser_endpoint,
     has_eigent_embedded_browser_target,
     is_cdp_url_available,
+    launches_browser,
     normalize_cdp_url,
 )
 from app.utils.cdp_browser_state import (
@@ -1028,7 +1037,13 @@ async def _prepare_browser_for_request(
         return True
 
     try:
-        endpoint = await asyncio.to_thread(ensure_cdp_browser_endpoint, port)
+        # Use a browser that is already up. Otherwise Chrome opens at the
+        # Task's first browser action (HybridBrowserToolkit), so a Task that
+        # never browses opens no window, and the toolkit gets the port
+        # Chrome really took instead of the one asked for here.
+        endpoint = await asyncio.to_thread(
+            ensure_cdp_browser_endpoint, port, launch=False
+        )
     except Exception as e:
         chat_logger.warning(
             "Could not ensure CDP browser for web mode",
@@ -1046,6 +1061,13 @@ async def _prepare_browser_for_request(
             request.state.browser_available = True
             request.state.cdp_url = endpoint
             request.state.browser_port = selected_port
+        return True
+
+    if launches_browser():
+        if request is not None:
+            request.state.browser_available = True
+            request.state.cdp_url = None
+            request.state.browser_port = port
         return True
 
     chat_logger.warning(
@@ -1127,7 +1149,11 @@ def _build_run_context(
     )
     credential_sources = {
         "model": data.auth_source
-        or ("request_api_key" if data.api_key else "none"),
+        or (
+            "device_model_configuration"
+            if data.model_credential is not None
+            else ("request_api_key" if data.api_key else "none")
+        ),
         "cloud": "request_api_key" if data.is_cloud() else "none",
         "search": "request_search_config" if data.search_config else "none",
     }
@@ -1151,7 +1177,7 @@ def _build_run_context(
         cloud_api_key=data.api_key if data.is_cloud() else None,
         server_url=data.server_url,
         auth_header=auth_header,
-        search_config=data.search_config or {},
+        search_config=fill_search_settings(data.search_config),
         extra_env={
             "baseSnapshotId": frozen_dirs.base_snapshot_id or "",
         },
@@ -2077,6 +2103,19 @@ async def start_chat_stream(data: Chat, request: Request):
 )
 async def post(data: Chat, request: Request):
     from app.workspace_config.models import WorkspaceModelSelectionChangedError
+
+    try:
+        # A model saved on this device arrives as a reference. Its key is read
+        # from the desktop app here and stays in memory for this run.
+        await asyncio.to_thread(apply_local_model_configurations, data)
+    except LocalModelConfigurationError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from None
+
+    # Connector settings saved on this device are read for this run.
+    await asyncio.to_thread(refresh_connector_values, data.device_account)
 
     try:
         stream = await start_chat_stream(data, request)

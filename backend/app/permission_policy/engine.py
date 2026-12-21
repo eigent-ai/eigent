@@ -73,7 +73,9 @@ _AUTO_REVIEW_ELIGIBLE_OPERATIONS = frozenset(
 _PLATFORM_HARD_DENY_OPERATIONS = frozenset(
     {"permission.rule.create", "permission.profile.modify"}
 )
-_PLATFORM_HARD_DENY_RISK_TAGS = frozenset({"policy_control_plane"})
+_PLATFORM_HARD_DENY_RISK_TAGS = frozenset(
+    {"policy_control_plane", "protected_resource"}
+)
 
 
 class PermissionPolicyEngine:

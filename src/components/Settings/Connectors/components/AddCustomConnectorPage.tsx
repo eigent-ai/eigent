@@ -12,17 +12,17 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { mcpInstall, mcpRemove } from '@/api/brain';
-import {
-  proxyFetchDelete,
-  proxyFetchGet,
-  proxyFetchPost,
-  proxyFetchPut,
-} from '@/api/http';
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  removeToolServer,
+  saveToolServer,
+  TOOL_SERVER_LOCAL,
+  TOOL_SERVER_REMOTE,
+  type ToolServerView,
+} from '@/lib/deviceSettings';
 import { ensureMonacoWorkers } from '@/lib/monacoWorkers';
 import loader from '@monaco-editor/loader';
 import MonacoEditor from '@monaco-editor/react';
@@ -124,42 +124,51 @@ export default function AddCustomConnectorPage({
           throw new Error(t('connectors.already-exists', { name: duplicate }));
         }
 
-        const response = await proxyFetchPost(
-          '/api/v1/mcp/import/local',
-          parsed
-        );
-        if (response?.detail) throw new Error(String(response.detail));
-        const installedNames: string[] = [];
+        const saved: ToolServerView[] = [];
         try {
           for (const [name, config] of Object.entries(parsed.mcpServers)) {
-            await mcpInstall(name, config);
-            installedNames.push(name);
+            const remote =
+              typeof config?.url === 'string' && config.url.trim() !== '';
+            saved.push(
+              await saveToolServer({
+                mcp_name: name,
+                mcp_desc:
+                  typeof config?.description === 'string'
+                    ? config.description
+                    : '',
+                type: remote ? TOOL_SERVER_REMOTE : TOOL_SERVER_LOCAL,
+                ...(remote
+                  ? { server_url: String(config.url).trim() }
+                  : {
+                      command:
+                        typeof config?.command === 'string'
+                          ? config.command
+                          : '',
+                      args: Array.isArray(config?.args)
+                        ? config.args.map(String)
+                        : [],
+                      env:
+                        config?.env && typeof config.env === 'object'
+                          ? Object.fromEntries(
+                              Object.entries(config.env).map(([key, value]) => [
+                                key,
+                                String(value),
+                              ])
+                            )
+                          : {},
+                    }),
+              })
+            );
           }
         } catch (installError) {
-          // The import already created DB records; remove them so a retry
-          // does not fail the duplicate-name check. Cleanup is best-effort.
-          for (const name of installedNames) {
+          // Remove what was already saved, so a retry does not fail the
+          // duplicate-name check. Cleanup is best-effort.
+          for (const server of saved) {
             try {
-              await mcpRemove(name);
+              await removeToolServer(server);
             } catch {
               // Preserve the install error.
             }
-          }
-          try {
-            const users = await proxyFetchGet('/api/v1/mcp/users');
-            const rows: MCPUserItem[] = Array.isArray(users)
-              ? users
-              : Array.isArray(users?.items)
-                ? users.items
-                : [];
-            const lowerNames = new Set(names.map((n) => n.toLowerCase()));
-            for (const row of rows) {
-              if (lowerNames.has((row.mcp_name || '').toLowerCase())) {
-                await proxyFetchDelete(`/api/v1/mcp/users/${row.id}`);
-              }
-            }
-          } catch {
-            // Preserve the install error.
           }
           throw installError;
         }
@@ -189,38 +198,12 @@ export default function AddCustomConnectorPage({
         throw new Error(t('connectors.remote-url-protocol'));
       }
 
-      const response = await proxyFetchPost('/api/v1/mcp/import/remote', {
-        server_name: name,
+      await saveToolServer({
+        mcp_name: name,
+        mcp_desc: name,
+        type: TOOL_SERVER_REMOTE,
         server_url: url,
       });
-      if (response?.detail) throw new Error(String(response.detail));
-      const importedId = Number(response?.mcp_user?.id);
-      if (!Number.isInteger(importedId) || importedId <= 0) {
-        throw new Error(t('connectors.remote-missing-id'));
-      }
-      try {
-        await proxyFetchPut(`/api/v1/mcp/users/${importedId}`, {
-          mcp_key: name,
-          mcp_desc: name,
-        });
-      } catch (error) {
-        try {
-          await proxyFetchDelete(`/api/v1/mcp/users/${importedId}`);
-        } catch {
-          // Preserve the update error; cleanup is best-effort.
-        }
-        throw error;
-      }
-      try {
-        await mcpInstall(name, { url });
-      } catch (installError) {
-        try {
-          await proxyFetchDelete(`/api/v1/mcp/users/${importedId}`);
-        } catch {
-          // Preserve the runtime install error; cleanup is best-effort.
-        }
-        throw installError;
-      }
       toast.success(t('connectors.installed-toast', { name }));
       await onInstalled({ source: 'custom', key: name });
       closePage();

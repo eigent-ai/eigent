@@ -15,24 +15,39 @@
 import SubAgents from '@/components/Settings/SubAgents';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const SAVED = '[saved on this device]';
+const ACCOUNT =
+  'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
-  post: vi.fn(),
-  put: vi.fn(),
+  save: vi.fn(),
   remove: vi.fn(),
+  account: vi.fn(),
+  serverGet: vi.fn(),
+  serverPost: vi.fn(),
+  serverPut: vi.fn(),
+  serverDelete: vi.fn(),
   validate: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
 
 vi.mock('@/api/http', () => ({
-  proxyFetchGet: mocks.get,
-  proxyFetchPost: mocks.post,
-  proxyFetchPut: mocks.put,
-  proxyFetchDelete: mocks.remove,
+  proxyFetchGet: mocks.serverGet,
+  proxyFetchPost: mocks.serverPost,
+  proxyFetchPut: mocks.serverPut,
+  proxyFetchDelete: mocks.serverDelete,
   fetchPost: mocks.validate,
+}));
+vi.mock('@/lib/deviceSettings', () => ({
+  SAVED_VALUE_MARKER: '[saved on this device]',
+  listSubAgentProviders: mocks.get,
+  saveSubAgentProvider: mocks.save,
+  removeSubAgentProvider: mocks.remove,
+  deviceAccount: mocks.account,
 }));
 vi.mock('sonner', () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
@@ -46,7 +61,7 @@ const geminiRecord = {
   id: 1,
   provider_name: 'gemini_agents',
   enabled: true,
-  api_key: 'gemini-key',
+  api_key: SAVED,
   endpoint_url: 'https://generativelanguage.googleapis.com/v1beta',
   agent_name: 'gemini-agent',
   config: { max_wall_time_seconds: 900, poll_interval_seconds: 5 },
@@ -56,7 +71,7 @@ const modelarkRecord = {
   id: 2,
   provider_name: 'modelark_agents',
   enabled: false,
-  api_key: 'ark-key',
+  api_key: SAVED,
   endpoint_url: 'https://ark.ap-southeast.bytepluses.com/api/v3',
   agent_name: 'agent-1',
   config: { max_wall_time_seconds: 900, environment_id: 'env-1' },
@@ -80,9 +95,19 @@ describe('Settings → Sub-agents', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.validate.mockResolvedValue({ is_valid: true, message: 'ok' });
-    mocks.post.mockResolvedValue({});
-    mocks.put.mockResolvedValue({});
-    mocks.remove.mockResolvedValue({});
+    mocks.save.mockResolvedValue(undefined);
+    mocks.remove.mockResolvedValue(undefined);
+    mocks.account.mockResolvedValue(ACCOUNT);
+  });
+
+  afterEach(() => {
+    // Nothing on this page reads from or writes to the server.
+    [
+      mocks.serverGet,
+      mocks.serverPost,
+      mocks.serverPut,
+      mocks.serverDelete,
+    ].forEach((mock) => expect(mock).not.toHaveBeenCalled());
   });
 
   it('lists both providers with their status', async () => {
@@ -103,9 +128,7 @@ describe('Settings → Sub-agents', () => {
         name: 'Use ModelArk Managed Agents',
       })
     ).not.toBeChecked();
-    expect(mocks.get).toHaveBeenCalledWith(
-      '/api/v1/remote-sub-agent-providers'
-    );
+    expect(mocks.get).toHaveBeenCalled();
   });
 
   it('opens setup instead of switching on a provider with no settings', async () => {
@@ -121,8 +144,7 @@ describe('Settings → Sub-agents', () => {
         name: 'Set up ModelArk Managed Agents',
       })
     ).toBeInTheDocument();
-    expect(mocks.post).not.toHaveBeenCalled();
-    expect(mocks.put).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('checks and saves ModelArk settings with the environment ID', async () => {
@@ -165,19 +187,16 @@ describe('Settings → Sub-agents', () => {
       base_url: 'https://ark.ap-southeast.bytepluses.com/api/v3',
       agent_name: 'agent-1',
       environment_id: 'env-1',
+      device_account: ACCOUNT,
     });
-    expect(mocks.post).toHaveBeenCalledWith(
-      '/api/v1/remote-sub-agent-providers',
-      {
-        provider_name: 'modelark_agents',
-        enabled: true,
-        api_key: 'ark-key',
-        endpoint_url: 'https://ark.ap-southeast.bytepluses.com/api/v3',
-        agent_name: 'agent-1',
-        model_name: '',
-        config: { max_wall_time_seconds: 900, environment_id: 'env-1' },
-      }
-    );
+    expect(mocks.save).toHaveBeenCalledWith({
+      provider_name: 'modelark_agents',
+      enabled: true,
+      api_key: 'ark-key',
+      endpoint_url: 'https://ark.ap-southeast.bytepluses.com/api/v3',
+      agent_name: 'agent-1',
+      config: { max_wall_time_seconds: 900, environment_id: 'env-1' },
+    });
     expect(
       await within(section('ModelArk Managed Agents')).findByText('In use')
     ).toBeInTheDocument();
@@ -198,8 +217,32 @@ describe('Settings → Sub-agents', () => {
     await user.type(within(dialog).getByLabelText('Environment ID'), 'env-1');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(mocks.post).toHaveBeenCalled());
-    expect(mocks.post.mock.calls[0][1]).toMatchObject({ enabled: false });
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({ enabled: false });
+  });
+
+  it('keeps a saved key out of the form and sends a marker in its place', async () => {
+    const user = userEvent.setup();
+    await renderPage([modelarkRecord]);
+
+    await user.click(
+      within(section('ModelArk Managed Agents')).getByRole('button', {
+        name: 'Edit',
+      })
+    );
+    const dialog = await screen.findByRole('dialog');
+    const keyField = within(dialog).getByLabelText('API key');
+    expect(keyField).toHaveValue('');
+    expect(keyField).toHaveAttribute(
+      'placeholder',
+      'Saved on this device. Enter a new key to replace it.'
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.validate.mock.calls[0][1]).toMatchObject({ api_key: SAVED });
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({ api_key: SAVED });
   });
 
   it('keeps the dialog open with the provider message when the check fails', async () => {
@@ -227,7 +270,7 @@ describe('Settings → Sub-agents', () => {
         "ModelArk environment 'env-x' was not found."
       )
     ).toBeInTheDocument();
-    expect(mocks.put).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -244,9 +287,11 @@ describe('Settings → Sub-agents', () => {
     );
 
     await waitFor(() =>
-      expect(mocks.put).toHaveBeenCalledWith(
-        '/api/v1/remote-sub-agent-providers/2',
-        expect.objectContaining({ enabled: true })
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider_name: 'modelark_agents',
+          enabled: true,
+        })
       )
     );
     expect(mocks.validate).toHaveBeenCalledWith(
@@ -271,9 +316,11 @@ describe('Settings → Sub-agents', () => {
     await user.click(within(section('Gemini Agents API')).getByRole('switch'));
 
     await waitFor(() =>
-      expect(mocks.put).toHaveBeenCalledWith(
-        '/api/v1/remote-sub-agent-providers/1',
-        expect.objectContaining({ enabled: false })
+      expect(mocks.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider_name: 'gemini_agents',
+          enabled: false,
+        })
       )
     );
     expect(mocks.validate).not.toHaveBeenCalled();
@@ -296,9 +343,7 @@ describe('Settings → Sub-agents', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
     await waitFor(() =>
-      expect(mocks.remove).toHaveBeenCalledWith(
-        '/api/v1/remote-sub-agent-providers/2'
-      )
+      expect(mocks.remove).toHaveBeenCalledWith('modelark_agents')
     );
     expect(
       await within(section('ModelArk Managed Agents')).findByText(

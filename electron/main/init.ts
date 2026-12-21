@@ -22,8 +22,14 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
+import {
+  backendExitMessage,
+  lastPythonException,
+} from './utils/backendStartupError';
+import { writeCliLauncher } from './utils/cliLauncher';
 import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
 import {
+  ensureBackendVenvAtUserPath,
   ensureTerminalVenvAtUserPath,
   findNodejsWheelBinPath,
   findNodejsWheelNpmPath,
@@ -203,6 +209,9 @@ export async function startBackend(
   const backendPath = getBackendPath();
   const userData = app.getPath('userData');
   const currentVersion = app.getVersion();
+  // On the first launch of a version this copies the bundled runtime to
+  // ~/.eigent/venvs. It takes a while, so wait for it without blocking.
+  await ensureBackendVenvAtUserPath(currentVersion);
   const venvPath = getVenvPath(currentVersion);
   console.log('userData', userData);
   console.log('Using venv path:', venvPath);
@@ -322,7 +331,7 @@ export async function startBackend(
   );
 
   // Ensure prebuilt terminal venv is copied to ~/.eigent/venvs for terminal toolkit
-  ensureTerminalVenvAtUserPath(currentVersion);
+  await ensureTerminalVenvAtUserPath(currentVersion);
 
   // Add nodejs-wheel paths for browser toolkit (needs npm, npx, and node)
   const npmWrapperDir = findNodejsWheelNpmPath(venvPath);
@@ -349,6 +358,7 @@ export async function startBackend(
     ...proxyEnv,
     SERVER_URL: serverUrl,
     EIGENT_RUNTIME: 'electron',
+    EIGENT_APP_VERSION: currentVersion,
     PYTHONIOENCODING: 'utf-8',
     PYTHONUNBUFFERED: '1',
     npm_config_cache: npmCacheDir,
@@ -376,6 +386,14 @@ export async function startBackend(
   };
 
   const pythonPath = getVenvPythonPath(venvPath);
+  try {
+    // Keeps `~/.eigent/bin/eigent` pointing at this version's Python and
+    // backend. Optional: the app works the same without it.
+    const launcher = writeCliLauncher({ pythonPath, backendPath });
+    if (launcher) log.info(`[CLI] Launcher written: ${launcher}`);
+  } catch (launcherError) {
+    log.warn('[CLI] Could not write the eigent launcher:', launcherError);
+  }
   // Use venv's python directly when venv exists (avoids uv run hang in some terminals/Electron spawn).
   // Packaged: always direct. Dev: use direct when venv exists, else uv run for first-time sync.
   const venvExists = fs.existsSync(path.join(venvPath, 'pyvenv.cfg'));
@@ -557,6 +575,8 @@ export async function startBackend(
 
     let started = false;
     let healthCheckInterval: NodeJS.Timeout | null = null;
+    // Shown in the startup error instead of a bare exit code.
+    let lastException: string | null = null;
 
     const startTimeout = setTimeout(() => {
       if (!started) {
@@ -682,6 +702,7 @@ export async function startBackend(
 
     node_process.stderr.on('data', (data) => {
       displayFilteredLogs(data);
+      lastException = lastPythonException(data.toString()) ?? lastException;
 
       if (
         data.toString().includes('Address already in use') ||
@@ -718,7 +739,7 @@ export async function startBackend(
       if (!started) {
         log.info(`Backend exited before ready, cleaning up port ${port}...`);
         await killProcessOnPort(port);
-        reject(new Error(`Backend exited prematurely with code ${code}`));
+        reject(new Error(backendExitMessage(code, lastException)));
       }
     });
   });
@@ -842,7 +863,8 @@ export async function killProcessOnPort(port: number): Promise<boolean> {
 
 export async function findAvailablePort(
   startPort: number,
-  maxAttempts = 50
+  maxAttempts = 50,
+  { killExisting = true }: { killExisting?: boolean } = {}
 ): Promise<number> {
   const triedPorts = new Set<number>();
 
@@ -853,6 +875,9 @@ export async function findAvailablePort(
     const available = await checkPortAvailable(port);
     if (available) {
       return port;
+    }
+    if (!killExisting) {
+      return null;
     }
 
     const killed = await killProcessOnPort(port);

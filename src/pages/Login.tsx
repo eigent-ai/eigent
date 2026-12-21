@@ -13,9 +13,13 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { Button } from '@/components/ui/button';
+import { DsIcon } from '@/components/ui/ds-icon';
+import { DsText } from '@/components/ui/ds-text';
+import { EigentAppIcon } from '@/components/Workspace/EigentAppIcon';
 import { recordSignInFailed } from '@/lib/events/appEvents';
 import { useAuthStore } from '@/store/authStore';
 import { useStackApp } from '@stackframe/react';
+import { LoaderCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -29,8 +33,7 @@ import {
 } from '@/pages/loginUtils';
 import { useTranslation } from 'react-i18next';
 
-import background from '@/assets/custom/background.png';
-import eigentLogo from '@/assets/logo/eigent_icon.png';
+import './Login.css';
 
 const IS_LOCAL_MODE = import.meta.env.VITE_USE_LOCAL_PROXY === 'true';
 let lock = false;
@@ -50,6 +53,8 @@ export default function Login() {
   const location = useLocation();
   const { t } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
+  const [waitingForBrowser, setWaitingForBrowser] = useState(false);
+  const busy = isLoading || waitingForBrowser;
   const [generalError, setGeneralError] = useState('');
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
   const titlebarRef = useRef<HTMLDivElement>(null);
@@ -215,6 +220,8 @@ export default function Login() {
       if (lock || location.pathname !== '/login') return;
 
       lock = true;
+      setGeneralError('');
+      setWaitingForBrowser(false);
       setIsLoading(true);
       let accessToken = await handleGetToken(code);
       handleLoginByStack(accessToken);
@@ -229,6 +236,7 @@ export default function Login() {
     async (token: string) => {
       if (!token) return;
 
+      setWaitingForBrowser(false);
       setGeneralError('');
       setIsLoading(true);
       setModelType('cloud');
@@ -345,83 +353,50 @@ export default function Login() {
     prepareCallbackUrl();
   }, [host, isDesktopHost]);
 
-  // Render local mode: "Start Eigent" button only
-  const renderLocalMode = () => (
-    <div className="relative flex w-80 flex-1 flex-col items-center justify-center pt-8">
-      <img
-        src={eigentLogo}
-        className="absolute top-10 left-1/2 h-16 w-16 -translate-x-1/2"
-      />
-      <div className="mb-8 text-ds-text-display font-bold text-ds-ink-default-default">
-        Eigent
-      </div>
-      {generalError && (
-        <p className="mt-1 mb-4 text-ds-text-body-large text-ds-text-status-error-strong-default">
-          {generalError}
-        </p>
-      )}
-      <Button
-        onClick={handleAutoLogin}
-        size="lg"
-        variant="primary"
-        className="w-full rounded-full"
-        disabled={isLoading}
-      >
-        <span className="flex-1">
-          {isLoading
-            ? t('layout.logging-in')
-            : t('layout.start-eigent', { defaultValue: 'Start Eigent' })}
-        </span>
-      </Button>
-    </div>
-  );
+  // Closing the external browser doesn't send a callback. Allow a retry on
+  // return, or after a failed launch that never took focus away from the app.
+  useEffect(() => {
+    if (!waitingForBrowser) return;
 
-  // Render hybrid/app mode: waiting for external login callback
-  const renderHybridMode = () => (
-    <div className="relative flex w-80 flex-1 flex-col items-center justify-center pt-8">
-      <img
-        src={eigentLogo}
-        className="absolute top-10 left-1/2 h-16 w-16 -translate-x-1/2"
-      />
-      <div className="mb-4 text-ds-text-display font-bold text-ds-ink-default-default">
-        {t('layout.login')}
-      </div>
-      {isLoading && (
-        <p className="mb-6 text-center text-ds-text-body-large text-ds-ink-muted-default">
-          {t('layout.logging-in')}...
-        </p>
-      )}
-      <Button
-        onClick={() => {
-          setIsLoading(true);
-          const resolvedCallbackUrl =
-            callbackUrl ||
-            (isDesktopHost
-              ? DESKTOP_LOGIN_CALLBACK_URL
-              : getWebLoginCallbackUrl(window.location.origin));
-          const loginUrl = getExternalLoginUrl(resolvedCallbackUrl);
+    const allowRetry = () => setWaitingForBrowser(false);
+    window.addEventListener('focus', allowRetry);
+    const timeout = window.setTimeout(allowRetry, 30_000);
+    return () => {
+      window.removeEventListener('focus', allowRetry);
+      window.clearTimeout(timeout);
+    };
+  }, [waitingForBrowser]);
 
-          if (isDesktopHost) {
-            window.open(loginUrl, '_blank', 'noopener,noreferrer');
-            return;
-          }
+  const handleExternalLogin = () => {
+    setGeneralError('');
+    const resolvedCallbackUrl =
+      callbackUrl ||
+      (isDesktopHost
+        ? DESKTOP_LOGIN_CALLBACK_URL
+        : getWebLoginCallbackUrl(window.location.origin));
+    const loginUrl = getExternalLoginUrl(resolvedCallbackUrl);
 
-          window.location.assign(loginUrl);
-        }}
-        size="lg"
-        variant="primary"
-        className="w-full rounded-full"
-      >
-        <span className="flex-1">{t('layout.log-in')}</span>
-      </Button>
-    </div>
-  );
+    if (isDesktopHost) {
+      setWaitingForBrowser(true);
+      window.open(loginUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    setIsLoading(true);
+    window.location.assign(loginUrl);
+  };
+
+  const handleLogin = IS_LOCAL_MODE ? handleAutoLogin : handleExternalLogin;
+  const loginLabel = IS_LOCAL_MODE
+    ? t('layout.start-eigent')
+    : t('layout.log-in');
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
+    <div className="login-page relative flex h-full flex-col overflow-hidden">
+      <div className="login-glass" aria-hidden="true" />
       {/* Titlebar with drag region and window controls */}
       <div
-        className="absolute top-0 right-0 left-0 z-50 flex !h-9 items-center justify-between py-1 pl-2"
+        className="window-chrome-safe-area absolute top-0 left-0 z-50 flex !h-10 items-center justify-between py-1 pl-2"
         id="login-titlebar"
         ref={titlebarRef}
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
@@ -449,21 +424,55 @@ export default function Login() {
         </div>
       </div>
 
-      {/* Main content - image extends to top, form has padding */}
-      <div
-        className={`flex h-full items-center justify-center gap-2 px-1 pt-10 pb-1`}
-      >
-        <div
-          className="flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-ds-neutral-subtle-default px-2 pb-2"
-          style={{
-            backgroundImage: `url(${background})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-          }}
-        >
-          {IS_LOCAL_MODE ? renderLocalMode() : renderHybridMode()}
+      <main className="scrollbar-always-visible relative mt-ds-40 flex min-h-0 flex-1 flex-col overflow-y-auto px-ds-card-inset py-ds-12 sm:pt-ds-card-inset sm:pb-ds-64">
+        <div className="m-auto flex w-full shrink-0 flex-col items-center gap-ds-20 text-center sm:gap-ds-stack-section">
+          <div className="flex w-full flex-col items-center gap-ds-12 sm:gap-ds-20">
+            <EigentAppIcon className="size-ds-48 sm:size-ds-64" />
+            <div className="flex w-full flex-col gap-ds-stack-related">
+              <h1 className="login-welcome m-0 font-display text-ds-text-page font-semibold text-balance wrap-anywhere text-ds-ink-default-default sm:text-ds-text-display">
+                {t('layout.welcome-to-eigent')}
+              </h1>
+              {!IS_LOCAL_MODE && (
+                <DsText
+                  role="body-large"
+                  className="login-prompt text-ds-ink-muted-default"
+                >
+                  {t('layout.log-in-to-your-account')}
+                </DsText>
+              )}
+            </div>
+          </div>
+          <div className="login-action flex w-full max-w-xs flex-col gap-ds-stack-related">
+            <Button
+              type="button"
+              variant="primary"
+              size="xl"
+              className="w-full justify-center aria-disabled:cursor-wait"
+              aria-disabled={busy}
+              aria-busy={busy}
+              onClick={busy ? undefined : handleLogin}
+            >
+              {busy && (
+                <DsIcon
+                  icon={LoaderCircle}
+                  className="motion-safe:animate-spin"
+                />
+              )}
+              <span aria-live="polite">
+                {busy ? t('layout.logging-in') : loginLabel}
+              </span>
+            </Button>
+            {generalError && (
+              <p
+                role="alert"
+                className="m-0 text-ds-text-base break-words text-ds-text-status-error-strong-default"
+              >
+                {generalError}
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
