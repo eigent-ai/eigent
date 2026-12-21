@@ -477,9 +477,11 @@ def test_finalized_direct_run_replays_its_persisted_commit_after_head_moves(
     ) == 1
 
 
+@pytest.mark.parametrize("change", ["moved", "git_removed", "other_repo"])
 def test_a_run_whose_space_folder_is_gone_is_skipped_not_failed(
     tmp_path,
     journal,
+    change,
 ):
     hooks = tmp_path / "empty-hooks"
     hooks.mkdir()
@@ -530,8 +532,20 @@ def test_a_run_whose_space_folder_is_gone_is_skipped_not_failed(
     )
     assert lifecycle.finalize_run("run-1").outcome == "committed_primary"
 
-    # the user moves the Space's folder away; every later startup replays it
+    # The user moves the Space's folder away, deletes its .git, or puts
+    # another repository at its path; every later startup replays the Run.
     space.rename(tmp_path / "space-moved")
+    if change == "git_removed":
+        (tmp_path / "space-moved").rename(space)
+        # Moved rather than deleted: Git's read-only objects resist
+        # deletion on Windows.
+        (space / ".git").rename(tmp_path / "removed-git")
+    elif change == "other_repo":
+        space.mkdir()
+        git.init_repository(space)
+        other = space / "other.txt"
+        other.write_text("other\n", encoding="utf-8")
+        git.commit_paths(space, (other,), message="other")
     reconciliation = lifecycle.finalize_terminal_runs()
 
     assert reconciliation.failed_run_ids == ()

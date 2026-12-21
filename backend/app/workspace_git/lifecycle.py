@@ -33,6 +33,7 @@ from app.run_journal import (
 from app.run_journal.transitions import RUN_TERMINAL_STATES
 from app.utils.workspace_paths import get_eigent_root
 from app.workspace_config import canonical_digest
+from app.workspace_git.backend import GitBackendError
 from app.workspace_git.content import ContentRepositoryError
 from app.workspace_git.coordinator import WorkspaceGitCoordinator
 from app.workspace_git.workforce import WorkforceGitService
@@ -100,6 +101,19 @@ class WorkspaceGitLifecycle:
             finalizations=tuple(values),
             failed_run_ids=tuple(failed),
         )
+
+    def _holds_run_commit(self, root: Path, commit_oid: str) -> bool:
+        """Whether ``root`` is still the repository that made this commit."""
+
+        try:
+            probe = self.git.probe(root)
+            return (
+                probe.is_repository
+                and probe.owns_requested_root
+                and self.git.has_commit(root, commit_oid)
+            )
+        except GitBackendError:
+            return False
 
     def finalize_run(self, run_id: str) -> GitRunFinalization:
         # Isolated Runs are finalized by the provider-neutral service. This
@@ -171,11 +185,28 @@ class WorkspaceGitLifecycle:
                 # shared checkout may have advanced through many later Runs,
                 # so replay must use the Run's persisted boundary rather than
                 # interpreting today's HEAD as a new terminal commit.
-                self.git.update_eigent_ref(
-                    root,
-                    task_ref,
-                    run.promoted_commit,
-                )
+                try:
+                    self.git.update_eigent_ref(
+                        root,
+                        task_ref,
+                        run.promoted_commit,
+                    )
+                except GitBackendError:
+                    if self._holds_run_commit(root, run.promoted_commit):
+                        raise
+                    # The folder is there but its repository is not: its
+                    # .git was deleted, a worktree's main repository moved,
+                    # or another repository now sits at that path. As with
+                    # a missing folder, nothing is persisted, so the Run is
+                    # finalized once its repository is back.
+                    logger.info(
+                        "Terminal Git Run skipped: its Space folder no "
+                        "longer holds its repository",
+                        extra={"run_id": run_id, "worktree_path": str(root)},
+                    )
+                    return GitRunFinalization(
+                        run_id, "workspace_missing", None, None
+                    )
                 return GitRunFinalization(
                     run_id,
                     (

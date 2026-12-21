@@ -561,6 +561,17 @@ class GitBackend:
         )
         return result.stdout.strip() if result.returncode == 0 else None
 
+    def has_commit(self, repository_root: Path, commit_oid: str) -> bool:
+        """Whether the repository holds this commit."""
+
+        self._validate_object_name(commit_oid)
+        result = self._run(
+            repository_root,
+            ("cat-file", "-e", f"{commit_oid}^{{commit}}"),
+            check=False,
+        )
+        return result.returncode == 0
+
     def object_metadata(
         self,
         repository_root: Path,
