@@ -33,6 +33,7 @@ from app.run_journal import (
 from app.run_journal.transitions import RUN_TERMINAL_STATES
 from app.utils.workspace_paths import get_eigent_root
 from app.workspace_config import canonical_digest
+from app.workspace_git.backend import GitBackendError
 from app.workspace_git.content import ContentRepositoryError
 from app.workspace_git.coordinator import WorkspaceGitCoordinator
 from app.workspace_git.workforce import WorkforceGitService
@@ -101,6 +102,32 @@ class WorkspaceGitLifecycle:
             failed_run_ids=tuple(failed),
         )
 
+    def _repository_lacks_commit(self, root: Path, commit_oid: str) -> bool:
+        """Whether Git read ``root``'s own repository and found no such commit.
+
+        False when Git cannot tell (bad config, unreadable files): the
+        caller then keeps its own error rather than skipping the Run.
+        """
+
+        try:
+            return not self.git.has_commit(root, commit_oid)
+        except GitBackendError:
+            return False
+
+    @staticmethod
+    def _skip_missing_workspace(run_id: str, root: Path) -> GitRunFinalization:
+        # The Space's folder was moved or deleted, its .git is gone, a
+        # worktree's main repository moved, or another repository now sits
+        # at that path. Nothing is written or persisted, so the Run is
+        # finalized once its repository is back (a remounted drive, a
+        # restored folder).
+        logger.info(
+            "Terminal Git Run skipped: its Space folder no longer holds its "
+            "repository",
+            extra={"run_id": run_id, "worktree_path": str(root)},
+        )
+        return GitRunFinalization(run_id, "workspace_missing", None, None)
+
     def finalize_run(self, run_id: str) -> GitRunFinalization:
         # Isolated Runs are finalized by the provider-neutral service. This
         # return must precede the legacy writer-scheduler finally block.
@@ -144,6 +171,8 @@ class WorkspaceGitLifecycle:
             in {"primary_checkout", "explicit_worktree"}
         ):
             root = Path(binding.worktree_path)
+            if self.git.repository_gone(root):
+                return self._skip_missing_workspace(run_id, root)
             ref_suffix = (
                 "completed"
                 if terminal_status == "completed"
@@ -159,11 +188,21 @@ class WorkspaceGitLifecycle:
                 # shared checkout may have advanced through many later Runs,
                 # so replay must use the Run's persisted boundary rather than
                 # interpreting today's HEAD as a new terminal commit.
-                self.git.update_eigent_ref(
-                    root,
-                    task_ref,
-                    run.promoted_commit,
-                )
+                try:
+                    self.git.update_eigent_ref(
+                        root,
+                        task_ref,
+                        run.promoted_commit,
+                        own_repository_only=True,
+                    )
+                except GitBackendError:
+                    # Another repository now sits at the Space's path. Any
+                    # other failure (a locked ref, bad config) is the Run's.
+                    if not self._repository_lacks_commit(
+                        root, run.promoted_commit
+                    ):
+                        raise
+                    return self._skip_missing_workspace(run_id, root)
                 return GitRunFinalization(
                     run_id,
                     (
@@ -174,6 +213,15 @@ class WorkspaceGitLifecycle:
                     run.promoted_commit,
                     task_ref,
                 )
+            # Before anything is checkpointed or HEAD is read: the folder's
+            # repository must still hold the commit the Run started from, so
+            # another repository at the Space's path never has its HEAD
+            # saved as the Run's. Git errors here fail the Run.
+            if (
+                run.workspace_base_commit is not None
+                and not self.git.has_commit(root, run.workspace_base_commit)
+            ):
+                return self._skip_missing_workspace(run_id, root)
             change_sets = [
                 item
                 for item in self.journal.list_git_change_sets()
@@ -215,7 +263,12 @@ class WorkspaceGitLifecycle:
                     None,
                     None,
                 )
-            self.git.update_eigent_ref(root, task_ref, terminal_commit)
+            self.git.update_eigent_ref(
+                root,
+                task_ref,
+                terminal_commit,
+                own_repository_only=True,
+            )
             completed = self.journal.complete_direct_git_run(
                 run_id=run_id,
                 expected_base_commit=run.workspace_base_commit,
