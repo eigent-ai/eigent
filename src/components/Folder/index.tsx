@@ -1086,9 +1086,15 @@ export interface FileViewerOpenAction {
 interface FolderProps {
   data?: Agent;
   spaceId?: string;
+  /** Pin the tree toggle to the page edge in both Workspace and Home. */
+  fullPage?: boolean;
 }
 
-export default function Folder({ data: _data, spaceId }: FolderProps) {
+export default function Folder({
+  data: _data,
+  spaceId,
+  fullPage = false,
+}: FolderProps) {
   //Get Chatstore for the active project's task
   const { chatStore, projectStore } = useChatStoreAdapter();
   const authStore = useAuthStore();
@@ -1796,7 +1802,7 @@ export default function Folder({ data: _data, spaceId }: FolderProps) {
   const hasVisibleTreeItems = Boolean(sidebarFileTree.children?.length);
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 overflow-hidden">
+    <div className="relative flex h-full min-h-0 w-full min-w-0 overflow-hidden">
       <FileViewerPanel
         selectedFile={selectedFile}
         loading={loading}
@@ -1810,9 +1816,7 @@ export default function Folder({ data: _data, spaceId }: FolderProps) {
         projectFiles={fileGroups[0]?.files || []}
         surfaceClassName="bg-ds-neutral-subtle-default"
         embedded
-        // With a Space id this is the Space's Files page, which starts at the
-        // content column's left edge under the top bar.
-        alignHeaderToTopBar={Boolean(spaceId)}
+        alignHeaderToTopBar={fullPage}
         openInActions={openInActions}
         isFileTreeOpen={isFileSidebarOpen}
         onToggleFileTree={() => setIsFileSidebarOpen((open) => !open)}
@@ -1864,7 +1868,10 @@ export default function Folder({ data: _data, spaceId }: FolderProps) {
         >
           <div
             data-file-tree-header
-            className="flex h-ds-layout-row-header min-h-ds-layout-row-header shrink-0 items-center gap-2 px-2"
+            className={cn(
+              'flex h-ds-layout-row-header min-h-ds-layout-row-header shrink-0 items-center gap-2 px-2',
+              fullPage && 'pr-ds-40'
+            )}
           >
             <span className="min-w-0 flex-1 truncate px-1 text-ds-text-base font-semibold text-ds-ink-default-default">
               {t('chat.files')}
@@ -2863,7 +2870,7 @@ export interface FileViewerPanelProps {
   embedded?: boolean;
   /**
    * The header sits at the content column's left edge (a full page), so its
-   * first item lines up with the top bar's search icon.
+   * first item lines up with search and the tree toggle stays at the page edge.
    */
   alignHeaderToTopBar?: boolean;
   /** Clicking the breadcrumb (reveal in folder / download remote). The header
@@ -3080,7 +3087,11 @@ export function FileViewerPanel({
           height="adaptive"
           className={cn(
             'flex-wrap py-ds-4',
-            alignHeaderToTopBar && CONTENT_HEADER_TOP_BAR_ALIGNED_INSET_CLASS
+            alignHeaderToTopBar && CONTENT_HEADER_TOP_BAR_ALIGNED_INSET_CLASS,
+            alignHeaderToTopBar &&
+              onToggleFileTree &&
+              !isFileTreeOpen &&
+              'pr-ds-40'
           )}
         >
           {selectedFile && pathPresentation === 'file-path' ? (
@@ -3265,6 +3276,9 @@ export function FileViewerPanel({
                   aria-expanded={Boolean(isFileTreeOpen)}
                   aria-controls={fileTreeControlsId}
                   onClick={onToggleFileTree}
+                  className={cn(
+                    alignHeaderToTopBar && 'absolute top-ds-6 right-ds-10 z-10'
+                  )}
                 >
                   {isFileTreeOpen ? (
                     <DsIcon icon={PanelRightClose} aria-hidden />

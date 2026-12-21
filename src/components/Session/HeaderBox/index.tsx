@@ -107,7 +107,7 @@ export interface HeaderBoxProps {
   showTimelineStyle?: boolean;
   /** Summary column toggle, shown beside Preview when provided. */
   summary?: SummaryToggleProps;
-  /** Controls after the Preview toggle, such as closing a split pane. */
+  /** Controls before the Preview toggle, such as closing a split pane. */
   trailingActions?: ReactNode;
 }
 
@@ -458,37 +458,47 @@ export function HeaderBox({
           </div>
         ) : null}
         {summary ? <SummaryToggle {...summary} /> : null}
-        <TooltipSimple
-          content={
-            <ShortcutTooltipContent
-              label={windowPreviewTooltip}
-              shortcutId="toggle-preview-panel"
-            />
-          }
-          compact
-          variant="instant"
-          side="bottom"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            buttonContent="icon-only"
-            onClick={(event) =>
-              toggleSessionPreview({ immediate: event.detail === 0 })
-            }
-            className={cn(
-              'no-drag shrink-0 text-ds-ink-muted-default hover:bg-ds-neutral-strong-default',
-              sessionPreviewOpen &&
-                'bg-ds-neutral-strong-default text-ds-ink-default-default'
-            )}
-            aria-label={windowPreviewTooltip}
-            aria-pressed={sessionPreviewOpen}
-          >
-            <DsIcon icon={GalleryThumbnails} recipe="main" />
-          </Button>
-        </TooltipSimple>
         {trailingActions}
+        {/* Keep one focused button outside the animated Preview column.
+            When the chat shrinks, anchor it to the full Session row. */}
+        <span
+          className={cn(
+            'flex shrink-0 items-center',
+            !atWindowEdge &&
+              'absolute top-0 right-ds-10 z-10 h-ds-layout-row-header'
+          )}
+        >
+          <TooltipSimple
+            content={
+              <ShortcutTooltipContent
+                label={windowPreviewTooltip}
+                shortcutId="toggle-preview-panel"
+              />
+            }
+            compact
+            variant="instant"
+            side="bottom"
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              buttonContent="icon-only"
+              onClick={(event) =>
+                toggleSessionPreview({ immediate: event.detail === 0 })
+              }
+              className={cn(
+                'no-drag shrink-0 text-ds-ink-muted-default hover:bg-ds-neutral-strong-default',
+                sessionPreviewOpen &&
+                  'bg-ds-neutral-strong-default text-ds-ink-default-default'
+              )}
+              aria-label={windowPreviewTooltip}
+              aria-pressed={sessionPreviewOpen}
+            >
+              <DsIcon icon={GalleryThumbnails} recipe="main" />
+            </Button>
+          </TooltipSimple>
+        </span>
       </div>
       {automationDialogContext ? (
         <TriggerDialog

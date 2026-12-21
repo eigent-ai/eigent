@@ -776,15 +776,21 @@ describe('HeaderBox chat timeline mode', () => {
       sessionPreviewByProject: {},
       sessionPreviewOpening: null,
     });
-    render(<HeaderBox />);
+    const { rerender } = render(<HeaderBox />);
     const preview = screen.getByRole('button', { name: 'Open preview' });
     act(() => preview.focus());
     await user.keyboard('{Enter}');
     expect(usePageTabStore.getState().sessionPreviewOpening).toMatchObject({
       immediate: true,
     });
+    rerender(<HeaderBox atWindowEdge={false} className="pr-ds-4" />);
+    expect(screen.getByRole('button', { name: 'Close preview' })).toBe(preview);
+    expect(preview.parentElement).toHaveClass('absolute', 'right-ds-10');
     expect(preview).toHaveFocus();
     await user.click(preview);
+    rerender(<HeaderBox />);
+    expect(preview.parentElement).not.toHaveClass('absolute');
+    expect(preview).toHaveFocus();
     await user.click(preview);
     expect(usePageTabStore.getState().sessionPreviewOpening).toMatchObject({
       immediate: false,
