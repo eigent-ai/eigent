@@ -104,6 +104,7 @@ function HeaderWin({ searchEnabled = true }: HeaderWinProps) {
       )}
       style={{ paddingLeft: topBarLeadingInset }}
       id="titlebar"
+      data-ds-enter-step="1"
       ref={titlebarRef}
     >
       <AlertDialog

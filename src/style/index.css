@@ -5,6 +5,7 @@
 @import 'shadow-plugin';
 @import './token.css';
 @import './generated/tokens.css';
+@import './enter.css';
 
 @config '../../tailwind.config.js';
 @source '../../index.html';

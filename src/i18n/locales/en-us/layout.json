@@ -1704,5 +1704,7 @@
   "enter-model-key-cta": "Enter key",
   "workspace-version-unavailable": "Version history unavailable",
   "workspace-version-unavailable-nested": "Version history isn't available for this Space because its folder is inside another Git repository.",
-  "log-in-to-your-account": "Log in to your account"
+  "log-in-to-your-account": "Log in to your account",
+  "continue-in-browser": "Continue in your browser",
+  "redirecting-to-login": "Redirecting…"
 }

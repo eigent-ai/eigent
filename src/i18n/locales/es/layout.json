@@ -1727,5 +1727,7 @@
   "enter-model-key-cta": "Introducir clave",
   "workspace-version-unavailable": "Historial de versiones no disponible",
   "workspace-version-unavailable-nested": "El historial de versiones no está disponible para este Espacio porque su carpeta está dentro de otro repositorio Git.",
-  "log-in-to-your-account": "Inicia sesión en tu cuenta"
+  "log-in-to-your-account": "Inicia sesión en tu cuenta",
+  "continue-in-browser": "Continuar en el navegador",
+  "redirecting-to-login": "Redirigiendo…"
 }
