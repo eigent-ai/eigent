@@ -28,15 +28,8 @@ import { connectorNameToToken } from '@/lib/richText';
 import { skillNameToDirName } from '@/lib/skillToolkit';
 import { cn } from '@/lib/utils';
 import { useServerCapabilityStore } from '@/store/serverCapabilityStore';
-import { openSettings } from '@/store/settingsStore';
 import { useSkillsStore } from '@/store/skillsStore';
-import {
-  Check,
-  Paperclip,
-  Settings2,
-  WandSparkles,
-  Wrench,
-} from 'lucide-react';
+import { Cable, Check, Paperclip, WandSparkles, Wrench } from 'lucide-react';
 import {
   forwardRef,
   useEffect,
@@ -233,11 +226,22 @@ function ContextItemLogo({ item }: { item: ContextItem }) {
 const SECTION_LABEL_CLASS =
   'block px-2 pt-1.5 pb-0.5 text-ds-text-meta font-bold text-ds-ink-muted-default';
 
+const actionIcons = {
+  upload: Paperclip,
+  connectors: Cable,
+  skills: WandSparkles,
+};
+export type ContextAction = keyof typeof actionIcons;
+
 /** One selectable line in the panel, in display order. */
+type ActionRow = {
+  kind: ContextAction;
+  id: string;
+  label: string;
+  disabled?: boolean;
+};
 type ContextRow =
-  | { kind: 'upload'; id: string; label: string; disabled: boolean }
-  | { kind: 'item'; id: string; item: ContextItem; added: boolean }
-  | { kind: 'manage'; id: string; label: string; onSelect: () => void };
+  ActionRow | { kind: 'item'; id: string; item: ContextItem; added: boolean };
 
 function matchesQuery(text: string, needle: string): boolean {
   return text.toLowerCase().includes(needle);
@@ -269,7 +273,7 @@ export interface ContextPanelProps {
   inputValue: string;
   /** Disables the upload row (privacy off, attachments not allowed). */
   uploadDisabled?: boolean;
-  onUpload: () => void;
+  onAction: (action: ContextAction) => void;
   /** Adds the item's token to the input, or removes it when already added. */
   onPickItem: (item: ContextItem) => void;
   /** The highlighted row's DOM id, for the text field's `aria-activedescendant`. */
@@ -277,8 +281,8 @@ export interface ContextPanelProps {
 }
 
 /**
- * Floating "add context" panel above the composer: upload files, then skills,
- * then connectors. The composer's own text field is its search box — whatever
+ * Floating "add context" panel: quick actions, then enabled skills and
+ * connected tools. The composer's own text field is its search box — whatever
  * is typed after the panel opens filters every section, the arrow keys move
  * the highlight and Enter adds the highlighted row.
  */
@@ -289,7 +293,7 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       query,
       inputValue,
       uploadDisabled = false,
-      onUpload,
+      onAction,
       onPickItem,
       onActiveRowChange,
     },
@@ -300,10 +304,25 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
     const connectors = useConnectorItems();
     const needle = query.trim().toLowerCase();
 
-    const uploadLabel = t('chat.input-attach-add-files-or-photos');
-    const skillRows = filterItems(skills, needle);
-    const connectorRows = filterItems(connectors.items, needle);
-    const showUpload = !needle || matchesQuery(uploadLabel, needle);
+    const actions: ActionRow[] = [
+      {
+        kind: 'upload',
+        id: `${listId}-upload`,
+        label: t('chat.input-attach-add-files-or-photos'),
+        disabled: uploadDisabled,
+      },
+      {
+        kind: 'connectors',
+        id: `${listId}-add-connectors`,
+        label: t('chat.input-attach-add-connectors'),
+      },
+      {
+        kind: 'skills',
+        id: `${listId}-add-skills`,
+        label: t('chat.input-attach-add-skills'),
+      },
+    ];
+    const actionRows = actions.filter((row) => matchesQuery(row.label, needle));
     const connectorsLoading =
       connectors.loading && connectors.items.length === 0;
 
@@ -314,48 +333,13 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       added: inputValue.includes(item.token),
     });
 
-    // Empty sections offer their settings page, but only while not searching:
-    // a search with no hits says so once for the whole panel instead.
-    const skillSection: ContextRow[] =
-      skillRows.length > 0
-        ? skillRows.map(toItemRow)
-        : needle
-          ? []
-          : [
-              {
-                kind: 'manage',
-                id: `${listId}-manage-skills`,
-                label: t('chat.input-attach-manage-skills'),
-                onSelect: () => openSettings('skills'),
-              },
-            ];
-    const connectorSection: ContextRow[] =
-      connectorRows.length > 0
-        ? connectorRows.map(toItemRow)
-        : needle || connectorsLoading
-          ? []
-          : [
-              {
-                kind: 'manage',
-                id: `${listId}-manage-connectors`,
-                label: t('chat.input-attach-manage-connectors'),
-                onSelect: () => openSettings('connectors'),
-              },
-            ];
-    const uploadRows: ContextRow[] = showUpload
-      ? [
-          {
-            kind: 'upload',
-            id: `${listId}-upload`,
-            label: uploadLabel,
-            disabled: uploadDisabled,
-          },
-        ]
-      : [];
-
-    const rows = [...uploadRows, ...skillSection, ...connectorSection];
+    const skillSection = filterItems(skills, needle).map(toItemRow);
+    const connectorSection = filterItems(connectors.items, needle).map(
+      toItemRow
+    );
+    const rows = [...actionRows, ...skillSection, ...connectorSection];
     const selectable = rows.filter(
-      (row) => !(row.kind === 'upload' && row.disabled)
+      (row) => row.kind === 'item' || !row.disabled
     );
 
     // Searching highlights the best match so Enter adds it; with no search
@@ -379,13 +363,8 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
     }, [activeRow]);
 
     const choose = (row: ContextRow) => {
-      if (row.kind === 'upload') {
-        if (!row.disabled) onUpload();
-      } else if (row.kind === 'item') {
-        onPickItem(row.item);
-      } else {
-        row.onSelect();
-      }
+      if (row.kind === 'item') onPickItem(row.item);
+      else if (!row.disabled) onAction(row.kind);
     };
 
     useImperativeHandle(ref, () => ({
@@ -409,7 +388,7 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
 
     const renderRow = (row: ContextRow) => {
       const active = row.id === activeRow?.id;
-      const disabled = row.kind === 'upload' && row.disabled;
+      const disabled = row.kind !== 'item' && row.disabled;
       let leading: ReactNode;
       let label: ReactNode;
       if (row.kind === 'item') {
@@ -418,7 +397,7 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       } else {
         leading = (
           <DsIcon
-            icon={row.kind === 'upload' ? Paperclip : Settings2}
+            icon={actionIcons[row.kind]}
             className="text-ds-ink-muted-default"
           />
         );
@@ -433,14 +412,11 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
           aria-disabled={disabled || undefined}
           title={row.kind === 'item' ? row.item.token : undefined}
           className={cn(
-            'flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-ds-text-base transition-colors',
+            'flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-ds-text-base text-ds-ink-default-default transition-colors',
             disabled
               ? 'cursor-default opacity-50'
               : 'cursor-pointer hover:bg-ds-neutral-default-default',
-            active && 'bg-ds-neutral-default-default',
-            row.kind === 'manage'
-              ? 'text-ds-ink-muted-default'
-              : 'text-ds-ink-default-default'
+            active && 'bg-ds-neutral-default-default'
           )}
           // Keep the caret in the composer, which is also the search field.
           onMouseDown={(event) => event.preventDefault()}
@@ -497,10 +473,7 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
       );
     };
 
-    const noMatches =
-      needle &&
-      rows.length === 0 &&
-      !(connectors.loading && connectors.items.length === 0);
+    const noMatches = needle && rows.length === 0 && !connectorsLoading;
 
     return (
       <div
@@ -509,7 +482,7 @@ export const ContextPanel = forwardRef<ContextPanelHandle, ContextPanelProps>(
         aria-label={t('chat.input-add-context')}
         className="scrollbar-always-visible flex max-h-[240px] flex-col gap-1 overflow-y-auto p-1"
       >
-        {uploadRows.map(renderRow)}
+        {actionRows.map(renderRow)}
         {renderSection('skills', t('chat.input-attach-skills'), skillSection)}
         {renderSection(
           'connectors',
