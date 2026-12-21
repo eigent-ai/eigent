@@ -21,6 +21,7 @@ import { DsText } from '@/components/ui/ds-text';
 import { BASE_WORKFLOW_AGENTS } from '@/components/WorkFlow/baseWorkers';
 import { useWorkspaceComposerRequests } from '@/components/Workspace/composerRequests';
 import { EigentAppIcon } from '@/components/Workspace/EigentAppIcon';
+import { GetStartedChecklist } from '@/components/Workspace/GetStartedChecklist';
 import {
   clearWorkspaceSendRecovery,
   peekWorkspaceSendRecovery,
@@ -198,6 +199,7 @@ export default function Workspace({
     managedSelected,
   ]);
   const { hasModel, modelKeyNeeded } = useModelConfigCheck();
+  const inHome = usePageTabStore((state) => state.shellPlace === 'home');
   // A fresh Session resolves its materialized Space model at launch. The
   // unrelated global preference cannot establish whether that model is usable.
   const canResolveSpaceModelAtLaunch = Boolean(
@@ -810,11 +812,11 @@ export default function Workspace({
           aria-label={t('layout.workspace-header', {
             defaultValue: 'Workspace header',
           })}
-          className="flex min-h-0 w-full flex-1 items-center gap-0"
+          className="flex min-h-0 w-full flex-1 items-center gap-0 overflow-y-auto"
         >
           <div
             data-workspace-input-section
-            className="flex min-w-0 flex-1 items-center justify-center p-4"
+            className="my-auto flex min-w-0 flex-1 items-center justify-center p-4"
           >
             {/* The Workspace page shares its width with the Space panel. */}
             <div
@@ -837,6 +839,17 @@ export default function Workspace({
                 </span>
               </h1>
               {composerInput}
+              {isNewUser && inHome && variant === 'new-project' && (
+                <GetStartedChecklist
+                  key={accountKey}
+                  accountKey={accountKey}
+                  hasModel={hasModel}
+                  onStart={() => {
+                    if (!canStartWithModel) openSettings('models');
+                    else textareaRef.current?.focus();
+                  }}
+                />
+              )}
               {showStarterUseCases ? (
                 <div className="mt-ds-32 w-full">
                   <UseCaseCards

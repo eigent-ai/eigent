@@ -25,6 +25,7 @@ import {
   useSessionDraftStore,
 } from '@/store/sessionDraftStore';
 import { isSessionStarting } from '@/store/sessionStartStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import {
   acknowledgeUsageNotice,
   setUsageAccount,
@@ -106,6 +107,7 @@ const mocks = vi.hoisted(() => {
     setActiveSpace: vi.fn(),
   };
   const pageState = {
+    shellPlace: 'space',
     activeWorkspaceTab: 'workforce',
     workspaceChatFocusRequestId: 0,
     customAgentFolderPathByProjectId: {},
@@ -248,6 +250,10 @@ vi.mock('@/lib/spaceProject', () => ({
   createSyncedProjectInSpace: vi.fn(),
 }));
 
+vi.mock('@/api/connectors', () => ({
+  fetchConnectorProviders: async () => ({ connected_count: 1 }),
+}));
+
 vi.mock('@/components/ChatBox/BottomBox', () => ({
   default: ({
     inputProps,
@@ -275,6 +281,7 @@ vi.mock('@/components/ChatBox/BottomBox', () => ({
         <span key={file.filePath}>{file.fileName}</span>
       ))}
       <input
+        ref={inputProps.textareaRef}
         aria-label="workspace-message"
         disabled={inputProps.disabled}
         value={inputProps.value}
@@ -1174,6 +1181,52 @@ describe('Workspace', () => {
     expect(welcome.nextElementSibling).toBe(
       container.querySelector('[data-workspace-bottom-box]')
     );
+  });
+
+  it('offers a dismissible setup checklist on Home before the first session', async () => {
+    const key =
+      'eigent.getStarted.dismissed.' + getAccountEnvironmentKey(getAuthStore());
+    try {
+      mocks.pageState.shellPlace = 'home';
+      const view = renderWorkspace({ variant: 'new-project' });
+      expect(screen.getByRole('region', { name: 'Get started' })).toBeVisible();
+      const tools = await screen.findByRole('button', {
+        name: /Connect tools .*Completed/,
+      });
+      fireEvent.click(tools);
+      expect(useSettingsStore.getState().activeSection).toBe('connectors');
+      fireEvent.click(
+        screen.getByRole('button', { name: /Set up your model.*Completed/ })
+      );
+      expect(useSettingsStore.getState().activeSection).toBe('models');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Start your first session' })
+      );
+      expect(screen.getByLabelText('workspace-message')).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+      view.unmount();
+      renderWorkspace({ variant: 'new-project' });
+      expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull();
+    } finally {
+      mocks.pageState.shellPlace = 'space';
+      useSettingsStore.getState().closeSettings();
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('hides setup on Space pages and on Home after starting a session', () => {
+    const space = renderWorkspace({ variant: 'new-project' });
+    expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull();
+    space.unmount();
+    try {
+      mocks.pageState.shellPlace = 'home';
+      mocks.spaceState.projectIdIndex = { 'project-1': 'space-1' };
+      renderWorkspace({ variant: 'new-project' });
+      expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull();
+    } finally {
+      mocks.pageState.shellPlace = 'space';
+      mocks.spaceState.projectIdIndex = {};
+    }
   });
 
   it('fills the composer from a starter use case below it', () => {

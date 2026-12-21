@@ -20,6 +20,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+import { openSettings } from '@/store/settingsStore';
 import { type SessionModeType } from '@/types/constants';
 import { motion, useReducedMotion } from 'framer-motion';
 import { TriangleAlert } from 'lucide-react';
@@ -36,6 +37,7 @@ import { BoxFooter } from './BoxFooter';
 import { BoxHeaderConfirm, BoxHeaderDisplay, BoxHeaderSave } from './BoxHeader';
 import {
   ContextPanel,
+  type ContextAction,
   type ContextItem,
   type ContextPanelHandle,
 } from './ContextPanel';
@@ -356,10 +358,11 @@ export default function BottomBox({
     focusInputEnd();
   };
 
-  const uploadFromContextPanel = () => {
+  const handleContextAction = (action: ContextAction) => {
     if (contextBase !== inputValue) inputProps.onChange?.(contextBase);
     closeContextPanel();
-    inputProps.onAddFile?.();
+    if (action === 'upload') inputProps.onAddFile?.();
+    else openSettings(action);
   };
 
   const handleContextPanelKeyDown = (
@@ -512,7 +515,7 @@ export default function BottomBox({
               query={contextQuery}
               inputValue={inputValue}
               uploadDisabled={contextUploadDisabled}
-              onUpload={uploadFromContextPanel}
+              onAction={handleContextAction}
               onPickItem={pickContextItem}
               onActiveRowChange={setContextActiveRowId}
             />
