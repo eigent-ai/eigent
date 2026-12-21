@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from app.workspace_git import GitBackend
+from app.workspace_git import GitBackend, GitCommandError
 
 
 @pytest.mark.parametrize(
@@ -98,3 +98,80 @@ def test_path_status_decodes_utf8_independently_of_locale(
     monkeypatch.setattr(subprocess, "_text_encoding", lambda: "cp1252")
 
     assert backend.path_status(tmp_path, (target,)) == {"报告.md": "??"}
+
+
+def _committed_repository(backend: GitBackend, root: Path) -> str:
+    backend.init_repository(root)
+    target = root / "a.txt"
+    target.write_text("a\n", encoding="utf-8")
+    return backend.commit_paths(root, (target,), message="a")
+
+
+def test_repository_gone_only_when_the_folder_lost_its_own_git(
+    tmp_path: Path,
+):
+    backend = GitBackend()
+    main = tmp_path / "main"
+    _committed_repository(backend, main)
+    worktree = tmp_path / "worktree"
+    subprocess.run(
+        (
+            "git",
+            "-C",
+            str(main),
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            str(worktree),
+        ),
+        check=True,
+        capture_output=True,
+    )
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    assert not backend.repository_gone(main)
+    assert not backend.repository_gone(worktree)
+    assert backend.repository_gone(tmp_path / "missing")
+    assert backend.repository_gone(empty)
+
+    # A worktree's .git file names a directory inside the main repository,
+    # which is gone once the main repository moves.
+    main.rename(tmp_path / "main-moved")
+    assert backend.repository_gone(worktree)
+
+
+def test_has_commit_tells_a_missing_commit_from_an_unreadable_repository(
+    tmp_path: Path,
+):
+    backend = GitBackend()
+    repository = tmp_path / "repository"
+    head = _committed_repository(backend, repository)
+    missing = "1234567890abcdef1234567890abcdef12345678"
+
+    assert backend.has_commit(repository, head)
+    assert not backend.has_commit(repository, missing)
+    # Git does not look above the folder it is given.
+    inner = repository / "inner"
+    inner.mkdir()
+    with pytest.raises(GitCommandError):
+        backend.has_commit(inner, head)
+
+    with (repository / ".git" / "config").open("a", encoding="utf-8") as fh:
+        fh.write("[bad config\n")
+    with pytest.raises(GitCommandError):
+        backend.has_commit(repository, missing)
+
+
+def test_own_repository_ref_write_never_reaches_a_parent(tmp_path: Path):
+    backend = GitBackend()
+    outer = tmp_path / "outer"
+    head = _committed_repository(backend, outer)
+    inner = outer / "inner"
+    inner.mkdir()
+    ref = "refs/eigent/tasks/" + "a" * 32 + "/completed"
+
+    with pytest.raises(GitCommandError):
+        backend.update_eigent_ref(inner, ref, head, own_repository_only=True)
+    assert backend.ref_oid(outer, ref) is None
