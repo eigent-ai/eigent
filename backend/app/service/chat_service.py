@@ -55,7 +55,10 @@ from app.agent.prompt import (
 from app.agent.toolkit.human_toolkit import HumanToolkit
 from app.agent.toolkit.note_taking_toolkit import NoteTakingToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
-from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.terminal_toolkit import (
+    TerminalToolkit,
+    construct_terminal_toolkit,
+)
 from app.agent.tools import get_mcp_tools, get_toolkits
 from app.agent.utils import agent_current_time
 from app.hands.interface import IHands
@@ -3081,7 +3084,7 @@ async def new_agent_model(
     # Add terminal_toolkit when terminal hand is available
     if hands is None or hands.can_execute_terminal():
         # Setting up the Task venv touches the disk; keep it off the loop.
-        terminal_toolkit = await asyncio.to_thread(
+        terminal_toolkit = await construct_terminal_toolkit(
             TerminalToolkit,
             options.project_id,
             agent_name=data.name,

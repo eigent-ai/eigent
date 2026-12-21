@@ -12,8 +12,11 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import asyncio
 import codecs
+import contextlib
 import contextvars
+import functools
 import hashlib
 import json
 import logging
@@ -34,6 +37,7 @@ from contextlib import AbstractContextManager
 from inspect import getdoc
 from pathlib import Path
 from queue import Full
+from typing import Any
 
 from camel.toolkits.function_tool import FunctionTool
 from camel.toolkits.terminal_toolkit import (
@@ -236,15 +240,50 @@ def _write_base_packages_link(
         f.write(_base_packages_pth(base_site_packages))
 
 
-def _layered_venv_python_changed(base_venv: str, task_venv: str) -> bool:
-    """Whether a layered Task venv was made for another base Python.
+def _read_pyvenv_cfg(venv: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    with open(os.path.join(venv, "pyvenv.cfg"), encoding="utf-8") as f:
+        for line in f:
+            key, separator, value = line.partition("=")
+            if separator:
+                values[key.strip().lower()] = value.strip()
+    return values
 
-    A layered venv copies terminal_base's pyvenv.cfg, which names the
-    interpreter (``home``) and its version. After an app update that ships
-    a new Python, the copy still names the old one: the Windows launcher
-    then fails with "No Python at ...", and on other systems an old
-    interpreter would load packages built for the new one. Full copies made
-    by older versions, which hold no link, are left as they were.
+
+def _python_identity(cfg: dict[str, str]) -> tuple[str, str, str | None]:
+    """The parts of pyvenv.cfg that decide which interpreter a venv runs.
+
+    Returns the interpreter home, the implementation and the major.minor
+    version (None when the file does not name one). Build metadata such as
+    ``uv = 0.6.10`` is ignored: it changes with every uv release.
+    """
+
+    home = cfg.get("home", "")
+    home = os.path.normcase(os.path.normpath(home)) if home else ""
+    implementation = cfg.get("implementation", "CPython").lower()
+    version = cfg.get("version_info") or cfg.get("version")
+    minor = ".".join(version.split(".")[:2]) if version else None
+    return home, implementation, minor
+
+
+# What to do with an existing Task venv before a toolkit uses it.
+_VENV_PLAIN = "plain"  # not a layered venv (none yet, or an old full copy)
+_VENV_CURRENT = "current"  # layered and runs the base's interpreter
+_VENV_REPAIR = "repair"  # same Python release line, interpreter moved/missing
+_VENV_REBUILD = "rebuild"  # proven to be for another Python release line
+_VENV_UNKNOWN = "unknown"  # could not tell; never delete on a guess
+
+
+def _layered_venv_state(
+    base_venv: str, task_venv: str, task_python: str
+) -> str:
+    """Decide whether a kept layered Task venv still fits terminal_base.
+
+    An app update replaces terminal_base-{version}. Task installs in a kept
+    venv (needed by Resume) survive unless the base moved to another Python
+    release line, where packages built for the old one cannot load. A new
+    home for the same release line (or a removed old interpreter) is repaired
+    in place. An unreadable pyvenv.cfg is not proof of anything.
     """
 
     site_packages = _venv_site_packages(
@@ -253,35 +292,108 @@ def _layered_venv_python_changed(base_venv: str, task_venv: str) -> bool:
     if site_packages is None or not os.path.isfile(
         os.path.join(site_packages, _BASE_PACKAGES_PTH)
     ):
-        return False
+        return _VENV_PLAIN
     try:
-        with open(
-            os.path.join(base_venv, "pyvenv.cfg"), encoding="utf-8"
-        ) as f:
-            base_cfg = f.read()
-        with open(
-            os.path.join(task_venv, "pyvenv.cfg"), encoding="utf-8"
-        ) as f:
-            task_cfg = f.read()
-    except OSError:
-        return True
-    return base_cfg != task_cfg
+        base_home, base_implementation, base_minor = _python_identity(
+            _read_pyvenv_cfg(base_venv)
+        )
+        task_home, task_implementation, task_minor = _python_identity(
+            _read_pyvenv_cfg(task_venv)
+        )
+    except (OSError, UnicodeError):
+        return _VENV_UNKNOWN
+    if base_minor and task_minor:
+        if (base_implementation, base_minor) != (
+            task_implementation,
+            task_minor,
+        ):
+            return _VENV_REBUILD
+        if base_home == task_home and os.path.exists(task_python):
+            return _VENV_CURRENT
+        return _VENV_REPAIR
+    if base_home == task_home and os.path.exists(task_python):
+        return _VENV_CURRENT
+    return _VENV_UNKNOWN
 
 
-# Toolkits are built in worker threads, so two Agents (or two Sessions with
-# no Run, which share ~/.eigent/terminal/<agent>) can set up the same venv
-# at once. One lock per venv path keeps one from deleting the other's venv.
-_VENV_SETUP_LOCKS: dict[str, threading.Lock] = {}
-_VENV_SETUP_LOCKS_GUARD = threading.Lock()
+def _link_task_interpreter(
+    source_venv: str, target_venv: str, *, windows: bool, replace: bool
+) -> None:
+    """Point a Task venv at the base's interpreter.
+
+    POSIX links ``bin/python`` to ``python3`` in the base's home; Windows
+    copies the base's ``python.exe`` launcher, which reads ``home`` from the
+    Task venv's own pyvenv.cfg. With ``replace`` an existing link is swapped
+    atomically.
+    """
+
+    home = _read_pyvenv_cfg(source_venv).get("home")
+    if not home:
+        raise RuntimeError(
+            f"Could not determine Python home from {source_venv}"
+        )
+    if windows:
+        scripts = os.path.join(target_venv, "Scripts")
+        os.makedirs(scripts, exist_ok=True)
+        for exe in ("python.exe", "pythonw.exe"):
+            source = os.path.join(source_venv, "Scripts", exe)
+            if os.path.exists(source):
+                shutil.copy2(source, os.path.join(scripts, exe))
+        return
+    bin_dir = os.path.join(target_venv, "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    interpreter = os.path.join(home, "python3")
+    if not os.path.exists(interpreter):
+        interpreter = os.path.join(home, "python")
+    link = os.path.join(bin_dir, "python")
+    if replace:
+        staged = f"{link}.{uuid.uuid4().hex}"
+        os.symlink(interpreter, staged)
+        os.replace(staged, link)
+    else:
+        os.symlink(interpreter, link)
+    if not os.path.lexists(os.path.join(bin_dir, "python3")):
+        os.symlink("python", os.path.join(bin_dir, "python3"))
 
 
-def _venv_setup_lock(venv_path: str) -> threading.Lock:
-    key = os.path.normcase(os.path.abspath(venv_path))
-    with _VENV_SETUP_LOCKS_GUARD:
-        lock = _VENV_SETUP_LOCKS.get(key)
-        if lock is None:
-            lock = _VENV_SETUP_LOCKS[key] = threading.Lock()
-        return lock
+class _PathLocks:
+    """One lock per venv path, dropped once nobody holds or waits for it.
+
+    Toolkits are built in worker threads, so two Agents (or two Sessions with
+    no Run, which share ~/.eigent/terminal/<agent>) can set up the same venv
+    at once; one must not delete the other's venv. Every Run and Agent has
+    its own path, so entries are reclaimed instead of kept for the life of
+    the Brain.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        # path -> [lock, holders and waiters]
+        self._entries: dict[str, list] = {}
+
+    @contextlib.contextmanager
+    def hold(self, path: str):
+        key = os.path.normcase(os.path.abspath(path))
+        with self._guard:
+            entry = self._entries.get(key)
+            if entry is None:
+                entry = self._entries[key] = [threading.Lock(), 0]
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._guard:
+                entry[1] -= 1
+                if entry[1] == 0:
+                    del self._entries[key]
+
+    def __len__(self) -> int:
+        with self._guard:
+            return len(self._entries)
+
+
+_VENV_SETUP_LOCKS = _PathLocks()
 
 
 def _shell_command_argv(
@@ -366,6 +478,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         runtime_env_provider: (
             Callable[[], AbstractContextManager[dict[str, str]]] | None
         ) = None,
+        register_with_task_lock: bool = True,
     ):
         self.api_task_id = api_task_id
         self._runtime_env_provider = runtime_env_provider
@@ -433,10 +546,15 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             install_dependencies=[],
         )
 
-        # Auto-register with TaskLock for cleanup when task ends
+        # Auto-register with TaskLock for cleanup when task ends.
+        # construct_terminal_toolkit registers on the event loop instead.
         from app.service.task import get_task_lock_if_exists
 
-        task_lock = get_task_lock_if_exists(api_task_id)
+        task_lock = (
+            get_task_lock_if_exists(api_task_id)
+            if register_with_task_lock
+            else None
+        )
         if task_lock:
             task_lock.register_toolkit(self)
             logger.info(
@@ -886,12 +1004,35 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         else:
             cloned_python = os.path.join(self.cloned_env_path, "bin", "python")
 
-        with _venv_setup_lock(self.cloned_env_path):
-            if os.path.exists(
-                cloned_python
-            ) and not _layered_venv_python_changed(
-                terminal_base_path, self.cloned_env_path
-            ):
+        with _VENV_SETUP_LOCKS.hold(self.cloned_env_path):
+            state = _layered_venv_state(
+                terminal_base_path, self.cloned_env_path, cloned_python
+            )
+            if state == _VENV_REPAIR:
+                try:
+                    self._repair_layered_venv(
+                        terminal_base_path, self.cloned_env_path
+                    )
+                    logger.info(
+                        "Re-linked kept Task venv to the current base "
+                        f"Python: {self.cloned_env_path}"
+                    )
+                except OSError:
+                    logger.warning(
+                        "Could not re-link kept Task venv %s; keeping it",
+                        self.cloned_env_path,
+                        exc_info=True,
+                    )
+                    state = _VENV_UNKNOWN
+            elif state == _VENV_REBUILD:
+                # Packages built for another Python release line cannot load
+                # here; only this case gives up the Task's own installs.
+                logger.warning(
+                    "Task venv %s was made for another Python; rebuilding it",
+                    self.cloned_env_path,
+                )
+
+            if state != _VENV_REBUILD and os.path.exists(cloned_python):
                 logger.info(
                     f"Using existing cloned environment: {self.cloned_env_path}"
                 )
@@ -904,16 +1045,24 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 self._preflight_venv_selection = selection
                 self._cloned_env_ready = True
                 return
+            if state == _VENV_UNKNOWN:
+                # Keep the Task's files for a later attempt; never delete on
+                # an unreadable configuration.
+                logger.warning(
+                    "Task venv %s could not be checked; using system Python",
+                    self.cloned_env_path,
+                )
+                return
 
             logger.info(
                 f"Creating Task venv on terminal_base at: {self.cloned_env_path}"
             )
 
             try:
-                # A venv for another base Python, or one whose interpreter
-                # link dangles (its Python was removed), is rebuilt from
-                # scratch: creating over it would fail on the old link.
-                if os.path.lexists(cloned_python):
+                # A venv for another Python, or an old full copy whose
+                # interpreter link dangles (creating over it would fail on
+                # the old link), is replaced as a whole.
+                if state == _VENV_REBUILD or os.path.lexists(cloned_python):
                     shutil.rmtree(self.cloned_env_path)
                 os.makedirs(self.cloned_env_path, exist_ok=True)
                 self._create_layered_venv(
@@ -999,71 +1148,38 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         if source_site_packages is None:
             raise RuntimeError(f"No site-packages found in {source_venv}")
 
-        # Read source pyvenv.cfg to get Python home
-        source_cfg = os.path.join(source_venv, "pyvenv.cfg")
-        python_home = None
+        _link_task_interpreter(
+            source_venv, target_venv, windows=is_windows, replace=False
+        )
+        shutil.copy2(
+            os.path.join(source_venv, "pyvenv.cfg"),
+            os.path.join(target_venv, "pyvenv.cfg"),
+        )
 
-        with open(source_cfg, encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("home = "):
-                    python_home = line.split("=", 1)[1].strip()
-                    break
-
-        if not python_home:
-            raise RuntimeError(
-                f"Could not determine Python home from {source_cfg}"
-            )
-
-        # Copy pyvenv.cfg (simpler than recreating)
-        shutil.copy2(source_cfg, os.path.join(target_venv, "pyvenv.cfg"))
+        # Activation scripts name the venv; point them at the Task venv.
+        bin_dir = "Scripts" if is_windows else "bin"
+        scripts = (
+            ("activate.bat", "activate.ps1", "deactivate.bat")
+            if is_windows
+            else ("activate", "activate.csh", "activate.fish")
+        )
+        for script in scripts:
+            source = os.path.join(source_venv, bin_dir, script)
+            if os.path.exists(source):
+                with open(source, encoding="utf-8") as f:
+                    content = f.read().replace(source_venv, target_venv)
+                with open(
+                    os.path.join(target_venv, bin_dir, script),
+                    "w",
+                    encoding="utf-8",
+                ) as f:
+                    f.write(content)
 
         if is_windows:
-            # Windows: copy executables from source
-            target_bin = os.path.join(target_venv, "Scripts")
-            os.makedirs(target_bin, exist_ok=True)
-            source_scripts = os.path.join(source_venv, "Scripts")
-            for exe in ["python.exe", "pythonw.exe"]:
-                src = os.path.join(source_scripts, exe)
-                if os.path.exists(src):
-                    shutil.copy2(src, os.path.join(target_bin, exe))
-            # Copy activate scripts (need to modify VIRTUAL_ENV path)
-            for script in ["activate.bat", "activate.ps1", "deactivate.bat"]:
-                src = os.path.join(source_scripts, script)
-                if os.path.exists(src):
-                    with open(src, encoding="utf-8") as f:
-                        content = f.read()
-                    content = content.replace(source_venv, target_venv)
-                    dst = os.path.join(target_bin, script)
-                    with open(dst, "w", encoding="utf-8") as f:
-                        f.write(content)
             target_site_packages = os.path.join(
                 target_venv, "Lib", "site-packages"
             )
         else:
-            # Unix: reference the installed interpreter.
-            target_bin = os.path.join(target_venv, "bin")
-            os.makedirs(target_bin, exist_ok=True)
-
-            # Symlink python to the base Python
-            python_exe = os.path.join(python_home, "python3")
-            if not os.path.exists(python_exe):
-                python_exe = os.path.join(python_home, "python")
-            os.symlink(python_exe, os.path.join(target_bin, "python"))
-            os.symlink("python", os.path.join(target_bin, "python3"))
-
-            # Copy activate scripts (need to modify VIRTUAL_ENV path)
-            source_bin = os.path.join(source_venv, "bin")
-            for script in ["activate", "activate.csh", "activate.fish"]:
-                src = os.path.join(source_bin, script)
-                if os.path.exists(src):
-                    with open(src) as f:
-                        content = f.read()
-                    # Replace source venv path with target venv path
-                    content = content.replace(source_venv, target_venv)
-                    dst = os.path.join(target_bin, script)
-                    with open(dst, "w") as f:
-                        f.write(content)
-
             # Same pythonX.Y directory name as the interpreter expects.
             target_site_packages = os.path.join(
                 target_venv,
@@ -1076,6 +1192,22 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         # a link back into the shared base.
         os.makedirs(target_site_packages, exist_ok=True)
         _write_base_packages_link(target_site_packages, source_site_packages)
+
+    def _repair_layered_venv(self, source_venv: str, target_venv: str):
+        """Re-point a kept layered venv at the base's interpreter.
+
+        For the same Python release line only: the Task's own installs stay.
+        """
+        _link_task_interpreter(
+            source_venv,
+            target_venv,
+            windows=platform.system() == "Windows",
+            replace=True,
+        )
+        shutil.copy2(
+            os.path.join(source_venv, "pyvenv.cfg"),
+            os.path.join(target_venv, "pyvenv.cfg"),
+        )
 
     def _refresh_base_packages_link(
         self, source_venv: str, target_venv: str
@@ -2406,3 +2538,89 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                         "error": str(e),
                     },
                 )
+
+
+async def _await_to_completion(future: asyncio.Future) -> bool:
+    """Await ``future`` until it is done; return whether we were cancelled."""
+
+    cancelled = False
+    while not future.done():
+        try:
+            await asyncio.shield(future)
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:
+            # Read by the caller from the future itself.
+            pass
+    return cancelled
+
+
+async def _discard_toolkit(toolkit: TerminalToolkit) -> None:
+    """Clean up a toolkit nobody will use, once, keeping its venv.
+
+    The venv belongs to the Run (Resume and later Agents reuse it); Run
+    release and retention remove it, not an abandoned construction.
+    """
+
+    cleanup = asyncio.ensure_future(
+        asyncio.to_thread(toolkit.cleanup, remove_venv=False)
+    )
+    await _await_to_completion(cleanup)
+    if not cleanup.cancelled() and cleanup.exception() is not None:
+        logger.warning(
+            "Abandoned TerminalToolkit cleanup failed",
+            exc_info=cleanup.exception(),
+        )
+
+
+async def construct_terminal_toolkit(
+    factory: Callable[..., TerminalToolkit],
+    api_task_id: str,
+    /,
+    *args: Any,
+    **kwargs: Any,
+) -> TerminalToolkit:
+    """Build a TerminalToolkit off the event loop for the Task that asked.
+
+    Setting up the Task venv touches the disk, so ``factory`` (the toolkit
+    class) runs in a worker thread. Ownership is settled on the loop: the
+    TaskLock that owns the caller is read before dispatch, and the finished
+    toolkit is registered with it only while it is still that Task's lock,
+    never with a later Task that reused the project id. The worker is
+    awaited to the end, also through repeated cancellation; a toolkit that
+    nobody will use is cleaned up once before the cancellation (or the end
+    of its Task) is raised.
+    """
+
+    owner = get_task_lock_if_exists(api_task_id)
+    construction = asyncio.ensure_future(
+        asyncio.to_thread(
+            functools.partial(
+                factory,
+                api_task_id,
+                *args,
+                register_with_task_lock=False,
+                **kwargs,
+            )
+        )
+    )
+    cancelled = await _await_to_completion(construction)
+    toolkit = (
+        construction.result()
+        if not construction.cancelled() and construction.exception() is None
+        else None
+    )
+    if cancelled or construction.cancelled():
+        if toolkit is not None:
+            await _discard_toolkit(toolkit)
+        raise asyncio.CancelledError
+    if toolkit is None:
+        construction.result()  # raises the constructor's error
+    if owner is not None:
+        if get_task_lock_if_exists(api_task_id) is not owner:
+            await _discard_toolkit(toolkit)
+            raise RuntimeError(
+                "The Task ended while its terminal was being prepared"
+            )
+        owner.register_toolkit(toolkit)
+    return toolkit

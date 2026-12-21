@@ -44,6 +44,7 @@ from app.agent.toolkit.search_toolkit import SearchToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
 from app.agent.toolkit.terminal_toolkit import (
     TerminalToolkit,
+    construct_terminal_toolkit,
     is_secret_broker_environment_key,
 )
 from app.agent.toolkit.workspace_git_toolkit import WorkspaceGitToolkit
@@ -692,23 +693,13 @@ async def _assemble_single_agent_toolkits(
         else:
             terminal_options.setdefault("runtime_env_provider", None)
         # Setting up the Task venv touches the disk; keep it off the loop.
-        construction = asyncio.ensure_future(
-            asyncio.to_thread(
-                TerminalToolkit,
-                options.project_id,
-                Agents.single_agent,
-                **terminal_options,
-            )
+        # A cancelled construction cleans up its own toolkit.
+        terminal_toolkit = await construct_terminal_toolkit(
+            TerminalToolkit,
+            options.project_id,
+            Agents.single_agent,
+            **terminal_options,
         )
-        try:
-            terminal_toolkit = await asyncio.shield(construction)
-        except asyncio.CancelledError:
-            # The worker thread still finishes; hand its toolkit to rollback.
-            try:
-                assembly.cleanup_toolkits.append(await construction)
-            except Exception:
-                pass
-            raise
         assembly.cleanup_toolkits.append(terminal_toolkit)
         toolkit = message_integration.register_toolkits(terminal_toolkit)
         assembly.add_tools(toolkit.get_tools(), TerminalToolkit.toolkit_name())

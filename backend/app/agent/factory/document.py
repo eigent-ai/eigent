@@ -11,7 +11,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
-import asyncio
 import platform
 
 from camel.messages import BaseMessage
@@ -39,7 +38,10 @@ from app.agent.toolkit.pptx_toolkit import PPTXToolkit
 from app.agent.toolkit.screenshot_toolkit import ScreenshotToolkit
 from app.agent.toolkit.search_toolkit import SearchToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
-from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.terminal_toolkit import (
+    TerminalToolkit,
+    construct_terminal_toolkit,
+)
 from app.agent.utils import agent_current_time
 from app.hands.interface import IHands
 from app.model.chat import Chat
@@ -116,7 +118,7 @@ async def document_agent(
     ]
     if hands is None or hands.can_execute_terminal():
         # Setting up the Task venv touches the disk; keep it off the loop.
-        terminal_toolkit = await asyncio.to_thread(
+        terminal_toolkit = await construct_terminal_toolkit(
             TerminalToolkit,
             options.project_id,
             Agents.document_agent,

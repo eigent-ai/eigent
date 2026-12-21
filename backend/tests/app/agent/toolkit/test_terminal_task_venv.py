@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 import venv
 from pathlib import Path
 
@@ -41,7 +42,14 @@ _DEEP_PACKAGE_FILE = (
 )
 
 
-def _fake_base(root: Path, *, windows: bool, home: Path | None = None) -> Path:
+def _fake_base(
+    root: Path,
+    *,
+    windows: bool,
+    home: Path | None = None,
+    version: str = "3.10",
+    extra_cfg: str = "",
+) -> Path:
     """A terminal_base layout with a deep package tree and a python home."""
     home = home or root / "python-home"
     home.mkdir(parents=True, exist_ok=True)
@@ -50,10 +58,10 @@ def _fake_base(root: Path, *, windows: bool, home: Path | None = None) -> Path:
         site_packages = root / "Lib" / "site-packages"
         scripts = root / "Scripts"
         scripts.mkdir(parents=True)
-        (scripts / "python.exe").write_text("fixture launcher")
+        (scripts / "python.exe").write_text(f"fixture launcher for {home}")
         (scripts / "activate.bat").write_text(f'set "VIRTUAL_ENV={root}"\n')
     else:
-        site_packages = root / "lib" / "python3.10" / "site-packages"
+        site_packages = root / "lib" / f"python{version}" / "site-packages"
         (root / "bin").mkdir(parents=True)
         (root / "bin" / "python").write_text("fixture interpreter")
         (root / "bin" / "activate").write_text(f"VIRTUAL_ENV='{root}'\n")
@@ -63,8 +71,8 @@ def _fake_base(root: Path, *, windows: bool, home: Path | None = None) -> Path:
     for index in range(50):
         (site_packages / f"module_{index}.py").write_text("installed")
     (root / "pyvenv.cfg").write_text(
-        f"home = {home}\ninclude-system-site-packages = false\n"
-        "version_info = 3.10\n"
+        f"home = {home}\nimplementation = CPython\n{extra_cfg}"
+        f"version_info = {version}\ninclude-system-site-packages = false\n"
     )
     return site_packages
 
@@ -187,6 +195,22 @@ def test_task_venv_imports_shared_packages_and_prefers_its_own(tmp_path):
     assert (probe / "__init__.py").read_text() == 'WHERE = "base"\n'
 
 
+def _run_python(venv_dir: Path, code: str) -> str:
+    completed = subprocess.run(
+        [str(venv_dir / "bin" / "python"), "-c", code],
+        capture_output=True,
+        text=True,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}
+        },
+        check=True,
+        timeout=60,
+    )
+    return completed.stdout
+
+
 def _toolkit_for(agent_dir: Path) -> TerminalToolkit:
     toolkit = TerminalToolkit.__new__(TerminalToolkit)
     toolkit.api_task_id = "task-venv-test"
@@ -232,7 +256,7 @@ def test_retained_task_venv_is_relinked_to_the_current_base(
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
 @pytest.mark.parametrize("old_python_removed", [False, True])
-def test_retained_task_venv_is_rebuilt_when_the_base_python_changes(
+def test_kept_task_venv_is_relinked_to_a_new_home_of_the_same_python(
     tmp_path, monkeypatch, old_python_removed
 ):
     old_base = tmp_path / "terminal_base-1.0.11"
@@ -246,14 +270,12 @@ def test_retained_task_venv_is_rebuilt_when_the_base_python_changes(
     )
     TerminalToolkit._setup_cloned_environment(toolkit)
     task_site_packages = agent_dir / ".venv" / "lib" / "python3.10"
-    (task_site_packages / "site-packages" / "built_for_old.py").write_text(
-        "task-installed"
-    )
+    task_install = task_site_packages / "site-packages" / "task_only.py"
+    task_install.write_text("task-installed")
 
-    # An update ships a new Python. The kept venv still named the old one,
-    # so its interpreter failed or ran against packages built for another.
+    # An update ships a new patch release of the same Python. The kept venv
+    # still names the old interpreter, which may be gone (a dangling link).
     if old_python_removed:
-        # The update also removed the old Python: the link now dangles.
         shutil.rmtree(tmp_path / "cpython-3.10.18")
     monkeypatch.setattr(
         terminal_toolkit, "get_terminal_base_venv_path", lambda: str(new_base)
@@ -268,9 +290,153 @@ def test_retained_task_venv_is_rebuilt_when_the_base_python_changes(
     assert os.readlink(venv_dir / "bin" / "python") == str(
         tmp_path / "cpython-3.10.19" / "python3"
     )
-    assert not (
-        task_site_packages / "site-packages" / "built_for_old.py"
-    ).exists()
+    # Packages built for 3.10 still load on 3.10: Resume keeps them.
+    assert task_install.read_text() == "task-installed"
+
+
+def test_kept_windows_task_venv_is_relinked_and_keeps_its_installs(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(terminal_toolkit.platform, "system", lambda: "Windows")
+    old_base = tmp_path / "terminal_base-1.0.11"
+    new_base = tmp_path / "terminal_base-1.0.12"
+    _fake_base(old_base, windows=True, home=tmp_path / "cpython-3.10.18")
+    _fake_base(new_base, windows=True, home=tmp_path / "cpython-3.10.19")
+    agent_dir = tmp_path / "agent"
+    toolkit = _toolkit_for(agent_dir)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(old_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    task_install = agent_dir / ".venv" / "Lib" / "site-packages" / "t.py"
+    task_install.write_text("task-installed")
+
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(new_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    venv_dir = agent_dir / ".venv"
+    assert toolkit._cloned_env_ready
+    # The launcher reads home from the Task venv's own pyvenv.cfg.
+    assert "cpython-3.10.19" in (venv_dir / "pyvenv.cfg").read_text()
+    assert (venv_dir / "Scripts" / "python.exe").read_text() == (
+        new_base / "Scripts" / "python.exe"
+    ).read_text()
+    assert task_install.read_text() == "task-installed"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
+def test_kept_task_venv_is_rebuilt_for_another_python_release_line(
+    tmp_path, monkeypatch
+):
+    old_base = tmp_path / "terminal_base-1.0.11"
+    new_base = tmp_path / "terminal_base-1.0.12"
+    _fake_base(old_base, windows=False, home=tmp_path / "cpython-3.10")
+    new_site_packages = _fake_base(
+        new_base, windows=False, home=tmp_path / "cpython-3.11", version="3.11"
+    )
+    agent_dir = tmp_path / "agent"
+    toolkit = _toolkit_for(agent_dir)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(old_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    old_install = (
+        agent_dir / ".venv" / "lib" / "python3.10" / "site-packages" / "x.py"
+    )
+    old_install.write_text("built for 3.10")
+
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(new_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    venv_dir = agent_dir / ".venv"
+    assert toolkit._cloned_env_ready
+    assert not (venv_dir / "lib" / "python3.10").exists()
+    link = (
+        venv_dir / "lib" / "python3.11" / "site-packages" / _BASE_PACKAGES_PTH
+    )
+    assert str(new_site_packages) in link.read_text()
+    assert os.readlink(venv_dir / "bin" / "python") == str(
+        tmp_path / "cpython-3.11" / "python3"
+    )
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="creates a POSIX venv with interpreter symlinks"
+)
+def test_kept_task_venv_survives_a_build_metadata_change(
+    tmp_path, monkeypatch
+):
+    # Each app build may create terminal_base with a newer uv, which writes
+    # its own version into pyvenv.cfg. The Python is the same, so a Resume
+    # must still find the packages the Task installed.
+    old_base = tmp_path / "terminal_base-1.0.11"
+    _real_base_venv(old_base)
+    (old_site_packages,) = old_base.glob("lib/python*/site-packages")
+    (old_site_packages / "eigent_probe.py").write_text('WHERE = "base"\n')
+    config = (old_base / "pyvenv.cfg").read_text()
+    (old_base / "pyvenv.cfg").write_text(config + "uv = 0.6.10\n")
+    new_base = tmp_path / "terminal_base-1.0.12"
+    shutil.copytree(old_base, new_base, symlinks=True)
+    (new_base / "pyvenv.cfg").write_text(config + "uv = 0.6.11\n")
+
+    agent_dir = tmp_path / "agent"
+    toolkit = _toolkit_for(agent_dir)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(old_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    venv_dir = agent_dir / ".venv"
+    (task_site_packages,) = venv_dir.glob("lib/python*/site-packages")
+    (task_site_packages / "taskonly.py").write_text("VALUE = 1\n")
+    probe = "import taskonly, eigent_probe; print(eigent_probe.__file__)"
+    assert str(old_base) in _run_python(venv_dir, probe)
+
+    shutil.rmtree(old_base)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(new_base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    assert toolkit._cloned_env_ready
+    assert str(new_base) in _run_python(venv_dir, probe)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
+@pytest.mark.parametrize("interpreter_present", [True, False])
+def test_unreadable_config_never_deletes_the_task_venv(
+    tmp_path, monkeypatch, interpreter_present
+):
+    base = tmp_path / "terminal_base"
+    _fake_base(base, windows=False)
+    agent_dir = tmp_path / "agent"
+    toolkit = _toolkit_for(agent_dir)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(base)
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    venv_dir = agent_dir / ".venv"
+    task_install = venv_dir / "lib" / "python3.10" / "site-packages" / "t.py"
+    task_install.write_text("task-installed")
+    if not interpreter_present:
+        shutil.rmtree(tmp_path / "terminal_base" / "python-home")
+    before = _files(venv_dir)
+
+    def transient_failure(venv):
+        raise OSError("sharing violation")
+
+    monkeypatch.setattr(
+        terminal_toolkit, "_read_pyvenv_cfg", transient_failure
+    )
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    assert _files(venv_dir) == before
+    assert task_install.read_text() == "task-installed"
+    # A working interpreter is still used; a missing one is not selected.
+    assert toolkit._cloned_env_ready is interpreter_present
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
@@ -355,3 +521,55 @@ def test_base_without_site_packages_falls_back_without_a_partial_venv(
     assert not toolkit._cloned_env_ready
     assert toolkit._preflight_venv_selection is None
     assert not (agent_dir / ".venv").exists()
+
+
+def test_setup_locks_serialize_one_path_and_are_reclaimed():
+    locks = terminal_toolkit._PathLocks()
+    order: list[str] = []
+    first_inside = threading.Event()
+    release_first = threading.Event()
+
+    def first():
+        with locks.hold("/runs/run-1/agents/a/.venv"):
+            first_inside.set()
+            assert release_first.wait(10)
+            order.append("first")
+
+    def second():
+        assert first_inside.wait(10)
+        with locks.hold("/runs/run-1/agents/a/.venv"):
+            order.append("second")
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    assert first_inside.wait(10)
+    time.sleep(0.2)  # let the second thread reach the held lock
+    assert order == []
+    assert len(locks) == 1
+    release_first.set()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert order == ["first", "second"]
+    assert len(locks) == 0
+
+    # Every Run and Agent has its own path; none stay behind.
+    for index in range(500):
+        with locks.hold(f"/runs/run-{index}/agents/a/.venv"):
+            pass
+    assert len(locks) == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
+def test_venv_setup_leaves_no_lock_behind(tmp_path, monkeypatch):
+    base = tmp_path / "terminal_base"
+    _fake_base(base, windows=False)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(base)
+    )
+    before = len(terminal_toolkit._VENV_SETUP_LOCKS)
+    for index in range(20):
+        TerminalToolkit._setup_cloned_environment(
+            _toolkit_for(tmp_path / f"agent-{index}")
+        )
+    assert len(terminal_toolkit._VENV_SETUP_LOCKS) == before
