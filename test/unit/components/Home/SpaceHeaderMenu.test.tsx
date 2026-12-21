@@ -80,12 +80,36 @@ describe('SpaceHeaderMenu', () => {
     });
   });
 
-  it('lists Rename, Pin and Delete in the sidebar, and deletes after confirming', async () => {
+  it('opens Space settings from the sidebar menu and displays the shortcut', async () => {
+    const onOpenSpaceSettings = vi.fn();
+    render(
+      <SpaceHeaderMenu
+        spaceId={space.id}
+        appearance="sidebar"
+        onOpenSpaceSettings={onOpenSpaceSettings}
+      />
+    );
+    const { user, menu } = await openMenu();
+    const settings = within(menu).getByRole('menuitem', {
+      name: 'Space settings',
+    });
+    expect(settings.querySelector('kbd')).toHaveTextContent(/5/);
+    await user.click(settings);
+    expect(onOpenSpaceSettings).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('keeps Delete last in the sidebar and deletes only after confirming', async () => {
     render(<SpaceHeaderMenu spaceId={space.id} appearance="sidebar" />);
     const { user, menu, items } = await openMenu();
 
     // New Spaces come from the rail's plus menu, not this one.
-    expect(items).toEqual(['Rename Space', 'Pin Space', 'Delete Space']);
+    expect(items).toEqual([
+      'Rename Space',
+      'Pin Space',
+      expect.stringContaining('Space settings'),
+      'Delete Space',
+    ]);
 
     await user.click(
       within(menu).getByRole('menuitem', { name: 'Delete Space' })

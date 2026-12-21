@@ -50,6 +50,29 @@ const session: SessionNavItem = {
 };
 
 describe('SessionNavListRows', () => {
+  it('keeps sidebar selection distinct from the main panel selection', () => {
+    const rows = (panelListHover: boolean) => (
+      <SessionNavListRows
+        sessions={[session]}
+        folded={false}
+        activeSessionId={session.id}
+        panelListHover={panelListHover}
+      />
+    );
+    const { rerender } = render(rows(false));
+    const row = () =>
+      screen.getByRole('button', { name: session.title }).parentElement;
+    expect(row()).toHaveClass(
+      'bg-ds-neutral-default-default',
+      'hover:bg-ds-neutral-default-default'
+    );
+    rerender(rows(true));
+    expect(row()).toHaveClass(
+      'bg-ds-neutral-muted-default',
+      'hover:bg-ds-neutral-default-default'
+    );
+  });
+
   it('lets keyboard users focus and open the session actions menu', async () => {
     const user = userEvent.setup();
     render(

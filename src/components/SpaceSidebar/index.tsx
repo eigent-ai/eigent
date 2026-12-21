@@ -20,10 +20,9 @@ import {
   SidebarNavGroup,
   SidebarRailSpacer,
   SidebarSection,
-  SidebarSeparator,
   SidebarShell,
 } from '@/components/Layout/AppSidebar';
-import { SidebarRowTooltip } from '@/components/Layout/AppSidebar/SidebarTooltip';
+import { SIDEBAR_ROW_ACTION_CLASS } from '@/components/Layout/AppSidebar/constants';
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { ShortcutTooltipContent } from '@/components/ui/shortcut-tooltip';
@@ -60,7 +59,7 @@ import {
   useSpaceStore,
 } from '@/store/spaceStore';
 import { useTriggerStore } from '@/store/triggerStore';
-import { Cast, Inbox, Plus, Settings2 } from 'lucide-react';
+import { Cast, Inbox, Plus } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -83,7 +82,6 @@ function SpaceSidebar({ className }: SpaceSidebarProps) {
   const executeAppCommand = useAppCommand();
   const filesTabDescriptionId = useId();
   const activeWorkspaceTab = usePageTabStore((s) => s.activeWorkspaceTab);
-  const spaceWorkspaceTab = usePageTabStore((s) => s.spaceWorkspaceTab);
   const setActiveWorkspaceTab = usePageTabStore((s) => s.setActiveWorkspaceTab);
   const requestOpenTriggerAddDialog = usePageTabStore(
     (s) => s.requestOpenTriggerAddDialog
@@ -387,11 +385,6 @@ function SpaceSidebar({ className }: SpaceSidebarProps) {
     executeAppCommand(APP_COMMAND.newProject);
   }, [executeAppCommand]);
 
-  const spaceSettingsLabel = t('layout.space-settings');
-  const isSpaceSettingsActive =
-    activeWorkspaceTab === 'space-workspace' &&
-    spaceWorkspaceTab === 'workspace-profile';
-
   const openFilesTab = useCallback(() => {
     let projectId = activeProjectId;
 
@@ -482,52 +475,23 @@ function SpaceSidebar({ className }: SpaceSidebarProps) {
     <>
       <SessionControlDialogs />
       <SidebarShell className={className} ariaLabel={t('layout.workspace-tab')}>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-clip">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-ds-16 overflow-y-clip">
           {/* The name row is one tab tall and level with Home on the rail;
               the spacer then puts New session level with the first tile. */}
           <SidebarSection className="gap-ds-4">
-            {/* The Space's name opens its menu; the button opens its
-                settings on the Workspace page. */}
             {activeSpaceId ? (
               <>
                 <div
                   data-sidebar-row
-                  className="flex h-8 w-full min-w-0 items-center gap-ds-2"
+                  className="flex h-8 w-full min-w-0 items-center"
                 >
                   <SpaceHeaderMenu
                     spaceId={activeSpaceId}
                     appearance="sidebar"
-                  />
-                  <SidebarRowTooltip
-                    content={
-                      <ShortcutTooltipContent
-                        label={spaceSettingsLabel}
-                        shortcutId="navigate-configuration"
-                      />
+                    onOpenSpaceSettings={() =>
+                      executeAppCommand(APP_COMMAND.navigateConfiguration)
                     }
-                    className="py-0"
-                    rowSelector="[data-sidebar-row]"
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      buttonRadius="full"
-                      buttonContent="icon-only"
-                      aria-label={spaceSettingsLabel}
-                      aria-pressed={isSpaceSettingsActive}
-                      className="no-drag shrink-0"
-                      onClick={() =>
-                        executeAppCommand(APP_COMMAND.navigateConfiguration)
-                      }
-                    >
-                      <DsIcon
-                        icon={Settings2}
-                        className="text-ds-ink-muted-default"
-                        aria-hidden
-                      />
-                    </Button>
-                  </SidebarRowTooltip>
+                  />
                 </div>
                 <SidebarRailSpacer />
               </>
@@ -637,7 +601,8 @@ function SpaceSidebar({ className }: SpaceSidebarProps) {
                       size="sm"
                       buttonContent="icon-only"
                       className={cn(
-                        'no-drag mr-1 shrink-0 rounded-xl hover:bg-ds-neutral-strong-default',
+                        'no-drag mr-1 shrink-0 rounded-xl',
+                        SIDEBAR_ROW_ACTION_CLASS,
                         'focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ds-hairline-default-default focus-visible:outline-none'
                       )}
                       aria-label={t('triggers.add-trigger')}
@@ -683,8 +648,6 @@ function SpaceSidebar({ className }: SpaceSidebarProps) {
               />
             </SidebarNavGroup>
           </SidebarSection>
-
-          <SidebarSeparator />
 
           <SidebarSection grow="fill">
             <SessionNavList

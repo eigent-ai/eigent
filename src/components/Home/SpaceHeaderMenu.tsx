@@ -28,10 +28,15 @@ import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { TooltipSimple } from '@/components/ui/tooltip';
 import { WorkspaceVersionHistoryDialog } from '@/components/Workspace/WorkspaceVersionHistoryDialog';
+import { useDesktopShortcutPlatform } from '@/hooks/useDesktopShortcutPlatform';
 import { useOpenSpaceHomeTab } from '@/hooks/useSpaceSwitch';
 import { useWorkspaceSavePoint } from '@/hooks/useWorkspaceSavePoint';
 import { getActiveSpaceTriggerLabel, isLegacySpace } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
+import {
+  formatKeyboardShortcutKeys,
+  getKeyboardShortcutById,
+} from '@/shared/keyboardShortcuts';
 import { useAuthStore } from '@/store/authStore';
 import { useSpaceStore } from '@/store/spaceStore';
 import { ChevronDown, Folder } from 'lucide-react';
@@ -80,12 +85,10 @@ function SpaceNameLabel({
 
 interface SpaceHeaderMenuProps {
   spaceId: string;
-  /**
-   * `header` is the Workspace page's title, with Space settings and Memory
-   * settings. `sidebar` is the Space sidebar's first row, which has its own
-   * settings button, so it lists New Space and Delete Space instead.
-   */
+  /** The page menu includes Memory settings. The sidebar also allows deletion. */
   appearance?: 'header' | 'sidebar';
+  /** Keep the sidebar in the current Space when opening its settings. */
+  onOpenSpaceSettings?: () => void;
 }
 
 /**
@@ -95,7 +98,10 @@ interface SpaceHeaderMenuProps {
 export const SpaceHeaderMenu = forwardRef<
   HTMLButtonElement,
   SpaceHeaderMenuProps
->(function SpaceHeaderMenu({ spaceId, appearance = 'header' }, ref) {
+>(function SpaceHeaderMenu(
+  { spaceId, appearance = 'header', onOpenSpaceSettings },
+  ref
+) {
   const { t } = useTranslation();
   const space = useSpaceStore((state) => state.spaces[spaceId] ?? null);
   const activeSpaceId = useSpaceStore((state) => state.activeSpaceId);
@@ -125,6 +131,10 @@ export const SpaceHeaderMenu = forwardRef<
   });
   const canRename = canRenameSpace(space);
   const inSidebar = appearance === 'sidebar';
+  const platform = useDesktopShortcutPlatform();
+  const settingsShortcut = inSidebar
+    ? getKeyboardShortcutById(platform, 'navigate-configuration')
+    : undefined;
   const canDelete =
     inSidebar && space?.status === 'active' && !isLegacySpace(space);
 
@@ -174,10 +184,7 @@ export const SpaceHeaderMenu = forwardRef<
               aria-haspopup="menu"
               aria-label={name}
               data-space-sidebar-menu
-              className={cn(
-                sidebarTabButtonClass(false),
-                'flex-1 gap-1 data-[state=open]:bg-ds-neutral-subtle-default'
-              )}
+              className={cn(sidebarTabButtonClass(false), 'flex-1 gap-1')}
             >
               <SpaceNameLabel
                 name={name}
@@ -219,9 +226,13 @@ export const SpaceHeaderMenu = forwardRef<
           if (canRename) setRenameOpen(true);
         }}
         onOpenSpaceSettings={
-          inSidebar
-            ? undefined
-            : () => openSpaceHomeTab(spaceId, 'workspace-profile')
+          onOpenSpaceSettings ??
+          (() => openSpaceHomeTab(spaceId, 'workspace-profile'))
+        }
+        spaceSettingsShortcut={
+          settingsShortcut
+            ? formatKeyboardShortcutKeys(settingsShortcut.keys)
+            : undefined
         }
         onOpenMemorySettings={
           inSidebar ? undefined : () => openSpaceHomeTab(spaceId, 'memory')
