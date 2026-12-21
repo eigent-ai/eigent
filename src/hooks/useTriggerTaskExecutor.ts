@@ -14,6 +14,7 @@
 
 import { proxyFetchGet } from '@/api/http';
 import i18n from '@/i18n';
+import { isGeneratedAutomationSessionName } from '@/lib/automationSessionName';
 import { notifyExecutionError } from '@/lib/notifyError';
 import { withoutTriggerPlaceholderTasks } from '@/lib/projectRuntimeHydration';
 import { parseServerTimestamp } from '@/lib/serverTimestamp';
@@ -160,11 +161,17 @@ export function useTriggerTaskExecutor() {
 
         // Use replayProject to load the project from history
         // store.replayProject(taskIdsList, question, projectId, historyId);
-        // Prefer the Automation's name, then the Session's saved name, and
-        // only then its last prompt.
+        // Keep the Session's saved name, unless it is empty or still the
+        // name an earlier version generated; then use the Automation's name,
+        // and only then the last prompt. A name the person edited is never
+        // replaced.
+        const savedName = historyProject.project_name?.trim();
         const sessionName =
-          automationName?.trim() ||
-          historyProject.project_name?.trim() ||
+          (savedName &&
+          !isGeneratedAutomationSessionName(savedName, automationName)
+            ? savedName
+            : automationName?.trim()) ||
+          savedName ||
           question;
         store.createProject(
           sessionName,

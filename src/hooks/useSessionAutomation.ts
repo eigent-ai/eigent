@@ -20,29 +20,51 @@ import { useTriggerStore } from '@/store/triggerStore';
 import type { Trigger } from '@/types';
 import { useEffect, useMemo, useState } from 'react';
 
-/** One Automation list request per Space for the app's lifetime. */
-const automationsBySpace = new Map<string, Promise<Trigger[]>>();
+/**
+ * A fetched Automation list per Space, so opening Sessions does not fetch it
+ * every time. An entry is fetched again when the Automations this app knows
+ * of for the Space change (created, edited or deleted here), and after
+ * CACHE_TTL_MS so a change made on another device shows on a later open.
+ */
+type CachedAutomations = {
+  pending: Promise<Trigger[]>;
+  storeKey: string;
+  loadedAt: number;
+};
 
-function loadSpaceAutomations(spaceId: string): Promise<Trigger[]> {
-  let pending = automationsBySpace.get(spaceId);
-  if (!pending) {
-    pending = proxyFetchSpaceTriggers(spaceId).then(
-      async ({ items }) => {
-        // Sessions made by earlier versions are named "Automation: <name>".
-        await renameGeneratedAutomationSessions(items, {
-          projectStore: useProjectRuntimeStore.getState(),
-          spaceStore: useSpaceStore.getState(),
-        });
-        return items;
-      },
-      (error) => {
-        // Let a later Session open retry.
-        automationsBySpace.delete(spaceId);
-        throw error;
-      }
-    );
-    automationsBySpace.set(spaceId, pending);
+const CACHE_TTL_MS = 60 * 1000;
+const automationsBySpace = new Map<string, CachedAutomations>();
+
+function loadSpaceAutomations(
+  spaceId: string,
+  storeKey: string
+): Promise<Trigger[]> {
+  const cached = automationsBySpace.get(spaceId);
+  if (
+    cached &&
+    cached.storeKey === storeKey &&
+    Date.now() - cached.loadedAt < CACHE_TTL_MS
+  ) {
+    return cached.pending;
   }
+  const pending = proxyFetchSpaceTriggers(spaceId).then(
+    async ({ items }) => {
+      // Sessions made by earlier versions are named "Automation: <name>".
+      await renameGeneratedAutomationSessions(items, {
+        projectStore: useProjectRuntimeStore.getState(),
+        spaceStore: useSpaceStore.getState(),
+      });
+      return items;
+    },
+    (error) => {
+      // Let a later Session open retry.
+      if (automationsBySpace.get(spaceId)?.pending === pending) {
+        automationsBySpace.delete(spaceId);
+      }
+      throw error;
+    }
+  );
+  automationsBySpace.set(spaceId, { pending, storeKey, loadedAt: Date.now() });
   return pending;
 }
 
@@ -52,9 +74,10 @@ export function resetSessionAutomationCache(): void {
 }
 
 /**
- * The Automation that owns this Session, if any. The Automations page keeps
- * the store current for the Space it shows; otherwise the Space's list is
- * fetched once.
+ * The Automation that owns this Session, if any. The Space's list is fetched
+ * (and cached), and the Automations the app holds in its store for the Space
+ * are laid over it: the store has the freshest copy of each one it holds, but
+ * may hold only some of them (one just created from a Session's dialog).
  */
 export function useSessionAutomation(
   projectId: string | null | undefined,
@@ -62,6 +85,20 @@ export function useSessionAutomation(
 ): Trigger | null {
   const storedTriggers = useTriggerStore((state) => state.triggers);
   const [spaceAutomations, setSpaceAutomations] = useState<Trigger[]>([]);
+  const storedInSpace = useMemo(
+    () => storedTriggers.filter((trigger) => trigger.space_id === spaceId),
+    [spaceId, storedTriggers]
+  );
+  // Changes when an Automation of this Space is created, renamed or
+  // deleted in this app, so the fetched list is refreshed.
+  const storeKey = useMemo(
+    () =>
+      storedInSpace
+        .map((trigger) => `${trigger.id}\u0000${trigger.name ?? ''}`)
+        .sort()
+        .join('\u0001'),
+    [storedInSpace]
+  );
 
   useEffect(() => {
     if (!projectId || !spaceId) {
@@ -69,7 +106,7 @@ export function useSessionAutomation(
       return;
     }
     let cancelled = false;
-    loadSpaceAutomations(spaceId)
+    loadSpaceAutomations(spaceId, storeKey)
       .then((items) => {
         if (!cancelled) setSpaceAutomations(items);
       })
@@ -82,17 +119,21 @@ export function useSessionAutomation(
     return () => {
       cancelled = true;
     };
-  }, [projectId, spaceId]);
+  }, [projectId, spaceId, storeKey]);
 
   return useMemo(() => {
     if (!projectId) return null;
-    // Once the Automations page has loaded this Space, its list is the live
-    // one: it already reflects Automations created or deleted since.
-    const source = storedTriggers.some(
-      (trigger) => trigger.space_id === spaceId
-    )
-      ? storedTriggers
-      : spaceAutomations;
-    return source.find((trigger) => trigger.project_id === projectId) ?? null;
-  }, [projectId, spaceAutomations, spaceId, storedTriggers]);
+    const stored = storedInSpace.find(
+      (trigger) => trigger.project_id === projectId
+    );
+    if (stored) return stored;
+    const fetched = spaceAutomations.find(
+      (trigger) => trigger.project_id === projectId
+    );
+    // The store's newer copy of this Automation belongs to another Session.
+    if (!fetched || storedInSpace.some((item) => item.id === fetched.id)) {
+      return null;
+    }
+    return fetched;
+  }, [projectId, spaceAutomations, storedInSpace]);
 }

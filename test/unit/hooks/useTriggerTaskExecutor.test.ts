@@ -614,6 +614,38 @@ describe('useTriggerTaskExecutor — hook behavior', () => {
     expect(project?.queuedMessages).toHaveLength(1);
   });
 
+  it.each([
+    ['keeps a name the person edited', 'Finance digest', 'Finance digest'],
+    ['replaces the old generated name', 'Automation: Daily', 'Daily'],
+    ['names an unnamed Session after the Automation', '', 'Daily'],
+  ])(
+    'restoring a Session from history %s',
+    async (_case, savedName, expected) => {
+      const http = await import('@/api/http');
+      vi.mocked(http.proxyFetchGet).mockResolvedValueOnce({
+        project_name: savedName,
+        tasks: [{ id: 8, task_id: 'task-restored', question: 'Summarise' }],
+        last_prompt: 'Summarise',
+      });
+      const { result } = renderHook(() => useTriggerTaskExecutor());
+
+      await act(async () => {
+        await result.current.executeTask(
+          makeTask({
+            projectId: 'proj-restored',
+            triggerName: 'Daily',
+            executionId: `exec-restored-${expected}-${savedName}`,
+          })
+        );
+      });
+
+      expect(
+        useProjectStore.getState().getProjectById('proj-restored')?.name
+      ).toBe(expected);
+      useProjectStore.getState().removeProject('proj-restored');
+    }
+  );
+
   it('names a new Automation Session after the Automation, without a prefix', async () => {
     const { result } = renderHook(() => useTriggerTaskExecutor());
 
