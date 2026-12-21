@@ -34,7 +34,10 @@ from app.agent.toolkit.note_taking_toolkit import NoteTakingToolkit
 from app.agent.toolkit.screenshot_toolkit import ScreenshotToolkit
 from app.agent.toolkit.search_toolkit import SearchToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
-from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.terminal_toolkit import (
+    TerminalToolkit,
+    construct_terminal_toolkit,
+)
 from app.agent.utils import agent_current_time
 from app.hands.interface import IHands
 from app.model.chat import Chat
@@ -112,7 +115,9 @@ async def developer_agent(
         agent_name=Agents.developer_agent,
     )
     if hands is None or hands.can_execute_terminal():
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        terminal_toolkit = await construct_terminal_toolkit(
+            TerminalToolkit,
             options.project_id,
             Agents.developer_agent,
             working_directory=working_directory,

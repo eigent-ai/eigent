@@ -1877,6 +1877,10 @@ class TestChatServiceErrorCases:
                 "app.agent.factory.multi_modal.agent_model",
                 side_effect=Exception("Agent creation failed"),
             ),
+            patch(
+                "app.agent.factory.mcp.agent_model",
+                side_effect=Exception("Agent creation failed"),
+            ),
         ):
             with pytest.raises(Exception, match="Agent creation failed"):
                 await construct_workforce(options)
