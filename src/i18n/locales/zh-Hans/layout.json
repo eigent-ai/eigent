@@ -1,4 +1,6 @@
 {
+  "enter-model-key-again": "请重新输入模型的密钥以继续。密钥现在只保存在此设备上。",
+  "enter-model-key-cta": "输入密钥",
   "report-bug": "报告 bug",
   "report-bug-dialog-title": "报告 bug",
   "report-bug-footer-hint": "我们会将应用日志打包为 ZIP 并打开您的邮件客户端。发送前请将该 ZIP 作为附件。",
@@ -38,7 +40,7 @@
   "invitation-code-optional": "邀请码 (可选)",
   "signing-up": "注册中...",
   "privacy-policy": "隐私政策",
-  "logging-in": "登录中...",
+  "logging-in": "登录中…",
   "log-in": "登录",
   "enter-your-invite-code": "输入您的邀请码",
   "continue-with-google-sign-up": "使用 Google 注册",
@@ -174,6 +176,7 @@
   "dashboard": "控制台",
   "back": "返回",
   "hide-sidebar": "隐藏侧边栏",
+  "app-menu": "应用菜单",
   "show-sidebar": "显示侧边栏",
   "forward": "前进",
   "developer-agent": "开发者智能体",
@@ -1675,5 +1678,8 @@
   "show-fewer-sessions-in-space": "收起 {{name}} 的会话",
   "new-session-space": "本会话所在空间",
   "spaces-switch-failed": "切换 Space 失败",
-  "space-emoji-load-failed": "无法加载表情。请检查网络连接。"
+  "space-emoji-load-failed": "无法加载表情。请检查网络连接。",
+  "workspace-version-unavailable": "版本历史不可用",
+  "workspace-version-unavailable-nested": "此 Space 的文件夹位于另一个 Git 仓库中，因此无法使用版本历史。",
+  "log-in-to-your-account": "登录你的账号"
 }

@@ -12,7 +12,6 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { mcpList as fetchMcpConfig } from '@/api/brain';
 import { fetchPost } from '@/api/http';
 import githubIcon from '@/assets/icon/github.svg';
 import {
@@ -43,6 +42,12 @@ import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import { useConfiguredModels } from '@/hooks/useConfiguredModels';
 import { useSessionProjectId } from '@/hooks/useSessionProjectId';
 import { selectableConfiguredModels } from '@/lib/configuredModels';
+import {
+  deviceAccount,
+  enabledToolServerConfig,
+  pickToolServers,
+  toolServerSelection,
+} from '@/lib/deviceSettings';
 import { INIT_PROVODERS } from '@/lib/llm';
 import { buildAgentModelConfig } from '@/lib/modelConfig';
 import {
@@ -475,12 +480,6 @@ export function AddWorker({
       setNameError(t('workforce.worker-name-already-exists'));
       return;
     }
-    let mcpLocal: any = { mcpServers: {} };
-    try {
-      mcpLocal = await fetchMcpConfig();
-    } catch {
-      // Backend may not be ready
-    }
     const localTool: string[] = [];
     const mcpList: string[] = [];
     selectedTools.forEach((tool: any) => {
@@ -490,14 +489,11 @@ export function AddWorker({
         mcpList.push(tool?.key || tool?.mcp_name);
       }
     });
-    console.log('mcpLocal.mcpServers', mcpLocal.mcpServers);
-    if (mcpLocal.mcpServers && typeof mcpLocal.mcpServers === 'object') {
-      for (const key of Object.keys(mcpLocal.mcpServers)) {
-        if (!mcpList.includes(key)) {
-          delete mcpLocal.mcpServers[key];
-        }
-      }
-    }
+    // The worker keeps the names of its tool servers. Their settings stay
+    // on this device and are read when a run starts.
+    const mcpLocal = toolServerSelection(
+      mcpList.filter((name): name is string => Boolean(name))
+    );
     const selectedModelOption = workerModelOptions[workerModelMode].find(
       (option) => option.value === workerModelName
     );
@@ -575,12 +571,25 @@ export function AddWorker({
     } else {
       // Add-worker custom model config is applied to this agent only.
       if (activeProjectId) {
+        let liveTools = mcpLocal;
+        let account: string | null = null;
+        try {
+          liveTools = pickToolServers(
+            await enabledToolServerConfig(),
+            mcpLocal
+          );
+          account = await deviceAccount();
+        } catch {
+          // Without the list the agent starts without its tool servers.
+          liveTools = toolServerSelection([]);
+        }
         fetchPost(`/task/${activeProjectId}/add-agent`, {
           name: workerName,
           description: workerDescription,
           tools: localTool,
-          mcp_tools: mcpLocal,
+          mcp_tools: liveTools,
           email: email,
+          ...(account ? { device_account: account } : {}),
           custom_model_config: customModelConfig,
         });
       }

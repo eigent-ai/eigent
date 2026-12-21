@@ -22,17 +22,21 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ deleteSpaceAndSessions: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  deleteSpaceAndSessions: vi.fn(),
+  savePoint: null as Record<string, unknown> | null,
+}));
 vi.mock('@/lib/spaceDeletion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/spaceDeletion')>()),
   deleteSpaceAndSessions: mocks.deleteSpaceAndSessions,
 }));
 vi.mock('@/hooks/useWorkspaceSavePoint', () => ({
-  useWorkspaceSavePoint: () => ({
-    supported: false,
-    enableConfirmOpen: false,
-    setEnableConfirmOpen: vi.fn(),
-  }),
+  useWorkspaceSavePoint: () =>
+    mocks.savePoint ?? {
+      supported: false,
+      enableConfirmOpen: false,
+      setEnableConfirmOpen: vi.fn(),
+    },
 }));
 vi.mock('@/hooks/useSpaceSwitch', () => ({
   useOpenSpaceHomeTab: () => vi.fn(),
@@ -68,6 +72,7 @@ async function openMenu() {
 describe('SpaceHeaderMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.savePoint = null;
     mocks.deleteSpaceAndSessions.mockResolvedValue(undefined);
     useSpaceStore.setState({
       activeSpaceId: space.id,
@@ -181,6 +186,38 @@ describe('SpaceHeaderMenu', () => {
       'Space settings',
       'Memory settings',
     ]);
+  });
+
+  it('says version history is unavailable for a folder inside another Git repository', async () => {
+    const requestEnable = vi.fn();
+    mocks.savePoint = {
+      supported: true,
+      status: {
+        space_id: space.id,
+        enabled: false,
+        enablement: 'nested_repository_requires_binding',
+        consent_required: true,
+      },
+      unavailable: true,
+      loading: false,
+      saving: false,
+      enableConfirmOpen: false,
+      setEnableConfirmOpen: vi.fn(),
+      loadStatus: vi.fn(),
+      requestEnable,
+      save: vi.fn(),
+    };
+    render(<SpaceHeaderMenu spaceId={space.id} />);
+    const { user, menu, items } = await openMenu();
+
+    expect(items).toContain('Version history unavailable');
+    expect(items).not.toContain('Turn on version history');
+    await user.click(
+      within(menu).getByRole('menuitem', {
+        name: 'Version history unavailable',
+      })
+    );
+    expect(requestEnable).toHaveBeenCalledOnce();
   });
 
   describe('Space name', () => {

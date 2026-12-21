@@ -12,14 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { mcpInstall } from '@/api/brain';
-import {
-  fetchGet,
-  fetchPost,
-  proxyFetchGet,
-  proxyFetchPost,
-  proxyFetchPut,
-} from '@/api/http';
+import { fetchGet, fetchPost, proxyFetchGet, proxyFetchPost } from '@/api/http';
 import IntegrationList from '@/components/Dashboard/IntegrationList';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,9 +21,16 @@ import {
   useIntegrationManagement,
   type IntegrationItem,
 } from '@/hooks/useIntegrationManagement';
-import { useHost } from '@/host';
 import { capitalizeFirstLetter, getProxyBaseURL } from '@/lib';
 import { shouldExposeBuiltInConnector } from '@/lib/builtInConnectorPolicy';
+import {
+  listToolServers,
+  noteConnectorConnected,
+  saveConnectorSetting,
+  saveToolServer,
+  TOOL_SERVER_LOCAL,
+  TOOL_SERVER_REMOTE,
+} from '@/lib/deviceSettings';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/authStore';
 import { useServerCapabilityStore } from '@/store/serverCapabilityStore';
@@ -83,8 +83,20 @@ type ToolSelectCatalogSnapshot = {
 /** Session cache so Add Worker tool list + user MCPs show immediately when reopening. */
 let toolSelectCatalogSnapshot: ToolSelectCatalogSnapshot | null = null;
 
+/**
+ * Whether a picked tool is this tool server. A pick made by an older version
+ * carries another number, so the name the server runs under counts too.
+ */
+const isPickOfToolServer = (pick: McpItem, server: any) =>
+  pick.id === server.id ||
+  (!pick.isLocal && Boolean(server.mcp_key) && pick.key === server.mcp_key);
+
 /** Built-in MCP entries hidden from picker and connectors UI. */
 const EXCLUDED_BUILTIN_MCP = ['Search', 'RAG'];
+
+/** Note on this device that Google Calendar is set up. No tool reads it. */
+const noteGoogleCalendarConnected = () =>
+  noteConnectorConnected('Google Calendar', 'GOOGLE_REFRESH_TOKEN', 'exists');
 
 function buildIntegrationsFromConfigInfo(
   res: unknown,
@@ -118,11 +130,11 @@ function buildIntegrationsFromConfigInfo(
                   response.warning
                 );
               }
-              await proxyFetchPost('/api/v1/configs', {
-                config_group: 'Notion',
-                config_name: 'MCP_REMOTE_CONFIG_DIR',
-                config_value: response.toolkit_name || 'NotionMCPToolkit',
-              });
+              await noteConnectorConnected(
+                'Notion',
+                'MCP_REMOTE_CONFIG_DIR',
+                response.toolkit_name || 'NotionMCPToolkit'
+              );
               console.log('Notion MCP installed successfully');
               const notionItem = {
                 id: 0,
@@ -160,29 +172,7 @@ function buildIntegrationsFromConfigInfo(
                 );
               }
               try {
-                const existingConfigs = await proxyFetchGet('/api/v1/configs');
-                const existing = Array.isArray(existingConfigs)
-                  ? existingConfigs.find(
-                      (c: any) =>
-                        c.config_group?.toLowerCase() === 'google calendar' &&
-                        c.config_name === 'GOOGLE_REFRESH_TOKEN'
-                    )
-                  : null;
-
-                const configPayload = {
-                  config_group: 'Google Calendar',
-                  config_name: 'GOOGLE_REFRESH_TOKEN',
-                  config_value: 'exists',
-                };
-
-                if (existing) {
-                  await proxyFetchPut(
-                    `/api/v1/configs/${existing.id}`,
-                    configPayload
-                  );
-                } else {
-                  await proxyFetchPost('/api/v1/configs', configPayload);
-                }
+                await noteGoogleCalendarConnected();
               } catch (configError) {
                 console.warn(
                   'Failed to persist Google Calendar config',
@@ -264,8 +254,6 @@ const ToolSelect = forwardRef<
   { installMcp: (id: number, env?: any, activeMcp?: any) => Promise<void> },
   ToolSelectProps
 >(({ onShowEnvConfig, onSelectedToolsChange, initialSelectedTools }, ref) => {
-  const host = useHost();
-  const electronAPI = host?.electronAPI;
   const { t } = useTranslation();
   // state management - remove internal selected state, use parent passed initialSelectedTools
   const [keyword, setKeyword] = useState<string>('');
@@ -362,14 +350,8 @@ const ToolSelect = forwardRef<
         setUserMcpList(snap.userMcps);
       }
 
-      proxyFetchGet('/api/v1/mcp/users')
-        .then((res) => {
-          let dataList: any[] = [];
-          if (Array.isArray(res)) {
-            dataList = res;
-          } else if (res && Array.isArray(res.items)) {
-            dataList = res.items;
-          }
+      listToolServers()
+        .then((dataList) => {
           setUserMcpList(dataList);
           const prev = toolSelectCatalogSnapshot;
           const sameUser = prev?.email === u;
@@ -394,37 +376,13 @@ const ToolSelect = forwardRef<
     envVarKey: string,
     value: string
   ) => {
-    // First fetch current configs to check for existing ones
-    const configsRes = await proxyFetchGet('/api/v1/configs');
-    const configs = Array.isArray(configsRes) ? configsRes : [];
-
-    const configPayload = {
-      config_group: capitalizeFirstLetter(provider),
-      config_name: envVarKey,
-      config_value: value,
-    };
-
-    // Check if config already exists
-    const existingConfig = configs.find(
-      (c: any) =>
-        c.config_name === envVarKey &&
-        c.config_group?.toLowerCase() === provider.toLowerCase()
+    // Tools read this value by its name.
+    await saveConnectorSetting(
+      capitalizeFirstLetter(provider),
+      envVarKey,
+      value,
+      { runtime: true }
     );
-
-    if (existingConfig) {
-      // Update existing config
-      await proxyFetchPut(
-        `/api/v1/configs/${existingConfig.id}`,
-        configPayload
-      );
-    } else {
-      // Create new config
-      await proxyFetchPost('/api/v1/configs', configPayload);
-    }
-
-    if (electronAPI?.envWrite) {
-      await electronAPI.envWrite(email, { key: envVarKey, value });
-    }
   };
   // MCP install related
   const installMcp = async (
@@ -441,24 +399,16 @@ const ToolSelect = forwardRef<
       activeMcp.install_command.env = env;
 
       // Save all env vars and wait for completion
-      console.log('[installMcp] Saving env vars for', activeMcp.key);
       try {
         await Promise.all(
-          Object.keys(activeMcp.install_command.env).map(async (key) => {
-            console.log(
-              '[installMcp] Saving',
-              key,
-              '=',
-              activeMcp.install_command.env[key]
-            );
-            return saveEnvAndConfig(
+          Object.keys(activeMcp.install_command.env).map(async (key) =>
+            saveEnvAndConfig(
               activeMcp.key,
               key,
               activeMcp.install_command.env[key]
-            );
-          })
+            )
+          )
         );
-        console.log('[installMcp] All env vars saved successfully');
       } catch (error) {
         console.error('[installMcp] Failed to save env vars:', error);
         // Continue anyway to trigger installation
@@ -496,29 +446,7 @@ const ToolSelect = forwardRef<
           if (response.success) {
             console.log('[ToolSelect installMcp] Immediate success');
             // Mark as successfully installed by writing refresh token marker
-            const existingConfigs = await proxyFetchGet('/api/v1/configs');
-            const existing = Array.isArray(existingConfigs)
-              ? existingConfigs.find(
-                  (c: any) =>
-                    c.config_group?.toLowerCase() === 'google calendar' &&
-                    c.config_name === 'GOOGLE_REFRESH_TOKEN'
-                )
-              : null;
-
-            const configPayload = {
-              config_group: 'Google Calendar',
-              config_name: 'GOOGLE_REFRESH_TOKEN',
-              config_value: 'exists',
-            };
-
-            if (existing) {
-              await proxyFetchPut(
-                `/api/v1/configs/${existing.id}`,
-                configPayload
-              );
-            } else {
-              await proxyFetchPost('/api/v1/configs', configPayload);
-            }
+            await noteGoogleCalendarConnected();
 
             // Refresh integrations to update install status
             fetchIntegrationsData(undefined, { force: true });
@@ -566,31 +494,7 @@ const ToolSelect = forwardRef<
                   );
                   if (retryResponse.success) {
                     // Mark as successfully installed
-                    const existingConfigs =
-                      await proxyFetchGet('/api/v1/configs');
-                    const existing = Array.isArray(existingConfigs)
-                      ? existingConfigs.find(
-                          (c: any) =>
-                            c.config_group?.toLowerCase() ===
-                              'google calendar' &&
-                            c.config_name === 'GOOGLE_REFRESH_TOKEN'
-                        )
-                      : null;
-
-                    const configPayload = {
-                      config_group: 'Google Calendar',
-                      config_name: 'GOOGLE_REFRESH_TOKEN',
-                      config_value: 'exists',
-                    };
-
-                    if (existing) {
-                      await proxyFetchPut(
-                        `/api/v1/configs/${existing.id}`,
-                        configPayload
-                      );
-                    } else {
-                      await proxyFetchPost('/api/v1/configs', configPayload);
-                    }
+                    await noteGoogleCalendarConnected();
 
                     fetchIntegrationsData(undefined, { force: true });
 
@@ -659,7 +563,9 @@ const ToolSelect = forwardRef<
         listRes?.items && Array.isArray(listRes.items) ? listRes.items : [];
       const installedMcp = items.find((mcp: McpItem) => mcp.id === id);
       if (installedMcp?.install_command) {
-        const installCmd = { ...installedMcp.install_command };
+        const installCmd: Record<string, any> = {
+          ...installedMcp.install_command,
+        };
         if (envValue) {
           const env: { [key: string]: string } = {};
           Object.keys(envValue).map((key) => {
@@ -667,7 +573,29 @@ const ToolSelect = forwardRef<
           });
           installCmd.env = env;
         }
-        await mcpInstall(installedMcp.key, installCmd);
+        // The start-up settings of the tool are kept on this device.
+        const remote =
+          typeof installCmd.url === 'string' && installCmd.url !== '';
+        const existing = (await listToolServers()).find(
+          (server) => server.mcp_key === installedMcp.key
+        );
+        await saveToolServer({
+          ...(existing ? { id: existing.id } : {}),
+          mcp_id: id,
+          mcp_name: installedMcp.name || installedMcp.key,
+          mcp_key: installedMcp.key,
+          mcp_desc: installedMcp.description || '',
+          type: remote ? TOOL_SERVER_REMOTE : TOOL_SERVER_LOCAL,
+          ...(remote
+            ? { server_url: installCmd.url }
+            : {
+                command: String(installCmd.command || ''),
+                args: Array.isArray(installCmd.args)
+                  ? installCmd.args.map(String)
+                  : [],
+                env: installCmd.env ?? {},
+              }),
+        });
       }
       if (installedMcp) {
         addOption(installedMcp);
@@ -758,7 +686,9 @@ const ToolSelect = forwardRef<
           mcp_name: row.mcp_name,
         } as McpItem);
       } else {
-        const found = (initialSelectedTools || []).find((i) => i.id === row.id);
+        const found = (initialSelectedTools || []).find((i) =>
+          isPickOfToolServer(i, row)
+        );
         if (found) removeOption(found);
       }
     },
@@ -853,8 +783,8 @@ const ToolSelect = forwardRef<
   );
 
   const renderCustomMcpItem = (item: any) => {
-    const checked = !!(initialSelectedTools || []).find(
-      (i) => i.id === item.id
+    const checked = !!(initialSelectedTools || []).find((i) =>
+      isPickOfToolServer(i, item)
     );
     const label = String(item.mcp_name || item.mcp_key || '');
     return (

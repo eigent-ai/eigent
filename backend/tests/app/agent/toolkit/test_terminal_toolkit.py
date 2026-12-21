@@ -198,7 +198,8 @@ class TestTerminalToolkit:
         environment = toolkit._get_env_vars()
 
         assert environment["PATH"] == "/usr/bin"
-        assert environment["NORMAL_API_KEY"] == "allowed-tool-secret"
+        assert "NORMAL_API_KEY" not in environment
+        assert environment["EIGENT_AGENT_PROCESS"] == "1"
         assert environment["CAMEL_WORKDIR"] == str(toolkit.working_dir)
         assert environment["file_save_path"] == str(toolkit.working_dir)
         assert "EIGENT_LOCAL_CONTROL_CAPABILITY" not in environment

@@ -88,6 +88,10 @@ from app.tool_validation import (
     prewrite_validation_result,
 )
 from app.utils.event_loop_utils import _schedule_async_task
+from app.utils.listen.toolkit_listen import (
+    event_text_for_arguments,
+    event_text_for_result,
+)
 
 # Logger for agent tracking
 logger = logging.getLogger("agent")
@@ -1136,9 +1140,7 @@ class ListenChatAgent(ChatAgent):
                                 "process_task_id": self.process_task_id,
                                 "toolkit_name": toolkit_name,
                                 "method_name": func_name,
-                                "message": json.dumps(
-                                    args, ensure_ascii=False
-                                ),
+                                "message": event_text_for_arguments(args),
                                 **_legacy_tool_call_identity(checkpoint),
                             },
                         )
@@ -1172,19 +1174,6 @@ class ListenChatAgent(ChatAgent):
             else:
                 result = raw_result
                 mask_flag = False
-            # Prepare result message with truncation
-            if isinstance(result, str):
-                result_msg = result
-            else:
-                result_str = repr(result)
-                MAX_RESULT_LENGTH = 500
-                if len(result_str) > MAX_RESULT_LENGTH:
-                    result_msg = result_str[:MAX_RESULT_LENGTH] + (
-                        f"... (truncated, total length: "
-                        f"{len(result_str)} chars)"
-                    )
-                else:
-                    result_msg = result_str
 
             # Only send deactivate event if tool is
             # NOT wrapped by @listen_toolkit
@@ -1197,7 +1186,7 @@ class ListenChatAgent(ChatAgent):
                                 "process_task_id": self.process_task_id,
                                 "toolkit_name": toolkit_name,
                                 "method_name": func_name,
-                                "message": result_msg,
+                                "message": event_text_for_result(result),
                                 **_legacy_tool_call_identity(checkpoint),
                             },
                         )
@@ -1411,7 +1400,7 @@ class ListenChatAgent(ChatAgent):
                             "process_task_id": self.process_task_id,
                             "toolkit_name": toolkit_name,
                             "method_name": func_name,
-                            "message": json.dumps(args, ensure_ascii=False),
+                            "message": event_text_for_arguments(args),
                             **_legacy_tool_call_identity(checkpoint),
                         },
                     )
@@ -1525,20 +1514,6 @@ class ListenChatAgent(ChatAgent):
                     outcome_known=True,
                 )
 
-        # Prepare result message with truncation
-        if isinstance(result, str):
-            result_msg = result
-        else:
-            result_str = repr(result)
-            MAX_RESULT_LENGTH = 500
-            if len(result_str) > MAX_RESULT_LENGTH:
-                result_msg = (
-                    result_str[:MAX_RESULT_LENGTH]
-                    + f"... (truncated, total length: {len(result_str)} chars)"
-                )
-            else:
-                result_msg = result_str
-
         # Only send deactivate event if tool is NOT wrapped by @listen_toolkit
         if not has_listen_decorator:
             await task_lock.put_queue(
@@ -1548,7 +1523,7 @@ class ListenChatAgent(ChatAgent):
                         "process_task_id": self.process_task_id,
                         "toolkit_name": toolkit_name,
                         "method_name": func_name,
-                        "message": result_msg,
+                        "message": event_text_for_result(result),
                         **_legacy_tool_call_identity(checkpoint),
                     },
                 )

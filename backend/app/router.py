@@ -24,6 +24,8 @@ from fastapi import Depends, FastAPI
 from app.auth import get_brain_auth_context
 from app.controller import (
     chat_controller,
+    device_settings_controller,
+    dispatch_controller,
     execution_controller,
     file_controller,
     health_controller,
@@ -72,6 +74,11 @@ def register_routers(app: FastAPI, prefix: str = "") -> None:
             "description": "File upload for Web/Channel clients",
         },
         {
+            "router": device_settings_controller.router,
+            "tags": ["Device settings"],
+            "description": "Re-read settings kept on the user's device",
+        },
+        {
             "router": mcp_controller.router,
             "tags": ["MCP"],
             "description": "MCP config (list, install, remove, update)",
@@ -101,6 +108,12 @@ def register_routers(app: FastAPI, prefix: str = "") -> None:
             "router": run_controller.router,
             "tags": ["Runs"],
             "description": "Durable Run snapshots, event replay, and live streams",
+            "self_authenticated": True,
+        },
+        {
+            "router": dispatch_controller.router,
+            "tags": ["Dispatch"],
+            "description": "Start Tasks with no renderer; the Brain resolves model and Space",
             "self_authenticated": True,
         },
         {

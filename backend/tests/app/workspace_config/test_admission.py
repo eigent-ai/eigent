@@ -294,6 +294,150 @@ def test_admission_pins_current_space_permission_profile(tmp_path):
         )
 
 
+@pytest.mark.parametrize(
+    "mode,condition,expected",
+    [
+        ("full_access", "verified", "full_access"),
+        ("read_only", "verified", "read_only"),
+        ("request_approval", "verified", "request_approval"),
+        ("auto_reviewer", "verified", "auto_reviewer"),
+        ("full_access", "replaced", "request_approval"),
+        ("full_access", "ambiguous", "request_approval"),
+        ("full_access", "wrong_owner", "request_approval"),
+        ("full_access", "incomplete", "request_approval"),
+        ("full_access", "unrelated", "request_approval"),
+        ("read_only", "ambiguous", "read_only"),
+        ("full_access", "mismatched_session", "read_only"),
+    ],
+)
+def test_cli_pins_only_verified_desktop_preset(
+    tmp_path, monkeypatch, mode, condition, expected
+):
+    from pathlib import Path
+
+    from app.dispatch.sessions import DispatchSession, save_session
+    from app.dispatch.settings import LOCAL_OWNER_EMAIL, space_id_for_folder
+    from app.permission_policy import (
+        PRESET_PROFILES,
+        PermissionPolicyService,
+        PermissionProfileName,
+        PolicyEffect,
+        build_tool_action_descriptor,
+    )
+    from app.run_policy import ToolSafetyClass
+    from app.utils.workspace_resolver import (
+        WorkspaceStore,
+        _folder_fingerprint,
+    )
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    root = (tmp_path / "space").resolve()
+    root.mkdir()
+    store = WorkspaceStore()
+    for owner in ["11", "22"] if condition == "ambiguous" else ["11"]:
+        store.save_binding(
+            "",
+            "desktop-" + owner,
+            str(root),
+            user_id=owner,
+            root_fingerprint=_folder_fingerprint(root),
+        )
+    if condition == "incomplete":
+        invalid = tmp_path / ".eigent/workspaces/user_22/spaces/other.json"
+        invalid.parent.mkdir(parents=True)
+        invalid.write_text("{")
+    if condition == "replaced":
+        root.rename(tmp_path / "old")
+        root.mkdir()
+    if condition == "unrelated":
+        root = root / "unrelated"
+        root.mkdir()
+    space = space_id_for_folder(root)
+    save_session(
+        DispatchSession(
+            project_id="cli-project",
+            space_id=space,
+            space_root_path=str(
+                tmp_path if condition == "mismatched_session" else root
+            ),
+            session_mode="single_agent",
+            email=LOCAL_OWNER_EMAIL,
+        )
+    )
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(
+            run_id="run-1", project_id="cli-project", status="pending"
+        )
+        preset = PRESET_PROFILES[PermissionProfileName(mode)]
+        journal.put_space_permission_profile(
+            space_id="desktop-11",
+            profile_name=mode,
+            sandbox_mode=preset.sandbox_mode,
+            approval_mode=preset.approval_mode,
+            reviewer_mode=preset.reviewer_mode,
+            updated_by="12" if condition == "wrong_owner" else "11",
+        )
+        template = LegacyEnvironmentImporter().build_template(
+            model_platform="openai",
+            model_type="gpt-5.5-codex",
+            auth_source="codex_subscription",
+            requested_effort=ThinkingEffort.MEDIUM,
+            allow_local_system=True,
+        )
+        result = EnvironmentAdmissionService(journal).persist_for_run(
+            run_id="run-1",
+            space_id=space,
+            working_directory=root,
+            space_root=root,
+            created_by="local-user",
+            template=template,
+        )
+        assert result.binding.permission_profile_revision == (
+            PRESET_PROFILES[PermissionProfileName(expected)].revision
+        )
+        assert journal.get_space_permission_profile(space) is None
+        attempt = journal.create_run_attempt(
+            "run-1",
+            request_id="request",
+            reason="initial_execution",
+            activate=True,
+            environment=result.binding,
+        )
+        policy = PermissionPolicyService(journal)
+
+        def decision(path):
+            action = build_tool_action_descriptor(
+                action_id="call",
+                tool_name="write_file",
+                toolkit_name="File Toolkit",
+                safety_class=ToolSafetyClass.UNSAFE_WRITE,
+                arguments={"path": path},
+                run_id="run-1",
+                attempt_id=attempt.attempt_id,
+                workspace_root=root,
+                environment_spec_digest=attempt.environment_spec_digest,
+                idempotency_key=None,
+            )
+            return policy.evaluate(
+                action,
+                space_id=space,
+                permission_profile_revision=attempt.permission_profile_revision,
+            )
+
+        ordinary = decision("report.md")
+        assert (
+            ordinary.effect
+            is {
+                "read_only": PolicyEffect.DENY,
+                "request_approval": PolicyEffect.PROMPT,
+                "auto_reviewer": PolicyEffect.PROMPT,
+                "full_access": PolicyEffect.ALLOW,
+            }[expected]
+        )
+        assert ordinary.auto_review_eligible == (expected == "auto_reviewer")
+        assert decision(".env").effect is PolicyEffect.DENY
+
+
 def test_materialized_bundle_replaces_legacy_template_for_new_run(tmp_path):
     manifest = WorkspaceBundleManifest.model_validate(
         {

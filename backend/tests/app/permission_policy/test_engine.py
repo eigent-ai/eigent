@@ -338,7 +338,7 @@ def test_auto_reviewer_uses_workspace_and_sensitive_path_risk_tags(tmp_path):
     )
 
     assert local.auto_review_eligible is True
-    assert credential.effect is PolicyEffect.PROMPT
+    assert credential.effect is PolicyEffect.DENY
     assert credential.auto_review_eligible is False
     assert policy_db.effect is PolicyEffect.DENY
     assert policy_db.reason == "platform_hard_deny_resource"
@@ -579,6 +579,28 @@ def test_normal_eigent_terminal_workspace_is_not_a_control_plane_path(
     )
 
     assert "policy_control_plane" not in action.risk_tags
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["run-journal.schema-43.sqlite3", "Run-Journal.schema-43.sqlite3-WAL"],
+)
+def test_older_build_run_journal_is_a_control_plane_path(tmp_path, filename):
+    action = build_tool_action_descriptor(
+        action_id="older-build-journal",
+        tool_name="write_to_file",
+        toolkit_name="File Toolkit",
+        safety_class=ToolSafetyClass.UNSAFE_WRITE,
+        arguments={"filename": str(tmp_path / ".eigent" / filename)},
+        run_id="run-1",
+        attempt_id="attempt-1",
+        environment_spec_digest="e" * 64,
+        idempotency_key=None,
+        workspace_root=tmp_path,
+    )
+
+    assert "policy_control_plane" in action.risk_tags
+    assert _looks_like_filesystem_path(filename)
 
 
 def test_persistence_payload_redacts_secrets_but_keeps_a_bounded_preview():

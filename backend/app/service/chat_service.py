@@ -85,6 +85,7 @@ from app.service.task import (
     ActionImproveData,
     ActionInstallMcpData,
     ActionNewAgent,
+    ActionStartData,
     Agents,
     TaskLock,
     delete_task_lock,
@@ -637,6 +638,16 @@ def _build_workforce_resume_context(task_lock: TaskLock) -> str | None:
     ):
         return None
     return build_context_for_workforce(task_lock)
+
+
+def _auto_starts_plan(request: Request) -> bool:
+    """Whether this Task starts its workforce plan without the app.
+
+    Set by the dispatcher for Tasks the Brain starts itself (``eigent run``,
+    ``eigent send``). A header cannot set it.
+    """
+
+    return getattr(request.state, "auto_start_plan", False) is True
 
 
 @sync_step
@@ -1974,6 +1985,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 yield sse_json("decompose_text", item.data)
             elif item.action == Action.decompose_progress:
                 yield sse_json("to_sub_tasks", item.data)
+                if item.data.get("is_final") and _auto_starts_plan(request):
+                    # The app starts a final plan with POST /task/{id}/start.
+                    # A Task the Brain started itself has no app to do that.
+                    await task_lock.put_queue(ActionStartData())
             elif item.action == Action.new_agent:
                 if workforce is not None:
                     workforce.pause()

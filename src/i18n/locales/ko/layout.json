@@ -38,7 +38,7 @@
   "invitation-code-optional": "초대 코드 (선택 사항)",
   "signing-up": "가입 중...",
   "privacy-policy": "개인정보 처리방침",
-  "logging-in": "로그인 중...",
+  "logging-in": "로그인 중…",
   "log-in": "로그인",
   "enter-your-invite-code": "초대 코드를 입력하세요",
   "continue-with-google-sign-up": "Google로 가입하기",
@@ -174,6 +174,7 @@
   "dashboard": "대시보드",
   "back": "뒤로",
   "hide-sidebar": "사이드바 숨기기",
+  "app-menu": "애플리케이션 메뉴",
   "show-sidebar": "사이드바 표시",
   "forward": "앞으로",
   "developer-agent": "개발자 에이전트",
@@ -1675,5 +1676,10 @@
   "show-fewer-sessions-in-space": "{{name}}의 세션 간략히 보기",
   "new-session-space": "이 세션의 스페이스",
   "spaces-switch-failed": "스페이스를 전환하지 못했습니다",
-  "space-emoji-load-failed": "이모지를 불러오지 못했습니다. 연결을 확인하세요."
+  "space-emoji-load-failed": "이모지를 불러오지 못했습니다. 연결을 확인하세요.",
+  "enter-model-key-again": "계속하려면 모델의 키를 다시 입력하세요. 이제 키는 이 기기에만 저장됩니다.",
+  "enter-model-key-cta": "키 입력",
+  "workspace-version-unavailable": "버전 기록을 사용할 수 없음",
+  "workspace-version-unavailable-nested": "이 스페이스의 폴더가 다른 Git 저장소 안에 있어 버전 기록을 사용할 수 없습니다.",
+  "log-in-to-your-account": "계정에 로그인하세요"
 }

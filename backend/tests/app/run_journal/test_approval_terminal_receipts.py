@@ -67,6 +67,45 @@ def expire(journal, attempt):
     )
 
 
+def test_late_approval_cannot_beat_pending_timeout_processing(tmp_path):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        attempt = waiting(journal)
+        with pytest.raises(InvalidRunTransitionError, match="expired"):
+            journal.decide_approval(
+                "old-approval",
+                decision="approved",
+                expected_version=0,
+                action_digest="a" * 64,
+                continue_active_attempt=True,
+                now=5,
+            )
+        assert not journal.list_human_interaction_decisions("old-approval")
+        assert (
+            journal.get_run_attempt(attempt.attempt_id).status
+            == "waiting_for_user"
+        )
+        expire(journal, attempt)
+        assert (
+            journal.get_human_interaction("old-approval").status == "expired"
+        )
+
+
+def test_decision_committed_before_expiry_can_be_retried_afterward(tmp_path):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        waiting(journal)
+        args = {
+            "decision": "approved",
+            "expected_version": 0,
+            "action_digest": "a" * 64,
+            "decision_request_id": "original",
+        }
+        first = journal.decide_approval("old-approval", now=4, **args)
+        assert journal.decide_approval("old-approval", now=6, **args) == first
+        assert (
+            len(journal.list_human_interaction_decisions("old-approval")) == 1
+        )
+
+
 @pytest.mark.parametrize("offline", [False, True])
 def test_expiry_receipt_survives_restart_and_resume_rejects_old_authority(
     tmp_path, offline

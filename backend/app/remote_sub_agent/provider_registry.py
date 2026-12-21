@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.component.device_settings import fill_sub_agent_key
 from app.remote_sub_agent.constants import DEFAULT_REMOTE_SUB_AGENT_PROVIDER
 from app.remote_sub_agent.providers.gemini_agents import GeminiAgentsProvider
 from app.remote_sub_agent.providers.modelark_agents import (
@@ -90,8 +91,13 @@ def build_remote_sub_agent_provider(
             f"Unsupported remote sub agent provider: {provider_name}. "
             f"Known providers: {known}"
         )
+    # A key saved on this device arrives as a marker; it is read here, when
+    # the provider is built, and stays out of the run's own settings.
     return adapter.build(
-        get_provider_config(remote_sub_agent_config, provider_name),
+        fill_sub_agent_key(
+            provider_name,
+            get_provider_config(remote_sub_agent_config, provider_name),
+        ),
         options or ProviderBuildOptions(),
     )
 

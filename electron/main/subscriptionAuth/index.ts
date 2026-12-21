@@ -16,6 +16,11 @@ import { BrowserWindow, shell, type IpcMain } from 'electron';
 import log from 'electron-log';
 import http from 'node:http';
 import {
+  CodexBackendError,
+  fetchCodexModels,
+  fetchCodexUsage,
+} from './codexBackend';
+import {
   DEFAULT_CODEX_OAUTH_CALLBACK_HOST,
   DEFAULT_CODEX_OAUTH_CALLBACK_PATH,
   DEFAULT_CODEX_OAUTH_CALLBACK_PORT,
@@ -26,18 +31,26 @@ import {
   codexOAuthScopes,
   codexOAuthTokenUrl,
 } from './codexOAuth';
+import { getUsableCodexCredential } from './credentialAccess';
 import {
   clearCodexCredential,
   getCodexAccountStatus,
   saveCodexCredential,
+  setActiveCodexAccount,
 } from './credentialStore';
 import {
-  codexAccountMetadataFromAccessToken,
+  codexAccountMetadataFromTokenPayload,
   expiresAtFromTokenPayload,
 } from './oauthToken';
 import { createPkcePair } from './pkce';
 import { getCodexResolverEnv } from './resolverServer';
-import type { CodexSubscriptionIpcResult } from './types';
+import type {
+  CodexModelInfo,
+  CodexModelsIpcResult,
+  CodexSubscriptionIpcResult,
+  CodexUsage,
+  CodexUsageIpcResult,
+} from './types';
 
 const CODEX_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -64,6 +77,62 @@ const OAUTH_CALLBACK_IDLE_GRACE_MS = 30 * 1000;
 
 function normalizeEmail(email: unknown): string {
   return typeof email === 'string' ? email.trim() : '';
+}
+
+function normalizeAccountId(accountId: unknown): string | null {
+  return typeof accountId === 'string' && accountId.trim()
+    ? accountId.trim()
+    : null;
+}
+
+type CodexTokenCallResult<T> =
+  | { ok: true; account_id: string; value: T }
+  | { ok: false; error_code: string };
+
+function codexBackendErrorCode(error: unknown): string {
+  return error instanceof CodexBackendError
+    ? error.errorCode
+    : 'codex_backend_failed';
+}
+
+// Calls the Codex backend with a saved login's token. A 401 can mean the
+// token was revoked before its expiry, so the call is tried once more after a
+// forced refresh.
+async function callWithCodexToken<T>(
+  email: string,
+  accountId: string | null,
+  call: (accessToken: string) => Promise<T>
+): Promise<CodexTokenCallResult<T>> {
+  const first = await getUsableCodexCredential(email, { accountId });
+  if (!first.ok) return { ok: false, error_code: first.error_code };
+  const id = first.credential.account_id ?? '';
+  try {
+    return {
+      ok: true,
+      account_id: id,
+      value: await call(first.credential.access_token),
+    };
+  } catch (error) {
+    const unauthorized =
+      error instanceof CodexBackendError && error.status === 401;
+    if (!unauthorized || !first.credential.refresh_token) {
+      return { ok: false, error_code: codexBackendErrorCode(error) };
+    }
+  }
+  const retry = await getUsableCodexCredential(email, {
+    accountId: id || accountId,
+    forceRefresh: true,
+  });
+  if (!retry.ok) return { ok: false, error_code: retry.error_code };
+  try {
+    return {
+      ok: true,
+      account_id: id,
+      value: await call(retry.credential.access_token),
+    };
+  } catch (error) {
+    return { ok: false, error_code: codexBackendErrorCode(error) };
+  }
 }
 
 function pruneExpiredOAuthState(now = Date.now()) {
@@ -302,21 +371,110 @@ export function registerCodexSubscriptionAuthIpcHandlers(ipcMain: IpcMain) {
     return getCodexAccountStatus(normalizedEmail);
   });
 
+  // Removes one saved login, or every login when no account id is given.
   ipcMain.handle(
     'subscription-auth:codex-disconnect',
-    (_event, email: unknown): CodexSubscriptionIpcResult => {
+    (
+      _event,
+      email: unknown,
+      accountId?: unknown
+    ): CodexSubscriptionIpcResult => {
       const normalizedEmail = normalizeEmail(email);
       if (!normalizedEmail) {
         return { success: false, error_code: 'email_required' };
       }
-      clearCodexCredential(normalizedEmail);
+      clearCodexCredential(normalizedEmail, normalizeAccountId(accountId));
+      notifyCodexStatusChanged();
       return { success: true };
     }
   );
 
   ipcMain.handle(
+    'subscription-auth:codex-set-active',
+    (
+      _event,
+      email: unknown,
+      accountId: unknown
+    ): CodexSubscriptionIpcResult => {
+      const normalizedEmail = normalizeEmail(email);
+      const normalizedAccountId = normalizeAccountId(accountId);
+      if (!normalizedEmail) {
+        return { success: false, error_code: 'email_required' };
+      }
+      if (
+        !normalizedAccountId ||
+        !setActiveCodexAccount(normalizedEmail, normalizedAccountId)
+      ) {
+        return { success: false, error_code: 'account_not_found' };
+      }
+      notifyCodexStatusChanged();
+      return { success: true };
+    }
+  );
+
+  ipcMain.handle(
+    'subscription-auth:codex-models',
+    async (
+      _event,
+      email: unknown,
+      accountId?: unknown
+    ): Promise<CodexModelsIpcResult> => {
+      const normalizedEmail = normalizeEmail(email);
+      if (!normalizedEmail) {
+        return { success: false, error_code: 'email_required' };
+      }
+      const result = await callWithCodexToken<CodexModelInfo[]>(
+        normalizedEmail,
+        normalizeAccountId(accountId),
+        fetchCodexModels
+      );
+      if (!result.ok) {
+        log.warn('[CODEX AUTH] Model list unavailable:', result.error_code);
+        return { success: false, error_code: result.error_code };
+      }
+      return {
+        success: true,
+        account_id: result.account_id,
+        models: result.value,
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'subscription-auth:codex-usage',
+    async (
+      _event,
+      email: unknown,
+      accountId?: unknown
+    ): Promise<CodexUsageIpcResult> => {
+      const normalizedEmail = normalizeEmail(email);
+      if (!normalizedEmail) {
+        return { success: false, error_code: 'email_required' };
+      }
+      const result = await callWithCodexToken<CodexUsage>(
+        normalizedEmail,
+        normalizeAccountId(accountId),
+        fetchCodexUsage
+      );
+      if (!result.ok) {
+        log.warn('[CODEX AUTH] Usage unavailable:', result.error_code);
+        return { success: false, error_code: result.error_code };
+      }
+      return {
+        success: true,
+        account_id: result.account_id,
+        usage: result.value,
+      };
+    }
+  );
+
+  ipcMain.handle(
     'subscription-auth:codex-login',
-    async (_event, email: unknown): Promise<CodexSubscriptionIpcResult> => {
+    async (
+      _event,
+      email: unknown,
+      options?: unknown
+    ): Promise<CodexSubscriptionIpcResult> => {
       const normalizedEmail = normalizeEmail(email);
       if (!normalizedEmail) {
         return { success: false, error_code: 'email_required' };
@@ -356,6 +514,15 @@ export function registerCodexSubscriptionAuthIpcHandlers(ipcMain: IpcMain) {
       url.searchParams.set('id_token_add_organizations', 'true');
       url.searchParams.set('codex_cli_simplified_flow', 'true');
       url.searchParams.set('originator', codexOAuthOriginator());
+      // Adding another login: ask OpenAI to show its sign-in page instead of
+      // reusing the ChatGPT session already open in the browser.
+      if (
+        options &&
+        typeof options === 'object' &&
+        (options as { add_account?: unknown }).add_account === true
+      ) {
+        url.searchParams.set('prompt', 'login');
+      }
 
       try {
         await shell.openExternal(url.toString());
@@ -441,38 +608,43 @@ export async function completeCodexOAuthCallback(
 
   try {
     const tokenPayload = await exchangeCodexOAuthCode(code, pending);
-    const accountMetadata = codexAccountMetadataFromAccessToken(
-      tokenPayload.access_token as string
+    const accountMetadata = codexAccountMetadataFromTokenPayload(tokenPayload);
+    saveCodexCredential(
+      pending.email,
+      {
+        access_token: tokenPayload.access_token as string,
+        refresh_token:
+          typeof tokenPayload.refresh_token === 'string'
+            ? tokenPayload.refresh_token
+            : null,
+        token_type:
+          typeof tokenPayload.token_type === 'string'
+            ? tokenPayload.token_type
+            : 'Bearer',
+        expires_at: expiresAtFromTokenPayload(tokenPayload),
+        account_label:
+          typeof tokenPayload.account_label === 'string'
+            ? tokenPayload.account_label
+            : accountMetadata.account_label || pending.email,
+        external_account_id:
+          typeof tokenPayload.external_account_id === 'string'
+            ? tokenPayload.external_account_id
+            : accountMetadata.external_account_id,
+        external_user_id: accountMetadata.external_user_id,
+        plan_type: accountMetadata.plan_type,
+        scopes:
+          typeof tokenPayload.scope === 'string'
+            ? tokenPayload.scope.split(/\s+/).filter(Boolean)
+            : codexOAuthScopes().split(/\s+/).filter(Boolean),
+        status:
+          typeof tokenPayload.refresh_token === 'string'
+            ? 'connected'
+            : 'connected_non_refreshable',
+        updated_at: new Date().toISOString(),
+      },
+      // A new sign-in is the login the user wants runs to use.
+      { activate: true }
     );
-    saveCodexCredential(pending.email, {
-      access_token: tokenPayload.access_token as string,
-      refresh_token:
-        typeof tokenPayload.refresh_token === 'string'
-          ? tokenPayload.refresh_token
-          : null,
-      token_type:
-        typeof tokenPayload.token_type === 'string'
-          ? tokenPayload.token_type
-          : 'Bearer',
-      expires_at: expiresAtFromTokenPayload(tokenPayload),
-      account_label:
-        typeof tokenPayload.account_label === 'string'
-          ? tokenPayload.account_label
-          : accountMetadata.account_label || pending.email,
-      external_account_id:
-        typeof tokenPayload.external_account_id === 'string'
-          ? tokenPayload.external_account_id
-          : accountMetadata.external_account_id,
-      scopes:
-        typeof tokenPayload.scope === 'string'
-          ? tokenPayload.scope.split(/\s+/).filter(Boolean)
-          : codexOAuthScopes().split(/\s+/).filter(Boolean),
-      status:
-        typeof tokenPayload.refresh_token === 'string'
-          ? 'connected'
-          : 'connected_non_refreshable',
-      updated_at: new Date().toISOString(),
-    });
   } catch (error: any) {
     const errorCode =
       typeof error?.message === 'string'

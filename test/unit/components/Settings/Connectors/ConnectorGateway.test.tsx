@@ -29,6 +29,7 @@ const connectorMocks = vi.hoisted(() => ({
   fetchConnectorProviders: vi.fn(),
   prefetchConnectorProviders: vi.fn(),
   proxyFetchGet: vi.fn(),
+  listToolServers: vi.fn(),
   refreshBuiltIns: vi.fn(),
   saveBuiltInValue: vi.fn(),
   uninstallBuiltIn: vi.fn(),
@@ -50,6 +51,19 @@ vi.mock('@/api/http', async (importOriginal) => ({
   proxyFetchPost: vi.fn(),
   proxyFetchPut: vi.fn(),
   proxyFetchDelete: vi.fn(),
+}));
+
+// The user's tool servers are read from this device, not from the server.
+vi.mock('@/lib/deviceSettings', () => ({
+  SAVED_VALUE_MARKER: '[saved on this device]',
+  TOOL_SERVER_LOCAL: 1,
+  TOOL_SERVER_REMOTE: 2,
+  listToolServers: connectorMocks.listToolServers,
+  listConnectorSettings: vi.fn().mockResolvedValue([]),
+  noteConnectorConnected: vi.fn(),
+  removeToolServer: vi.fn(),
+  saveToolServer: vi.fn(),
+  setToolServerEnabled: vi.fn(),
 }));
 
 vi.mock('@/hooks/useIntegrationManagement', async (importOriginal) => ({
@@ -169,23 +183,24 @@ describe('ConnectorGateway presentation', () => {
     connectorMocks.refreshBuiltIns.mockResolvedValue(undefined);
     connectorMocks.proxyFetchGet.mockImplementation(async (path: string) => {
       if (path === '/api/v1/config/info') return {};
-      if (path === '/api/v1/configs') return [];
-      if (path === '/api/v1/mcp/users') {
-        return [
-          {
-            id: 41,
-            mcp_id: 41,
-            mcp_name: 'local toolbox',
-            mcp_key: 'local-toolbox',
-            mcp_desc: 'Local tools',
-            status: 1,
-            type: 1,
-            command: 'npx',
-          },
-        ];
-      }
       return {};
     });
+    connectorMocks.listToolServers.mockResolvedValue([
+      {
+        id: 41,
+        mcp_id: null,
+        mcp_name: 'local toolbox',
+        mcp_key: 'local-toolbox',
+        mcp_desc: 'Local tools',
+        status: 1,
+        type: 1,
+        command: 'npx',
+        args: '',
+        env: {},
+        server_url: '',
+        updated_at: '',
+      },
+    ]);
   });
 
   it('uses one toolbar, one installed table, and a remembered recommendation banner', async () => {

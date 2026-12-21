@@ -413,6 +413,18 @@ def validate_model_with_details(
                 kwargs,
             )
         )
+        if str(runtime_platform).lower() == "gemini":
+            existing_headers = kwargs.get("default_headers")
+            merged_headers = (
+                dict(existing_headers)
+                if isinstance(existing_headers, dict)
+                else {}
+            )
+            if not any(
+                k.lower() == "x-goog-api-client" for k in merged_headers
+            ):
+                merged_headers["x-goog-api-client"] = "eigent"
+            kwargs["default_headers"] = merged_headers
         model = ModelFactory.create(
             model_platform=runtime_platform,
             model_type=model_type,

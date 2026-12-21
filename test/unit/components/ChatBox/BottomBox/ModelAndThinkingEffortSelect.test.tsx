@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { ModelAndThinkingEffortSelect } from '@/components/ChatBox/BottomBox/ModelAndThinkingEffortSelect';
+import { useCodexSubscriptionStore } from '@/store/codexSubscriptionStore';
 import { useModelVisibilityStore } from '@/store/modelVisibilityStore';
 import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { ThinkingEffort } from '@/types/constants';
@@ -52,7 +53,28 @@ const mocks = vi.hoisted(() => ({
   spaceId: 'space-1',
   spaceChoice: null as null | Record<string, unknown>,
   setSpaceModelChoice: vi.fn(),
+  host: {} as Record<string, unknown>,
 }));
+// The user's own models are saved on the device. The app window lists them
+// without a key and a run names one by reference.
+const savedModels = vi.hoisted(() => ({
+  rows: (): any[] => [],
+  error: null as Error | null,
+  reads: 0,
+}));
+vi.mock('@/lib/savedModels', async () => {
+  const { localModelList } = await import('../../../helpers/localModels');
+  const inventory = async () => {
+    savedModels.reads += 1;
+    if (savedModels.error) throw savedModels.error;
+    const list = localModelList(savedModels.rows());
+    return { records: list.records, keyStorage: list.storage };
+  };
+  return {
+    fetchSavedModelInventory: inventory,
+    fetchSavedModels: async () => (await inventory()).records,
+  };
+});
 vi.mock('@/api/http', () => ({
   proxyFetchGet: mocks.get,
   proxyFetchPost: mocks.post,
@@ -73,7 +95,56 @@ vi.mock('@/store/cloudModelStore', () => ({
       getEffectiveModelId: (id: string) => id,
     }),
 }));
-vi.mock('@/host/createHost', () => ({ createHost: () => ({}) }));
+vi.mock('@/host/createHost', () => ({ createHost: () => mocks.host }));
+// A desktop app with one signed-in Codex account.
+function codexHost() {
+  return {
+    ipcRenderer: { on: vi.fn(), off: vi.fn() },
+    electronAPI: {
+      codexSubscriptionStatus: vi.fn().mockResolvedValue({
+        connected: true,
+        status: 'connected',
+        account_label: 'me@chatgpt.test',
+        active_account_id: 'acct-1',
+        accounts: [
+          {
+            id: 'acct-1',
+            active: true,
+            connected: true,
+            status: 'connected',
+            account_label: 'me@chatgpt.test',
+            plan_type: 'plus',
+            expires_at: null,
+            last_error_code: null,
+          },
+        ],
+      }),
+      codexSubscriptionModels: vi.fn().mockResolvedValue({
+        success: true,
+        account_id: 'acct-1',
+        models: [
+          { slug: 'gpt-main', display_name: 'GPT Main' },
+          { slug: 'gpt-mini', display_name: 'GPT Mini' },
+        ],
+      }),
+      codexSubscriptionUsage: vi.fn().mockResolvedValue({
+        success: true,
+        account_id: 'acct-1',
+        usage: {
+          plan_type: 'plus',
+          limit_reached: false,
+          primary: { used_percent: 23, window_minutes: 300, resets_at: null },
+          secondary: {
+            used_percent: 41,
+            window_minutes: 10080,
+            resets_at: null,
+          },
+          fetched_at: '2026-12-17T12:00:00Z',
+        },
+      }),
+    },
+  };
+}
 vi.mock('@/store/projectRuntimeStore', () => ({
   useProjectRuntimeStore: (selector: (state: unknown) => unknown) =>
     selector({
@@ -140,7 +211,18 @@ beforeEach(() => {
   mocks.spaceId = 'space-1';
   mocks.spaceChoice = null;
   mocks.auth.modelType = 'cloud';
-  mocks.get.mockResolvedValue({ items: records });
+  mocks.auth.email = '';
+  mocks.auth.codex_model_type = 'gpt';
+  mocks.host = {};
+  useCodexSubscriptionStore.setState({
+    modelsByUser: {},
+    modelsLoading: {},
+    modelsError: {},
+    usageByAccount: {},
+  });
+  savedModels.rows = () => records;
+  savedModels.error = null;
+  mocks.get.mockResolvedValue({ items: [] });
   mocks.post.mockResolvedValue({});
   useModelVisibilityStore.setState({ hiddenByAccount: {} });
   useUsageNoticeStore.setState({ subscription: { plan_key: 'free' } });
@@ -164,6 +246,37 @@ async function open(selectedModel = 'GPT') {
   return user;
 }
 describe('Configured model input menu', () => {
+  it('lists every Codex model beside the account usage and pins the one picked', async () => {
+    mocks.auth.email = 'me@eigent.test';
+    mocks.auth.codex_model_type = 'gpt-main';
+    mocks.host = codexHost();
+    render(
+      <ModelAndThinkingEffortSelect
+        projectId="session"
+        thinkingEffort={undefined}
+      />
+    );
+    await open();
+    // Named "Codex Subscription" in the desktop app.
+    const group = await screen.findByRole('group', { name: /codex/i });
+    await within(group).findByRole('menuitemradio', { name: 'GPT Mini' });
+    expect(
+      within(group)
+        .getAllByRole('menuitemradio')
+        .map((item) => item.textContent)
+    ).toEqual(['GPT Main', 'GPT Mini']);
+    await waitFor(() =>
+      expect(group).toHaveTextContent('5-hour 23% · Weekly 41%')
+    );
+    fireEvent.click(
+      within(group).getByRole('menuitemradio', { name: 'GPT Mini' })
+    );
+    expect(mocks.setProjectModel).toHaveBeenCalledWith('session', {
+      modelType: 'codex_subscription',
+      codex_model_type: 'gpt-mini',
+    });
+  });
+
   it('shows a pending Space default without checking the global model, then pins an explicit choice', async () => {
     mocks.spaceDefaultPending = true;
     render(
@@ -424,28 +537,27 @@ describe('Configured model input menu', () => {
     });
   });
   it('tells repeated configurations of one model apart', async () => {
-    mocks.get.mockResolvedValue({
-      items: [
-        ...records,
-        {
-          id: 5,
-          provider_name: 'openai',
-          model_type: 'personal-model',
-          api_key: 'test-c',
-          is_valid: 2,
-        },
-      ],
-    });
+    savedModels.rows = () => [
+      ...records,
+      {
+        id: 5,
+        provider_name: 'openai',
+        model_type: 'personal-model',
+        api_key: 'test-c',
+        is_valid: 2,
+      },
+    ];
     render(<ModelAndThinkingEffortSelect thinkingEffort={undefined} />);
     const user = await openRoot();
     await user.hover(screen.getByRole('menuitem', { name: 'GPT' }));
     expect(
       await screen.findByRole('menuitemradio', {
-        name: 'personal-model · …st-b',
+        // Told apart by position: no part of a key is shown.
+        name: 'personal-model · #1',
       })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('menuitemradio', { name: 'personal-model · …st-c' })
+      screen.getByRole('menuitemradio', { name: 'personal-model · #2' })
     ).toBeInTheDocument();
     expect(
       screen.getByRole('menuitemradio', { name: 'work-model' })

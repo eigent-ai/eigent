@@ -562,3 +562,56 @@ def test_validation_diagnostic_info(mock_chat_agent, mock_model_factory):
     assert result.model_response_info is not None
     assert result.tool_call_info is not None
     assert result.tool_call_info["execution_successful"] is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("caller_headers", "expected_headers"),
+    [
+        (None, {"x-goog-api-client": "eigent"}),
+        (
+            {"X-Other": "1"},
+            {"X-Other": "1", "x-goog-api-client": "eigent"},
+        ),
+        (
+            {"X-Goog-Api-Client": "custom/1.0"},
+            {"X-Goog-Api-Client": "custom/1.0"},
+        ),
+    ],
+)
+@patch("app.component.model_validation.ModelFactory.create")
+def test_validation_sends_gemini_client_header(
+    mock_model_factory, caller_headers, expected_headers
+):
+    """Gemini validation identifies the client and keeps caller headers."""
+    mock_model_factory.side_effect = ModelProcessingError("stop")
+    kwargs = (
+        {} if caller_headers is None else {"default_headers": caller_headers}
+    )
+
+    validate_model_with_details(
+        model_platform="gemini",
+        model_type="gemini-2.5-flash",
+        api_key="test_key",
+        **kwargs,
+    )
+
+    created = mock_model_factory.call_args.kwargs
+    assert created["model_platform"] == "gemini"
+    assert created["default_headers"] == expected_headers
+
+
+@pytest.mark.unit
+@patch("app.component.model_validation.ModelFactory.create")
+def test_validation_does_not_send_gemini_client_header_to_other_providers(
+    mock_model_factory,
+):
+    mock_model_factory.side_effect = ModelProcessingError("stop")
+
+    validate_model_with_details(
+        model_platform="openai",
+        model_type="gpt-4o-mini",
+        api_key="test_key",
+    )
+
+    assert "default_headers" not in mock_model_factory.call_args.kwargs
