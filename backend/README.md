@@ -8,7 +8,7 @@ uv run python main.py
 # Option 3: If uv run hangs, delete lock files and retry, or use venv directly:
 .venv/bin/python main.py
 # or
-.venv/bin/uvicorn main:api --port 5001 --host 0.0.0.0
+.venv/bin/uvicorn main:api --port 5001
 
 # If uv hangs, delete lock files first: rm -f uv_installing.lock uv_installed.lock
 ```
@@ -18,7 +18,9 @@ uv run python main.py
 | Variable                           | Default             | Description                                                                               |
 | ---------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
 | `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                            |
-| `EIGENT_BRAIN_HOST`                | 0.0.0.0             | Listening address                                                                         |
+| `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                    |
+| `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)               |
+| `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                     |
 | `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                            |
 | `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                         |
 | `EIGENT_DEPLOYMENT_TYPE`           | (auto)              | `local` / `cloud_vm` / `sandbox` / `docker`; determines Hands capabilities (see ADR-0006) |
@@ -28,6 +30,54 @@ uv run python main.py
 | `EIGENT_HANDS_BROWSER`             | -                   | Override browser hand                                                                     |
 | `EIGENT_HANDS_FILESYSTEM`          | -                   | Override filesystem scope: `full` / `workspace_only`                                      |
 | `EIGENT_HANDS_MCP`                 | -                   | Override MCP mode: `all` / `allowlist`                                                    |
+
+### Network access
+
+By default a standalone Brain listens on `127.0.0.1` and serves clients on the
+same computer. To reach it from anywhere else, including from a Docker host or
+through a reverse proxy, give it an access token:
+
+```bash
+export EIGENT_BRAIN_ACCESS_TOKEN="$(openssl rand -hex 32)"
+export EIGENT_BRAIN_HOST=0.0.0.0
+uv run python main.py
+
+curl -H "X-Eigent-Brain-Token: $EIGENT_BRAIN_ACCESS_TOKEN" \
+  http://BRAIN_ADDRESS:5001/skills
+```
+
+|                                        | No token       | Token set                |
+| -------------------------------------- | -------------- | ------------------------ |
+| Clients on the same computer           | Accepted       | Need the token           |
+| Clients on other computers             | `403`          | Need the token           |
+| Run, permission and other control APIs | `503`          | Available with the token |
+| `python main.py` on `0.0.0.0`          | Does not start | Starts                   |
+| `GET /health` (without `?detail`)      | Accepted       | Accepted                 |
+
+- **Header.** Send the token in `X-Eigent-Brain-Token` on every HTTP and
+  WebSocket request. `Authorization` still carries the Eigent account token. A
+  refused request gets a `detail.code` of `brain_access_token_required` or
+  `brain_access_token_invalid` (`401`), or `brain_access_token_unconfigured`
+  (`403`). A WebSocket is closed with code `1008`.
+- **Docker.** Requests through a published port do not come from the
+  container's own loopback address. Set `EIGENT_BRAIN_ACCESS_TOKEN` and
+  `EIGENT_BRAIN_HOST=0.0.0.0` in the container. The health check needs no token.
+- **Reverse proxy.** Clients behind a proxy on the same computer can look like
+  local ones, so set the token. Let the proxy pass `X-Eigent-Brain-Token`
+  through, and use HTTPS between clients and the proxy.
+- **Web client.** Build it with `VITE_BRAIN_ENDPOINT` and
+  `VITE_BRAIN_ACCESS_TOKEN`. The built files then contain the token, so serve
+  them only to people who may use this Brain. Images, PDFs and HTML pages that
+  the browser loads directly from a file URL cannot send the header and do not
+  load while a token is set.
+- **Command line.** Set the same `EIGENT_BRAIN_ACCESS_TOKEN` for `eigent` when
+  it talks to a standalone Brain that has CLI access turned on.
+- **Starting with `uvicorn`.** `uvicorn main:api` follows the same rules. With
+  `--host 0.0.0.0` and no token it starts, and accepts local clients only.
+
+The Brain reads the token once at startup and removes it from its environment,
+so commands and tools that Tasks run do not inherit it. Restart to change it.
+The desktop app and `eigent brain start` do not use this variable.
 
 ### Command-line client (`eigent`)
 
