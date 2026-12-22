@@ -19,7 +19,10 @@ import {
 import { useSessionArtifactPreview } from '@/components/ChatBox/SessionArtifactPreview';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
+import { useHost } from '@/host';
 import { isDisplayableOutputFile } from '@/lib/agentFileFilters';
+import { toLocalPreviewUrl } from '@/lib/filePreviewLoader';
+import { isImagePath } from '@/lib/localImagePaths';
 import { selectProjectWorkspaceRoot } from '@/lib/projectWorkspaceRoot';
 import {
   asLocalFile,
@@ -225,8 +228,22 @@ export function useRunFileInfo({
   );
 }
 
+/**
+ * The local file behind an image row, as a URL for its thumbnail. Only a
+ * desktop Space copy has one; Cloud and replayed artifacts show no picture.
+ */
+export function runFileImageSrc(
+  file: FileInfo,
+  workspaceRoot: string | null | undefined
+): string | null {
+  const preview = resolveRunFilePreview(file, workspaceRoot);
+  if (!preview || preview.isRemote || !preview.path) return null;
+  return isImagePath(preview.path) ? toLocalPreviewUrl(preview.path) : null;
+}
+
 export function RunFilesGroup(props: RunFilesProps) {
   const managedPreview = useSessionArtifactPreview();
+  const isDesktopHost = Boolean(useHost()?.electronAPI);
   const files = useRunFileInfo(props);
   const previewProjectId = useSessionPageTabStore(
     (state) => state.sessionPreviewProjectId
@@ -269,6 +286,11 @@ export function RunFilesGroup(props: RunFilesProps) {
         managedPreview
           ? Boolean(file.artifactId)
           : resolveRunFilePreview(file, workspaceRoot) !== null
+      }
+      imageSrcForFile={
+        isDesktopHost && !managedPreview
+          ? (file) => runFileImageSrc(file, workspaceRoot)
+          : undefined
       }
     />
   );

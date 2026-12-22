@@ -626,5 +626,14 @@
   "notice-space-folder-home": "Eigent no puede trabajar directamente en tu carpeta personal.",
   "notice-space-folder-app-data": "Eigent no puede trabajar en una carpeta que contiene sus propios datos de la app.",
   "notice-space-folder-description": "Crea un espacio a partir de una carpeta dentro de tu carpeta personal, como Documentos.",
-  "model-key-needed": "La clave de este modelo no está guardada en este dispositivo. Vuelve a introducirla en Ajustes > Modelos."
+  "model-key-needed": "La clave de este modelo no está guardada en este dispositivo. Vuelve a introducirla en Ajustes > Modelos.",
+  "image-copy": "Copiar imagen",
+  "image-copied": "Imagen copiada",
+  "image-copy-failed": "No se pudo copiar la imagen",
+  "image-download-failed": "No se pudo descargar la imagen",
+  "image-load-failed": "No se pudo cargar esta imagen.",
+  "image-open": "Abrir {{name}}",
+  "image-open-in-preview": "Abrir en la vista previa",
+  "image-viewer-fit": "Ajustar a la ventana",
+  "image-zoom-level": "Nivel de zoom"
 }

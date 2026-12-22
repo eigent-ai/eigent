@@ -618,5 +618,14 @@
   "workspace-blocked-failed": "无法处理被阻塞的操作，请重试。",
   "notice-space-folder-home": "Eigent 无法直接在您的主文件夹中工作。",
   "notice-space-folder-app-data": "Eigent 无法在存放其自身应用数据的文件夹中工作。",
-  "notice-space-folder-description": "请使用主文件夹内的某个文件夹（例如“文稿”）创建空间。"
+  "notice-space-folder-description": "请使用主文件夹内的某个文件夹（例如“文稿”）创建空间。",
+  "image-copy": "复制图片",
+  "image-copied": "已复制图片",
+  "image-copy-failed": "无法复制图片",
+  "image-download-failed": "无法下载图片",
+  "image-load-failed": "无法加载此图片。",
+  "image-open": "打开 {{name}}",
+  "image-open-in-preview": "在预览中打开",
+  "image-viewer-fit": "适应窗口",
+  "image-zoom-level": "缩放比例"
 }

@@ -12,11 +12,17 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
 import { useHost } from '@/host';
 import { fileInfoFromPath } from '@/lib/fileInfo';
+import { toLocalPreviewUrl } from '@/lib/filePreviewLoader';
 import { isHtmlDocument } from '@/lib/htmlFontStyles';
+import {
+  absoluteLocalPath,
+  fileNameOfPath,
+  inlineCodeFilePath,
+  isImagePath,
+} from '@/lib/localImagePaths';
 import { escapeHtml } from '@/lib/richText';
 import { cn } from '@/lib/utils';
 import '@/style/markdown-styles.css';
@@ -24,6 +30,8 @@ import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Tokens } from 'marked';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChatImageThumbnail } from './ChatImageThumbnail';
+import { ImageViewerDialog, type ChatImage } from './ImageViewerDialog';
 import {
   readRenderedMarkdown,
   renderedMarkdownKey,
@@ -58,6 +66,47 @@ function resolveRelativePath(basePath: string, relativePath: string): string {
   return baseParts.join('/');
 }
 
+/** Attribute text as marked wrote it: HTML-escaped and `encodeURI`-encoded. */
+function urlFromHtmlAttribute(value: string): string {
+  const unescaped = value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  try {
+    return decodeURI(unescaped);
+  } catch {
+    return unescaped;
+  }
+}
+
+/**
+ * A file the text names by absolute path in inline code (`/Users/me/out.png`)
+ * becomes a link to it, like a Markdown link would be. Code inside a block or
+ * an existing link stays as it is.
+ */
+function linkInlineCodeFilePaths(html: string): string {
+  if (!html.includes('<code')) return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  let changed = false;
+  for (const code of Array.from(template.content.querySelectorAll('code'))) {
+    if (code.closest('pre, a')) continue;
+    const filePath = inlineCodeFilePath(code.textContent ?? '');
+    if (!filePath) continue;
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', '#');
+    anchor.setAttribute('class', 'markdown-file-link');
+    anchor.setAttribute('data-file-path', filePath);
+    anchor.setAttribute('title', filePath);
+    code.replaceWith(anchor);
+    anchor.append(code);
+    changed = true;
+  }
+  return changed ? template.innerHTML : html;
+}
+
 export type MarkdownProfile = 'conversation' | 'compact' | 'document';
 
 const COLLAPSE_AFTER_LINES: Record<MarkdownProfile, number> = {
@@ -67,6 +116,8 @@ const COLLAPSE_AFTER_LINES: Record<MarkdownProfile, number> = {
 };
 
 const COPYABLE_TEXT_MIN_LENGTH = 120;
+/** Images an answer points to that show as thumbnails under it. */
+const MAX_IMAGE_PREVIEWS = 4;
 const WRAPPED_CODE_LANGUAGES = new Set([
   'text',
   'plaintext',
@@ -179,6 +230,7 @@ export const MarkDown = memo(
     contentBasePath,
     profile = 'conversation',
     className,
+    showImagePreviews = false,
   }: {
     content: string;
     speed?: number;
@@ -193,6 +245,12 @@ export const MarkDown = memo(
     /** Typography density for chat, tool-detail, and standalone document use. */
     profile?: MarkdownProfile;
     className?: string;
+    /**
+     * Show the local images the text links to or names by path as thumbnails
+     * under it (desktop only). For answers, where an agent reports the image
+     * it made by its path.
+     */
+    showImagePreviews?: boolean;
   }) => {
     const { t } = useTranslation();
     const host = useHost();
@@ -219,7 +277,11 @@ export const MarkDown = memo(
     const [html, setHtml] = useState(() =>
       enableTypewriter ? '' : (readRenderedMarkdown(cacheKey) ?? '')
     );
-    const [previewImage, setPreviewImage] = useState<string | null>(null);
+    const [previewImage, setPreviewImage] = useState<ChatImage | null>(null);
+    const [imagePreviewPaths, setImagePreviewPaths] = useState<string[]>([]);
+    const [failedImagePaths, setFailedImagePaths] = useState<
+      ReadonlySet<string>
+    >(() => new Set());
     const contentRef = useRef<HTMLDivElement>(null);
     const rawCodeByElementRef = useRef(new WeakMap<Element, string>());
     const rawTextByElementRef = useRef(new WeakMap<Element, string>());
@@ -326,6 +388,23 @@ export const MarkDown = memo(
         // Images become data URLs of files that can change, so skip those.
         let cacheable = displayedContent === content;
 
+        // Without a base path (chat answers), an image at an absolute local
+        // path streams through the app's local file protocol once the HTML
+        // is in place; the sanitizer would drop that URL from `src`.
+        if (!contentBasePath && electronAPI) {
+          const imgRegex = /<img([^>]*?)src=["']([^"']+)["']([^>]*?)>/gi;
+          for (const match of Array.from(rawHtml.matchAll(imgRegex))) {
+            const localPath = absoluteLocalPath(urlFromHtmlAttribute(match[2]));
+            if (!localPath) continue;
+            rawHtml = rawHtml.replace(
+              match[0],
+              `<img${match[1]}data-local-image-path="${escapeHtml(
+                localPath
+              )}"${match[3]} class="cursor-pointer hover:opacity-90 transition-opacity" data-clickable="true" style="max-height: 320px; object-fit: contain;">`
+            );
+          }
+        }
+
         // Process images: replace relative paths with data URLs
         if (contentBasePath) {
           const imgRegex = /<img([^>]*?)src=["']([^"']+)["']([^>]*?)>/gi;
@@ -347,7 +426,9 @@ export const MarkDown = memo(
 
             if (isRelative && contentBasePath) {
               try {
-                const resolvedPath = resolveRelativePath(contentBasePath, src);
+                const resolvedPath =
+                  absoluteLocalPath(urlFromHtmlAttribute(src)) ??
+                  resolveRelativePath(contentBasePath, src);
 
                 if (electronAPI?.readFileAsDataUrl) {
                   cacheable = false;
@@ -401,23 +482,23 @@ export const MarkDown = memo(
             href.includes('${');
           if (isExternalOrSpecial) continue;
 
-          let resolved = href;
-          if (href.startsWith('file://')) {
-            resolved = decodeURIComponent(href.replace(/^file:\/\//, ''));
-          } else {
-            const isRelative =
-              !href.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(href);
-            if (isRelative && contentBasePath) {
-              resolved = resolveRelativePath(contentBasePath, href);
-            }
-          }
+          // Marked writes the href HTML-escaped and URI-encoded; the file
+          // path is the decoded value (a folder named in Chinese stays so).
+          const target = urlFromHtmlAttribute(href);
+          const resolved =
+            absoluteLocalPath(target) ??
+            (contentBasePath && !/^file:\/\//i.test(target)
+              ? resolveRelativePath(contentBasePath, target)
+              : target);
 
           const newTag = fullTag.replace(
             /^<a/,
-            `<a data-file-path="${resolved.replace(/"/g, '&quot;')}"`
+            `<a data-file-path="${escapeHtml(resolved)}"`
           );
           rawHtml = rawHtml.replace(fullTag, newTag);
         }
+
+        rawHtml = linkInlineCodeFilePaths(rawHtml);
 
         // Sanitize HTML — explicitly allow class so syntax-highlighted code
         // blocks keep their language-* className after sanitization.
@@ -426,6 +507,7 @@ export const MarkDown = memo(
             'class',
             'data-clickable',
             'data-file-path',
+            'data-local-image-path',
             'data-markdown-code-copy',
             'data-markdown-code-expand',
             'data-markdown-text-copy',
@@ -472,6 +554,58 @@ export const MarkDown = memo(
       }
       return () => observer.disconnect();
     }, [html]);
+
+    // Point answer images at the local file protocol (see processMarkdown).
+    useEffect(() => {
+      const root = contentRef.current;
+      if (!root) return;
+      for (const image of Array.from(
+        root.querySelectorAll<HTMLImageElement>('img[data-local-image-path]')
+      )) {
+        const localPath = image.dataset.localImagePath;
+        if (localPath && !image.getAttribute('src')) {
+          image.src = toLocalPreviewUrl(localPath);
+        }
+      }
+    }, [html]);
+
+    // Images the finished text points to (a link or an inline-code path)
+    // show as thumbnails under it, unless the text already shows them.
+    useEffect(() => {
+      const root = contentRef.current;
+      if (!showImagePreviews || !electronAPI || !root) {
+        setImagePreviewPaths([]);
+        return;
+      }
+      if (displayedContent !== content) return;
+      const shown = new Set(
+        Array.from(
+          root.querySelectorAll<HTMLImageElement>('img[data-local-image-path]')
+        ).map((image) => image.dataset.localImagePath)
+      );
+      const paths: string[] = [];
+      for (const anchor of Array.from(
+        root.querySelectorAll<HTMLElement>('a[data-file-path]')
+      )) {
+        const localPath = absoluteLocalPath(anchor.dataset.filePath ?? '');
+        if (
+          !localPath ||
+          !isImagePath(localPath) ||
+          shown.has(localPath) ||
+          paths.includes(localPath)
+        ) {
+          continue;
+        }
+        paths.push(localPath);
+        if (paths.length === MAX_IMAGE_PREVIEWS) break;
+      }
+      setImagePreviewPaths((previous) =>
+        previous.length === paths.length &&
+        previous.every((path, index) => path === paths[index])
+          ? previous
+          : paths
+      );
+    }, [content, displayedContent, electronAPI, html, showImagePreviews]);
 
     // Reuse the Monaco grammars already shipped for Source/Review. Highlight
     // only stable content so streaming responses stay cheap and responsive.
@@ -637,8 +771,17 @@ export const MarkDown = memo(
           target.tagName === 'IMG' &&
           target.getAttribute('data-clickable') === 'true'
         ) {
-          const src = (target as HTMLImageElement).src;
-          setPreviewImage(src);
+          const image = target as HTMLImageElement;
+          const localPath = image.dataset.localImagePath;
+          setPreviewImage({
+            src: image.src,
+            name:
+              (localPath ? fileNameOfPath(localPath) : '') ||
+              image.alt ||
+              fileNameOfPath(image.src.split(/[?#]/)[0]) ||
+              'image',
+            filePath: localPath,
+          });
           return;
         }
         // Local file links open the inline preview instead of navigating.
@@ -688,25 +831,44 @@ export const MarkDown = memo(
           dangerouslySetInnerHTML={{ __html: html }}
         />
 
-        {/* Image preview dialog */}
-        <Dialog
-          open={!!previewImage}
-          onOpenChange={() => setPreviewImage(null)}
-        >
-          <DialogContent
-            size="lg"
-            className="flex h-auto max-h-[95vh] w-auto max-w-[95vw] items-center justify-center p-2"
-            showCloseButton
+        {imagePreviewPaths.some((path) => !failedImagePaths.has(path)) ? (
+          <div
+            className="mt-ds-8 flex flex-wrap items-start gap-ds-8"
+            data-markdown-image-previews
           >
-            {previewImage && (
-              <img
-                src={previewImage}
-                alt="Preview"
-                className="h-auto max-h-[90vh] w-auto max-w-full rounded object-contain"
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+            {imagePreviewPaths
+              .filter((path) => !failedImagePaths.has(path))
+              .map((path) => {
+                const name = fileNameOfPath(path);
+                const src = toLocalPreviewUrl(path);
+                return (
+                  <ChatImageThumbnail
+                    key={path}
+                    src={src}
+                    name={name}
+                    size="result"
+                    onOpen={() =>
+                      setPreviewImage({ src, name, filePath: path })
+                    }
+                    // A path the agent named but did not write (or one
+                    // outside this Space) leaves no broken frame behind.
+                    onError={() =>
+                      setFailedImagePaths((previous) =>
+                        new Set(previous).add(path)
+                      )
+                    }
+                  />
+                );
+              })}
+          </div>
+        ) : null}
+
+        <ImageViewerDialog
+          image={previewImage}
+          onOpenChange={(open) => {
+            if (!open) setPreviewImage(null);
+          }}
+        />
       </>
     );
   }

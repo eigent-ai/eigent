@@ -234,6 +234,7 @@ export function AgentMessageCard({
           onTyping={handleTypingComplete}
           onMarkdownRenderComplete={handleMarkdownRenderComplete}
           enableTypewriter={enableTypewriter && typewriter}
+          showImagePreviews
         />
       </div>
       {showDeferredFileUi && attaches && attaches.length > 0 && (

@@ -154,8 +154,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('process-dropped-files', fileData),
   savePastedFile: (fileName: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('save-pasted-file', fileName, data),
-  getAttachmentPreview: (filePath: string) =>
-    ipcRenderer.invoke('get-attachment-preview', filePath),
+  getAttachmentPreview: (
+    filePath: string,
+    options?: { size?: 'chip' | 'message' }
+  ) => ipcRenderer.invoke('get-attachment-preview', filePath, options),
+  getAttachmentImage: (filePath: string) =>
+    ipcRenderer.invoke('get-attachment-image', filePath),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   onAppCommand: (callback: (command: AppCommandId) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, request: unknown) => {

@@ -618,5 +618,14 @@
   "notice-space-folder-home": "Eigent는 홈 폴더에서 직접 작업할 수 없습니다.",
   "notice-space-folder-app-data": "Eigent는 자체 앱 데이터가 있는 폴더에서 작업할 수 없습니다.",
   "notice-space-folder-description": "홈 폴더 안의 폴더(예: 문서)로 스페이스를 만드세요.",
-  "model-key-needed": "이 모델의 키가 이 기기에 저장되어 있지 않습니다. 설정 > 모델에서 다시 입력하세요."
+  "model-key-needed": "이 모델의 키가 이 기기에 저장되어 있지 않습니다. 설정 > 모델에서 다시 입력하세요.",
+  "image-copy": "이미지 복사",
+  "image-copied": "이미지를 복사했습니다",
+  "image-copy-failed": "이미지를 복사할 수 없습니다",
+  "image-download-failed": "이미지를 다운로드할 수 없습니다",
+  "image-load-failed": "이 이미지를 불러올 수 없습니다.",
+  "image-open": "{{name}} 열기",
+  "image-open-in-preview": "미리보기에서 열기",
+  "image-viewer-fit": "창에 맞추기",
+  "image-zoom-level": "확대/축소 수준"
 }
