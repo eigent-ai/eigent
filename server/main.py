@@ -32,6 +32,14 @@ from loguru import logger as loguru_logger
 
 from fastapi_babel import BabelMiddleware
 
+from app.core.secret_key import SecretKeyError, require_secret_key
+
+# Before the routers: they read secret_key when they are imported.
+try:
+    require_secret_key()
+except SecretKeyError as exc:
+    sys.exit(str(exc))
+
 from app import api, router
 from app.core.babel import babel_configs
 from app.core.environment import auto_include_routers, env

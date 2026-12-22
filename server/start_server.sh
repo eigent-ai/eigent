@@ -55,7 +55,7 @@ fi
 # processes. The desktop .env.development file is intentionally not loaded by
 # the standalone server; server processes load server/.env (or exported vars).
 echo -e "${YELLOW}[3/8] Validating server environment...${NC}"
-if ! MISSING_ENV_VARS="$(uv run python -c 'import os; from dotenv import load_dotenv; load_dotenv(".env"); required = ("database_url", "redis_url", "celery_broker_url", "celery_result_url", "secret_key"); print(", ".join(name for name in required if not os.getenv(name)))')"; then
+if ! MISSING_ENV_VARS="$(uv run python -c 'import os; from dotenv import load_dotenv; load_dotenv(".env"); required = ("database_url", "redis_url", "celery_broker_url", "celery_result_url"); print(", ".join(name for name in required if not os.getenv(name)))')"; then
     echo -e "${RED}Unable to validate the server environment${NC}"
     exit 1
 fi
@@ -63,6 +63,10 @@ if [ -n "$MISSING_ENV_VARS" ]; then
     echo -e "${RED}Missing required server environment variables: $MISSING_ENV_VARS${NC}"
     echo -e "${YELLOW}Create server/.env from server/.env.example or export these variables before starting.${NC}"
     echo -e "${YELLOW}The repository-root .env.development file configures Vite/Electron and is not read by this server.${NC}"
+    exit 1
+fi
+if ! uv run python scripts/prepare_secret_key.py; then
+    echo -e "${RED}Please fix secret_key and run this script again${NC}"
     exit 1
 fi
 echo -e "${GREEN}Server environment is ready${NC}"

@@ -267,6 +267,10 @@ npm run dev
 
 # In a separate terminal, start the backend server
 cd server
+cp .env.example .env
+# Generate a random value (or: openssl rand -hex 32)
+python -c "import secrets; print(secrets.token_hex(32))"
+# Set the value as secret_key in .env, then start the containers
 docker compose up -d
 # Stream the logs if you needed
 docker compose logs -f
