@@ -13,7 +13,7 @@ if (-not (Test-Path "pyproject.toml")) {
 }
 
 # Check if uv is installed
-Write-Host "[1/5] Checking if uv is installed..." -ForegroundColor Yellow
+Write-Host "[1/6] Checking if uv is installed..." -ForegroundColor Yellow
 try {
     $uvVersion = uv --version 2>$null
     if ($LASTEXITCODE -eq 0) {
@@ -44,7 +44,7 @@ try {
 }
 
 # Install project dependencies
-Write-Host "[2/5] Installing project dependencies..." -ForegroundColor Yellow
+Write-Host "[2/6] Installing project dependencies..." -ForegroundColor Yellow
 try {
     uv sync
     if ($LASTEXITCODE -eq 0) {
@@ -58,8 +58,17 @@ try {
     exit 1
 }
 
+# Check secret_key, and generate one when it is empty
+Write-Host "[3/6] Checking secret_key..." -ForegroundColor Yellow
+uv run python scripts/prepare_secret_key.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Please fix secret_key and run this script again" -ForegroundColor Red
+    Read-Host "Press Enter to exit"
+    exit 1
+}
+
 # Execute babel internationalization
-Write-Host "[3/5] Executing babel internationalization..." -ForegroundColor Yellow
+Write-Host "[4/6] Executing babel internationalization..." -ForegroundColor Yellow
 try {
     uv run pybabel extract -F babel.cfg -o messages.pot .
     if ($LASTEXITCODE -ne 0) { throw "babel extract failed" }
@@ -87,7 +96,7 @@ try {
 }
 
 # Execute alembic database migration
-Write-Host "[4/5] Executing alembic database migration..." -ForegroundColor Yellow
+Write-Host "[5/6] Executing alembic database migration..." -ForegroundColor Yellow
 try {
     uv run alembic upgrade head
     if ($LASTEXITCODE -eq 0) {
@@ -103,7 +112,7 @@ try {
 }
 
 # Start service
-Write-Host "[5/5] Starting FastAPI service..." -ForegroundColor Yellow
+Write-Host "[6/6] Starting FastAPI service..." -ForegroundColor Yellow
 Write-Host "Service will start at http://localhost:3001" -ForegroundColor Cyan
 Write-Host "Press Ctrl+C to stop the service" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Green
