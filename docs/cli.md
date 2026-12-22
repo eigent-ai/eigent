@@ -207,6 +207,10 @@ if that review is unavailable. A pending request never grants permission
 by itself. A conflicting recorded decision exits with code 1. Inspect the
 current Task before retrying.
 
+When Eigent is busy, `answer`, `approve` and `deny` wait and check that your
+decision was recorded. If Eigent never confirms it, they exit with code 7.
+Run `eigent show TASK_ID`: a request still listed there was not decided.
+
 ## Files it keeps
 
 | File                       | What                                            |

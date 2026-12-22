@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,9 @@ from urllib.parse import urlparse
 
 import websockets
 import websockets.exceptions
+from camel.toolkits.hybrid_browser_toolkit import (
+    ws_wrapper as camel_ws_wrapper,
+)
 from camel.toolkits.hybrid_browser_toolkit.hybrid_browser_toolkit_ts import (
     HybridBrowserToolkit as BaseHybridBrowserToolkit,
 )
@@ -37,6 +41,28 @@ from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit
 
 logger = logging.getLogger("hybrid_browser_toolkit")
+
+_camel_browser_setup = camel_ws_wrapper.check_and_install_dependencies
+_browser_setup_lock = threading.Lock()
+
+
+async def _set_up_browser_in_a_thread(ts_dir: str) -> tuple[str, str]:
+    """Run CAMEL's browser setup without holding up the event loop.
+
+    CAMEL declares it async but waits for npm in blocking calls. The first
+    one downloads for about a minute, and Eigent answered no request until it
+    was done. A cancelled caller leaves its setup running, so the lock keeps
+    the next one from reading a half-installed folder.
+    """
+
+    def set_up() -> tuple[str, str]:
+        with _browser_setup_lock:
+            return asyncio.run(_camel_browser_setup(ts_dir))
+
+    return await asyncio.to_thread(set_up)
+
+
+camel_ws_wrapper.check_and_install_dependencies = _set_up_browser_in_a_thread
 
 # Navigation locks prevent concurrent visit_page conflicts (ERR_ABORTED) for
 # sessions sharing the same browser/CDP endpoint.

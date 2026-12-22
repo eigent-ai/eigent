@@ -19,6 +19,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -733,6 +735,179 @@ def test_conflicting_receipt_never_reports_success(
         assert json.loads(out).items() >= override.items()
     else:
         assert not out
+
+
+class SlowBrain(FakeBrain):
+    """Stops answering decisions for a while, as a busy event loop does."""
+
+    def __init__(self, *, recorded: bool, silent_for: int) -> None:
+        super().__init__()
+        self.interactions = [_approval()]
+        self.recorded = recorded
+        self.silent_for = silent_for
+        self.error_type: type[httpx.TransportError] = httpx.ReadTimeout
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/decisions"):
+            return super().handler(request)
+        if self.silent_for > 0:
+            self.silent_for -= 1
+            if self.recorded and not self.decisions:
+                super().handler(request)
+            raise self.error_type("no answer", request=request)
+        if self.decisions:
+            # The decision on record, never the repeated proposal.
+            return httpx.Response(
+                200,
+                json={
+                    "status": "resolved",
+                    "interaction_id": "ap-1",
+                    "action_digest": "d" * 64,
+                    "response": self.decisions[0]["decision"],
+                    **self.receipt_override,
+                },
+            )
+        return super().handler(request)
+
+
+def _decision_request_ids(brain: FakeBrain) -> set[str]:
+    return {
+        json.loads(request.content)["decision_request_id"]
+        for request in brain.requests
+        if request.url.path.endswith("/decisions")
+    }
+
+
+@pytest.mark.parametrize(
+    ("verb", "said"), [("approve", "Approved."), ("deny", "Denied.")]
+)
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_slow_answer_still_reports_the_recorded_decision(
+    capsys, verb, said, recorded
+):
+    brain = SlowBrain(recorded=recorded, silent_for=5)
+
+    code, _ = _run(brain, verb, "run-1", *BOUND)
+
+    out, err = capsys.readouterr()
+    assert code == 0 and out.strip() == said
+    assert err.count("Checking whether it recorded your decision") == 1
+    # The same request each time, so it can only be recorded once.
+    assert len(brain.decisions) == 1 and len(_decision_request_ids(brain)) == 1
+
+
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+def test_a_slow_answer_reports_someone_elses_decision(capsys, verb):
+    brain = SlowBrain(recorded=True, silent_for=1)
+    other = "rejected" if verb == "approve" else "approved"
+    brain.receipt_override = {"response": {"decision": other}}
+
+    code, _ = _run(brain, verb, "run-1", *BOUND)
+
+    assert code == 1
+    assert f"Recorded '{other}'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+@pytest.mark.parametrize("error_type", [httpx.ReadTimeout, httpx.ConnectError])
+def test_no_answer_at_all_says_the_decision_is_unconfirmed(
+    capsys, monkeypatch, verb, error_type
+):
+    clock = iter(range(0, 10_000, 30))
+    monkeypatch.setattr(cli_main.time, "monotonic", lambda: next(clock))
+    brain = SlowBrain(recorded=True, silent_for=1_000)
+    brain.error_type = error_type
+
+    code, _ = _run(brain, verb, "run-1", *BOUND)
+
+    out, err = capsys.readouterr()
+    assert code == 7 and not out
+    assert "did not confirm whether it recorded your decision" in err
+    assert "eigent show run-1" in err
+    tries = 1_000 - brain.silent_for
+    # A busy Eigent is worth waiting for; one that is gone is not.
+    assert tries == 3 if error_type is httpx.ConnectError else tries > 3
+
+
+@pytest.mark.parametrize("verb", ["approve", "deny"])
+def test_a_refusal_is_reported_without_asking_again(brain, capsys, verb):
+    brain.interactions = [_approval()]
+    refused = brain.handler
+    asked = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/decisions"):
+            asked.append(request)
+            return httpx.Response(409, json={"detail": "The Task has ended"})
+        return refused(request)
+
+    brain.handler = refuse
+
+    code, _ = _run(brain, verb, "run-1", *BOUND)
+
+    assert code == 1 and len(asked) == 1
+    assert "The Task has ended" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("verb", "said"), [("approve", "Approved."), ("deny", "Denied.")]
+)
+def test_a_decision_outlasts_a_real_request_timeout(capsys, verb, said):
+    """Over a real socket: Eigent records the decision, then goes quiet."""
+
+    fake = SlowBrain(recorded=True, silent_for=0)
+    busy = [1.0]
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            reply = fake.handler(
+                httpx.Request(
+                    self.command,
+                    f"http://127.0.0.1:{self.server.server_port}{self.path}",
+                    headers=dict(self.headers),
+                    content=self.rfile.read(length),
+                )
+            )
+            if self.path.endswith("/decisions") and busy:
+                # One thread serves everything, so nothing else is answered.
+                threading.Event().wait(busy.pop())
+            try:
+                self.send_response(reply.status_code)
+                for name, value in reply.headers.items():
+                    if name.lower() != "content-length":
+                        self.send_header(name, value)
+                self.send_header("Content-Length", str(len(reply.content)))
+                self.end_headers()
+                self.wfile.write(reply.content)
+            except OSError:
+                pass  # The CLI gave up on this connection.
+
+        do_GET = do_POST = _answer
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        ctx = Context(url=None, as_json=False)
+        ctx.client_factory = lambda: BrainClient(
+            Connection(
+                base_url=f"http://127.0.0.1:{server.server_port}",
+                token=TOKEN,
+                pid=os.getpid(),
+            ),
+            timeout=0.3,
+        )
+        try:
+            code = run([verb, "run-1", *BOUND], obj=ctx)
+        finally:
+            server.shutdown()
+
+    out, err = capsys.readouterr()
+    assert code == 0 and out.strip() == said
+    assert "Checking whether it recorded your decision" in err
+    assert len(fake.decisions) == 1
 
 
 @pytest.mark.parametrize("verb", ["approve", "deny"])
