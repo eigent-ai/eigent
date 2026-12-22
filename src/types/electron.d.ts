@@ -261,15 +261,6 @@ interface ElectronAPI {
   subAgentProviderRemove: (
     request: import('@/shared/deviceSettings').SubAgentProviderLookup
   ) => Promise<void>;
-  executeCommand: (
-    command: string,
-    email: string
-  ) => Promise<{
-    success: boolean;
-    stdout?: string;
-    stderr?: string;
-    error?: string;
-  }>;
   readFile: (filePath: string) => Promise<any>;
   readFileAsDataUrl: (path: string) => Promise<string>;
   reviewListBackups: (filePaths: string[]) => Promise<
