@@ -20,6 +20,12 @@ import signal
 import sys
 import threading
 
+# ``python main.py`` loads this file as ``__main__`` (and as
+# ``__mp_main__`` in the reloader's child), then uvicorn imports "main:api".
+# Give it this module, or the file runs again and every route and startup
+# handler is registered twice on the one shared app.
+sys.modules.setdefault("main", sys.modules[__name__])
+
 # Add project root to Python path to import shared utils
 _project_root = pathlib.Path(__file__).parent.parent
 if str(_project_root) not in sys.path:
