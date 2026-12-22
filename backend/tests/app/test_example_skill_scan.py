@@ -12,7 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-"""The example project scan reports where a key is without printing it."""
+"""The example scan scripts report where a key is without printing it."""
 
 import json
 import subprocess
@@ -21,18 +21,18 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = (
+SCRIPTS = (
     Path(__file__).parents[3]
     / "resources"
     / "example-skills"
     / "skill-security-auditor"
     / "scripts"
-    / "scan_project.py"
 )
 # Joined here so that the file holds no complete key.
 AWS_KEY = "AKIA" + "Q7RT" * 4
 GITHUB_KEY = "ghp_" + "k3Vz" * 10
 KEY_BODY = "MIIEvQIBADANBgkqhkiG"
+PASSWORD = "maple-Orbit-42"
 
 
 @pytest.fixture
@@ -52,9 +52,15 @@ def project(tmp_path):
     return tmp_path
 
 
-def scan(project, output_format):
+def scan(project, output_format, script="scan_project.py"):
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), str(project), "--format", output_format],
+        [
+            sys.executable,
+            str(SCRIPTS / script),
+            str(project),
+            "--format",
+            output_format,
+        ],
         capture_output=True,
         text=True,
         timeout=60,
@@ -103,4 +109,40 @@ def test_other_findings_still_show_the_code(project):
     assert snippets == {
         2: "(line not shown: it contains a credential)",
         5: "eval(user_input)",
+    }
+
+
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_secrets_script_holds_at_most_four_characters(project, output_format):
+    (project / "database.py").write_text(
+        f'password = "{PASSWORD}"\nURL = "postgres://app:{PASSWORD}@db/app"\n',
+        encoding="utf-8",
+    )
+
+    output = scan(project, output_format, "scan_secrets.py")
+
+    for value in (AWS_KEY, GITHUB_KEY, KEY_BODY, PASSWORD):
+        assert value not in output
+        assert value[:5] not in output
+    assert "AKIA... (20 characters)" in output
+    assert "ghp_... (44 characters)" in output
+
+
+def test_secrets_script_keeps_rule_file_and_line(project):
+    (project / "database.py").write_text(
+        f'password = "{PASSWORD}"\nURL = "postgres://app:{PASSWORD}@db/app"\n',
+        encoding="utf-8",
+    )
+    findings = json.loads(scan(project, "json", "scan_secrets.py"))["findings"]
+    settings = str((project / "settings.py").resolve())
+    database = str((project / "database.py").resolve())
+
+    assert {(f["type"], f["file"], f["line"]) for f in findings} == {
+        ("AWS Access Key ID", settings, 1),
+        ("GitHub Token", settings, 1),
+        ("AWS Access Key ID", settings, 2),
+        ("GitHub Token", settings, 3),
+        ("Generic Private Key", settings, 4),
+        ("Hardcoded Password", database, 1),
+        ("Database URL with Password", database, 2),
     }

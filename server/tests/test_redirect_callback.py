@@ -12,10 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-"""The sign-in redirect page passes the code on to the desktop app unchanged."""
-
-import json
-import re
+"""The sign-in redirect page is the same for every request; its script opens the desktop app."""
 
 import pytest
 from fastapi import FastAPI
@@ -32,58 +29,45 @@ def client():
         yield test_client
 
 
-def code_literal(body: str) -> str:
-    """The JavaScript string literal the page assigns to `code`."""
-    return re.search(r"^\s*const code = (.*);$", body, re.MULTILINE).group(1)
-
-
-def test_a_normal_code_is_sent_to_the_app(client):
+def test_the_page_opens_the_app_with_the_code_from_its_address(client):
     response = client.get("/redirect/callback", params={"code": "abc-123_XYZ"})
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert response.headers["cache-control"] == "no-store"
-    assert code_literal(response.text) == '"abc-123_XYZ"'
+    assert 'new URLSearchParams(window.location.search).get("code")' in response.text
     assert '"eigent://callback?code=" + encodeURIComponent(code);' in response.text
-    assert "window.location.href = finalUrl;" in response.text
-
-
-def test_markup_in_the_code_is_passed_on_as_text(client):
-    code = "</script><script>text</script>"
-
-    body = client.get("/redirect/callback", params={"code": code}).text
-
-    assert code not in body
-    assert "<script>text" not in body
-    assert body.lower().count("<script") == 1
-    assert body.lower().count("</script") == 1
-    assert json.loads(code_literal(body)) == code
+    assert response.text.count("<script") == 1
 
 
 @pytest.mark.parametrize(
     "code",
     [
+        "abc-123_XYZ",
+        "</script><script>text</script>",
         "<!--<script>",
-        "-->",
         "a&b=c",
         '"; text; //',
-        "\\",
         "line one\nline two",
         "a\u2028b\u2029c",
     ],
 )
-def test_special_characters_are_escaped_and_the_value_is_unchanged(client, code):
-    literal = code_literal(client.get("/redirect/callback", params={"code": code}).text)
+def test_the_page_is_the_same_for_every_code(client, code):
+    response = client.get("/redirect/callback", params={"code": code})
 
-    assert not set("<>&\u2028\u2029") & set(literal)
-    assert json.loads(literal) == code
+    assert response.status_code == 200
+    assert response.text == redirect_controller.REDIRECT_PAGE
+    assert code not in response.text
 
 
-def test_the_page_depends_only_on_the_code(client):
+def test_the_page_does_not_depend_on_cookies(client):
     client.cookies.set("session_marker", "cookie-value-1234")
 
-    response = client.get("/redirect/callback", params={"code": "abc"})
+    response = client.get("/redirect/callback", params={"code": "abc-123"})
 
     assert "session_marker=cookie-value-1234" in response.request.headers["cookie"]
-    assert "session_marker" not in response.text
-    assert "cookie-value-1234" not in response.text
+    assert response.text == redirect_controller.REDIRECT_PAGE
+
+
+def test_a_request_without_a_code_is_rejected(client):
+    assert client.get("/redirect/callback").status_code == 422
