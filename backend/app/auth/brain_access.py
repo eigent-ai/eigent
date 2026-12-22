@@ -14,9 +14,11 @@
 """Client access to a Brain that neither the app nor the CLI started.
 
 With ``EIGENT_BRAIN_ACCESS_TOKEN`` set, every request carries the token in
-``X-Eigent-Brain-Token``. Without it, the Brain serves this computer only. The
-desktop Brain and one started by ``eigent brain start`` have their own rules
-(``local_control.py`` and ``cli_background.py``) and ignore the variable.
+``X-Eigent-Brain-Token``, or, for a project file that a browser loads by URL, a
+file access grant (``file_access.py``). Without it, the Brain serves this
+computer only. The desktop Brain and one started by ``eigent brain start`` have
+their own rules (``local_control.py`` and ``cli_background.py``) and ignore the
+variable.
 """
 
 from __future__ import annotations
@@ -29,9 +31,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI
-from starlette.datastructures import Headers
+from fastapi.routing import APIRoute
+from starlette.datastructures import Headers, QueryParams
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
+from starlette.routing import Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.auth.brain_auth import set_brain_auth_provider
@@ -40,6 +44,12 @@ from app.auth.cli_background import (
     _is_loopback,
     _is_open_probe,
     cli_background_brain,
+)
+from app.auth.file_access import (
+    FileAccessScope,
+    read_file_access_grant,
+    require_file_preview_access,
+    require_file_stream_access,
 )
 from app.auth.interface import IAuthProvider
 from app.auth.local_control import (
@@ -51,6 +61,8 @@ logger = logging.getLogger("brain_access")
 
 BRAIN_ACCESS_TOKEN_ENV = "EIGENT_BRAIN_ACCESS_TOKEN"
 BRAIN_ACCESS_TOKEN_HEADER = "X-Eigent-Brain-Token"
+_FILE_GRANT_STATE = "brain_file_grant"
+_FILE_READ_HEADERS = {b"host", b"origin", b"range", b"if-range", b"user-agent"}
 
 
 @dataclass(frozen=True)
@@ -106,11 +118,47 @@ class AccessTokenAuth(IAuthProvider):
 
     async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
         presented = Headers(scope["headers"]).get(BRAIN_ACCESS_TOKEN_HEADER)
-        if not _token_matches(presented, self._token):
+        # Only the guard below sets this, after it has checked the grant.
+        granted = getattr(scope.get("state"), _FILE_GRANT_STATE, False)
+        if not granted and not _token_matches(presented, self._token):
             return {}
         # The same identity as without a token, so existing data keeps its
         # owner when an operator turns the token on.
         return {"user_id": "local", "tenant_id": "default"}
+
+
+def _file_grant_admits(scope: Scope) -> bool:
+    """Whether the URL carries a grant for the project file it reads.
+
+    The first route that serves the request decides, so a grant counts only on
+    the endpoints that declare one of the two grant dependencies.
+    """
+
+    if scope["type"] != "http":
+        return False
+    for route in scope["app"].routes:
+        match, matched = route.matches(scope)
+        if match is not Match.FULL:
+            continue
+        if not isinstance(route, APIRoute):
+            return False
+        calls = {dep.call for dep in route.dependant.dependencies}
+        if require_file_preview_access in calls:
+            # The preview reads the project that its grant names.
+            access = matched["path_params"].get("access")
+            return read_file_access_grant(access) is not None
+        if require_file_stream_access in calls:
+            query = QueryParams(scope.get("query_string", b""))
+            return read_file_access_grant(
+                query.get("access")
+            ) == FileAccessScope.of(
+                query.get("email"),
+                query.get("project_id"),
+                query.get("space_id"),
+                query.get("user_id"),
+            )
+        return False
+    return False
 
 
 def brain_access_refusal(
@@ -158,7 +206,29 @@ class BrainAccessGuardMiddleware:
         if scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
-        refusal = brain_access_refusal(scope, capture_brain_access())
+        access = capture_brain_access()
+        refusal = brain_access_refusal(scope, access)
+        if (
+            refusal is not None
+            and access.token
+            and BRAIN_ACCESS_TOKEN_HEADER not in Headers(scope=scope)
+            and _file_grant_admits(scope)
+        ):
+            # A grant reads a file and nothing else, so account and session
+            # headers, which other middleware acts on, stay behind.
+            scope = {
+                **scope,
+                "headers": [
+                    (name, value)
+                    for name, value in scope["headers"]
+                    if name.lower() in _FILE_READ_HEADERS
+                ],
+                "state": {
+                    **(scope.get("state") or {}),
+                    _FILE_GRANT_STATE: True,
+                },
+            }
+            refusal = None
         if refusal is None:
             await self.app(scope, receive, send)
             return

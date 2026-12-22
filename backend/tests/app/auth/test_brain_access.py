@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Annotated
 from unittest.mock import patch
@@ -43,6 +44,7 @@ from app.auth.brain_access import (
 )
 from app.auth.brain_auth import get_brain_auth_context, get_brain_auth_provider
 from app.auth.cli_background import CLI_BACKGROUND_ENV
+from app.auth.file_access import FileAccessScope, issue_file_access_grant
 from app.auth.interface import NoneAuth
 from app.auth.local_control import (
     LOCAL_CONTROL_CAPABILITY_ENV,
@@ -50,6 +52,7 @@ from app.auth.local_control import (
     require_local_control_principal,
 )
 from app.component import environment
+from app.controller import file_controller
 from app.router import register_routers
 
 BACKEND_DIR = Path(__file__).resolve().parents[3]
@@ -403,6 +406,254 @@ def test_the_desktop_and_cli_answers_are_unchanged(monkeypatch, start, client):
             assert after.status_code == before.status_code, path
             if path != "/openapi.json":
                 assert after.json() == before.json(), path
+
+
+# --- File links -------------------------------------------------------------
+
+FILES_OF = {"email": "user@example.com", "project_id": "project-1"}
+
+
+def _grant(*, issued=None, **other) -> str:
+    scope = FileAccessScope.of(**{**FILES_OF, **other})
+    return issue_file_access_grant(scope, now=issued)[0]
+
+
+@pytest.fixture
+def project(monkeypatch, tmp_path):
+    root = tmp_path / "project"
+    (root / "site" / "assets").mkdir(parents=True)
+    (root / "clip.mp4").write_bytes(b"0123456789")
+    (root / "site" / "index.html").write_text(
+        '<link rel="stylesheet" href="assets/app.css"><img src="../logo.png">'
+    )
+    (root / "site" / "assets" / "app.css").write_text("p{}")
+    (root / "logo.png").write_bytes(b"png")
+    (tmp_path / "outside.txt").write_text("outside")
+    monkeypatch.setattr(
+        file_controller, "_resolve_file_root", lambda *args: root
+    )
+    monkeypatch.setenv(BRAIN_ACCESS_TOKEN_ENV, TOKEN)
+    return root
+
+
+def _refused(response) -> bool:
+    return (
+        response.status_code == 401
+        and response.json()["detail"]["code"] == "brain_access_token_required"
+    )
+
+
+@pytest.mark.parametrize("client", [LOCAL, REMOTE])
+@pytest.mark.parametrize("route", ["/files/stream", "/files/stream/clip.mp4"])
+def test_a_browser_plays_and_seeks_media_with_a_grant(project, client, route):
+    caller = TestClient(_app(), client=client)
+    assert _refused(caller.post("/files/access", json=FILES_OF))
+    access = caller.post(
+        "/files/access", json=FILES_OF, headers=WITH_TOKEN
+    ).json()["access"]
+    query = {**FILES_OF, "path": "clip.mp4", "access": access}
+
+    whole = caller.get(route, params=query)
+    assert (whole.status_code, whole.content) == (200, b"0123456789")
+    assert caller.head(route, params=query).headers["content-length"] == "10"
+    for wanted, content, content_range in (
+        ("bytes=0-", b"0123456789", "bytes 0-9/10"),
+        ("bytes=4-6", b"456", "bytes 4-6/10"),
+        ("bytes=-2", b"89", "bytes 8-9/10"),
+    ):
+        part = caller.get(route, params=query, headers={"Range": wanted})
+        assert (part.status_code, part.content) == (206, content)
+        assert part.headers["content-range"] == content_range
+
+
+@pytest.mark.parametrize("client", [LOCAL, REMOTE])
+def test_relative_links_of_a_previewed_page_keep_the_grant(project, client):
+    caller = TestClient(_app(), client=client)
+    page = caller.get(f"/files/preview/{_grant()}/site/index.html")
+    assert page.status_code == 200
+    links = re.findall(r'(?:href|src)="([^"]+)"', page.text)
+    loaded = [caller.get(page.url.join(link)) for link in links]
+    assert [(r.status_code, r.content) for r in loaded] == [
+        (200, b"p{}"),
+        (200, b"png"),
+    ]
+    part = caller.get(
+        f"/files/preview/{_grant()}/clip.mp4", headers={"Range": "bytes=4-6"}
+    )
+    assert (part.status_code, part.content) == (206, b"456")
+
+
+def test_a_grant_that_is_missing_expired_or_changed_is_refused(project):
+    caller = TestClient(_app(), client=LOCAL)
+    grant = _grant()
+    body, signature = grant.split(".")
+    other = _grant(project_id="project-2").split(".")[0]
+    for access in (
+        None,
+        "",
+        "not-a-grant",
+        TOKEN,
+        _grant(issued=time.time() - 60 * 60 - 1),
+        body,
+        f"{grant}x",
+        f"{other}.{signature}",
+    ):
+        query = {**FILES_OF, "path": "clip.mp4"}
+        if access is not None:
+            query["access"] = access
+        for route in ("/files/stream", "/files/stream/clip.mp4"):
+            assert _refused(caller.get(route, params=query)), access
+            assert caller.head(route, params=query).status_code == 401
+        if access:
+            preview = f"/files/preview/{access}/clip.mp4"
+            assert _refused(caller.get(preview)), access
+
+
+def test_a_grant_reads_only_the_files_it_was_issued_for(project):
+    caller = TestClient(_app(), client=LOCAL)
+    query = {**FILES_OF, "path": "clip.mp4", "access": _grant()}
+    for other in (
+        {"project_id": "project-2"},
+        {"email": "other@example.com"},
+        {"space_id": "space-1"},
+        {"user_id": "7"},
+    ):
+        assert _refused(caller.get("/files/stream", params={**query, **other}))
+        granted = {**query, **other, "access": _grant(**other)}
+        assert caller.get("/files/stream", params=granted).status_code == 200
+    # The endpoint reads the last of a repeated parameter, and so does this.
+    url = "/files/stream?" + "&".join(f"{k}={v}" for k, v in query.items())
+    assert _refused(caller.get(f"{url}&project_id=project-2"))
+
+    # Nothing outside the project's own folder.
+    for path in ("../outside.txt", "%2e%2e/outside.txt"):
+        away = caller.get("/files/stream", params={**query, "path": path})
+        assert away.status_code in {400, 404}
+    away = caller.get(f"/files/preview/{_grant()}/%2e%2e/outside.txt")
+    assert away.status_code in {400, 401, 404}
+
+
+def test_a_grant_does_not_make_up_for_a_wrong_token(project):
+    response = TestClient(_app(), client=LOCAL).get(
+        "/files/stream",
+        params={**FILES_OF, "path": "clip.mp4", "access": _grant()},
+        headers={BRAIN_ACCESS_TOKEN_HEADER: "nope"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "brain_access_token_invalid"
+
+
+def test_a_grant_carries_no_account_or_session_headers(project):
+    from app.run_sync.middleware import cloud_sync_configuration_middleware
+
+    seen = []
+    app = FastAPI()
+    register_routers(app)
+    app.middleware("http")(cloud_sync_configuration_middleware)
+
+    @app.middleware("http")
+    async def record(request, call_next):
+        seen.append(set(request.headers))
+        return await call_next(request)
+
+    install_brain_access(app, CORS)
+    caller = TestClient(app, client=REMOTE)
+    query = {**FILES_OF, "path": "clip.mp4"}
+    account = {
+        "Authorization": "Bearer account",
+        "X-Desktop-Instance-Id": "desktop",
+        "X-Session-ID": "session",
+        "X-User-ID": "7",
+        "Cookie": "a=b",
+        "Range": "bytes=4-6",
+    }
+    with patch(
+        "app.run_sync.middleware.configure_default_cloud_sync_worker"
+    ) as configure:
+        for route in ("/files/stream", f"/files/preview/{_grant()}/clip.mp4"):
+            part = caller.get(
+                route, params={**query, "access": _grant()}, headers=account
+            )
+            assert (part.status_code, part.content) == (206, b"456")
+            assert seen.pop() == {"host", "range", "user-agent"}
+        configure.assert_not_called()
+
+        # With the token, the same request keeps all of them.
+        caller.get(
+            "/files/stream", params=query, headers={**account, **WITH_TOKEN}
+        )
+        configure.assert_called_once()
+
+
+def test_no_other_route_accepts_a_grant(project):
+    app = _app()
+    caller = TestClient(app, client=LOCAL)
+    grant = _grant()
+    query = {**FILES_OF, "path": "clip.mp4", "access": grant}
+    accepted = set()
+    for route in app.routes:
+        if route.path == "/health":
+            continue
+        path = re.sub(r"\{[^}]+\}", grant, route.path)
+        if isinstance(route, WebSocketRoute):
+            with pytest.raises(WebSocketDisconnect) as closed:
+                with caller.websocket_connect(f"{path}?access={grant}"):
+                    pass
+            assert closed.value.code == 1008
+            continue
+        for method in {*route.methods, "POST", "PUT", "DELETE"}:
+            response = caller.request(
+                method,
+                path,
+                params=query,
+                headers={"Authorization": f"Bearer {grant}"},
+            )
+            if response.status_code != 401:
+                accepted.add((method, route.path))
+    assert accepted == {
+        ("GET", "/files/stream"),
+        ("HEAD", "/files/stream"),
+        ("GET", "/files/stream/{filename}"),
+        ("HEAD", "/files/stream/{filename}"),
+        ("GET", "/files/preview/{access}/{file_path:path}"),
+    }
+
+
+def test_without_a_token_a_grant_does_not_admit_another_computer(
+    monkeypatch, project
+):
+    monkeypatch.delenv(BRAIN_ACCESS_TOKEN_ENV)
+    app = _app()
+    query = {**FILES_OF, "path": "clip.mp4", "access": _grant()}
+    for path in ("/files/stream", f"/files/preview/{_grant()}/clip.mp4"):
+        remote = TestClient(app, client=REMOTE).get(path, params=query)
+        assert remote.status_code == 403
+        local = TestClient(app, client=LOCAL).get(path, params=query)
+        assert local.status_code == 200
+
+
+@pytest.mark.parametrize("start", OTHER_BRAINS)
+def test_grants_on_the_desktop_and_the_cli_are_unchanged(
+    monkeypatch, project, start
+):
+    start(monkeypatch)
+    guarded = _app()
+    plain = FastAPI()
+    register_routers(plain)
+    query = {**FILES_OF, "path": "clip.mp4"}
+    for client in (LOCAL, REMOTE):
+        for path, params in (
+            ("/files/stream", query),
+            ("/files/stream", {**query, "access": _grant()}),
+            (f"/files/preview/{_grant()}/clip.mp4", {}),
+            ("/files/preview/not-a-grant/clip.mp4", {}),
+        ):
+            before, after = (
+                TestClient(app, client=client).get(path, params=params)
+                for app in (plain, guarded)
+            )
+            assert after.status_code == before.status_code, path
+            assert after.content == before.content, path
 
 
 # --- Browsers ---------------------------------------------------------------

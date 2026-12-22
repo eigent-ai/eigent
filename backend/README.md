@@ -55,10 +55,15 @@ curl -H "X-Eigent-Brain-Token: $EIGENT_BRAIN_ACCESS_TOKEN" \
 | `GET /health` (without `?detail`)      | Accepted       | Accepted                 |
 
 - **Header.** Send the token in `X-Eigent-Brain-Token` on every HTTP and
-  WebSocket request. `Authorization` still carries the Eigent account token. A
-  refused request gets a `detail.code` of `brain_access_token_required` or
-  `brain_access_token_invalid` (`401`), or `brain_access_token_unconfigured`
-  (`403`). A WebSocket is closed with code `1008`.
+  WebSocket request, except for the file links below. `Authorization` still
+  carries the Eigent account token. A refused request gets a `detail.code` of
+  `brain_access_token_required` or `brain_access_token_invalid` (`401`), or
+  `brain_access_token_unconfigured` (`403`). A WebSocket is closed with code
+  `1008`.
+- **File links.** `POST /files/access` returns a grant for one project's files
+  that lasts one hour. `/files/stream` and `/files/preview` accept it in the URL
+  instead of the header, so a browser can show images, media, PDFs and HTML
+  pages. Anyone with such a link can read that project's files until it expires.
 - **Docker.** Requests through a published port do not come from the
   container's own loopback address. Set `EIGENT_BRAIN_ACCESS_TOKEN` and
   `EIGENT_BRAIN_HOST=0.0.0.0` in the container. The health check needs no token.
@@ -67,9 +72,7 @@ curl -H "X-Eigent-Brain-Token: $EIGENT_BRAIN_ACCESS_TOKEN" \
   through, and use HTTPS between clients and the proxy.
 - **Web client.** Build it with `VITE_BRAIN_ENDPOINT` and
   `VITE_BRAIN_ACCESS_TOKEN`. The built files then contain the token, so serve
-  them only to people who may use this Brain. Images, PDFs and HTML pages that
-  the browser loads directly from a file URL cannot send the header and do not
-  load while a token is set.
+  them only to people who may use this Brain.
 - **Command line.** Set the same `EIGENT_BRAIN_ACCESS_TOKEN` for `eigent` when
   it talks to a standalone Brain that has CLI access turned on.
 - **Starting with `uvicorn`.** `uvicorn main:api` follows the same rules. With

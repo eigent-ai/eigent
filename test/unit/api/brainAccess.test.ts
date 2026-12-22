@@ -21,6 +21,10 @@ import {
 } from '@/api/http';
 import { downloadFromUrl, fetchRemoteFileAsDataUrl } from '@/components/Folder';
 import { BRAIN_ACCESS_TOKEN_HEADER } from '@/lib/brainAccess';
+import {
+  authorizeBrainFile,
+  getBrainFilePreviewUrl,
+} from '@/lib/brainFileAccess';
 import { loadFilePreview } from '@/lib/filePreviewLoader';
 import {
   resetConnectionConfig,
@@ -114,6 +118,26 @@ describe('access token of a standalone Brain', () => {
     await load(`${BRAIN}/../other/a.txt`);
     expect(sentTokens().length).toBeGreaterThanOrEqual(20);
     expect(new Set(sentTokens())).toEqual(new Set([null]));
+  });
+
+  it('gets the grant that image, media and page URLs carry', async () => {
+    request.mockImplementation(async () => Response.json({ access: 'G.1' }));
+    const file = await authorizeBrainFile({
+      name: 'clip.mp4',
+      type: 'mp4',
+      path: `${BRAIN}/files/stream?path=clip.mp4&project_id=p1&email=a@b.c`,
+      isRemote: true,
+    });
+
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      `${BRAIN}/files/access`,
+    ]);
+    expect(sentTokens()).toEqual(['web-token']);
+    expect(new URL(file.path).searchParams.get('access')).toBe('G.1');
+    expect(getBrainFilePreviewUrl(file.path, 'site/index.html')).toBe(
+      `${BRAIN}/files/preview/G.1/site/index.html`
+    );
+    expect(file.path).not.toContain('web-token');
   });
 
   it('stays out of requests to the server and to absolute URLs', async () => {
