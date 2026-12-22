@@ -253,5 +253,5 @@ class LinkedInToolkit(BaseLinkedInToolkit, AbstractToolkit):
         try:
             return self.get_profile(include_id=True)
         except Exception as e:
-            logger.error(f"Failed to get LinkedIn profile: {e}")
-            return {"error": str(e)}
+            logger.error(f"Failed to get LinkedIn profile: {e}", exc_info=True)
+            return {"error": "Failed to get LinkedIn profile"}

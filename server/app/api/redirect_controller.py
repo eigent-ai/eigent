@@ -12,21 +12,31 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-"""Redirect controller - H11 XSS fix with json.dumps + encodeURIComponent."""
+"""Sign-in redirect page: hands the authorization code to the desktop app through its eigent:// link."""
 
 import json
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 router = APIRouter(tags=["Redirect"])
 
 
+def _script_string(value: str) -> str:
+    """Return `value` as a JavaScript string literal for an inline script."""
+    return (
+        json.dumps(value)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
 @router.get("/redirect/callback")
-def redirect_callback(code: str, request: Request):
-    cookies = request.cookies
-    cookies_json = json.dumps(cookies)
-    safe_code = json.dumps(code)
+def redirect_callback(code: str):
+    safe_code = _script_string(code)
 
     html_content = f"""
     <!DOCTYPE html>
@@ -74,7 +84,6 @@ def redirect_callback(code: str, request: Request):
         </div>
         <script>
             (function() {{
-                const allCookies = {cookies_json};
                 const code = {safe_code};
                 const baseUrl = "eigent://callback?code=" + encodeURIComponent(code);
                 let finalUrl = baseUrl;
@@ -85,4 +94,4 @@ def redirect_callback(code: str, request: Request):
     </body>
     </html>
     """
-    return HTMLResponse(content=html_content)
+    return HTMLResponse(content=html_content, headers={"Cache-Control": "no-store"})

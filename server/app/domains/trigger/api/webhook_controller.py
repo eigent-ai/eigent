@@ -23,6 +23,7 @@ from sqlmodel import Session, select, and_, or_
 from uuid import uuid4
 from datetime import datetime, timezone
 import json
+import traceback
 from loguru import logger
 from fastapi_limiter.depends import RateLimiter
 
@@ -294,14 +295,14 @@ async def webhook_trigger(
                     "delivered": False,
                     "reason": "no_active_sessions"
                 }
-        except Exception as e:
-            logger.warning(f"Failed to publish/confirm WebSocket event: {e}")
+        except Exception:
+            logger.warning("Failed to publish/confirm WebSocket event\n{}", traceback.format_exc())
             return {
                 "success": True,
                 "execution_id": execution_id,
                 "message": "Webhook trigger processed but WebSocket notification failed",
                 "delivered": False,
-                "reason": str(e)
+                "reason": "notification_failed"
             }
         
     except HTTPException:
