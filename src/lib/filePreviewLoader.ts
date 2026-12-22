@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { brainAccessHeadersFor } from '@/lib/brainAccess';
 import {
   decideFilePreview,
   decodePreviewText,
@@ -126,6 +127,7 @@ async function probeRemoteMetadata(
       // incompatible with its safe wildcard fallback, and this endpoint does
       // not use browser cookies. Same-origin deployments still send cookies.
       credentials: 'same-origin',
+      headers: brainAccessHeadersFor(url),
       signal,
     });
     if (response.ok) {
@@ -149,7 +151,7 @@ async function probeRemoteMetadata(
   try {
     const response = await fetch(url, {
       credentials: 'same-origin',
-      headers: { Range: 'bytes=0-0' },
+      headers: { Range: 'bytes=0-0', ...brainAccessHeadersFor(url) },
       signal,
     });
     await throwIfFileAccessDenied(response);
@@ -177,7 +179,10 @@ async function readRemotePrefix(
 ): Promise<PrefixReadResult> {
   const response = await fetch(url, {
     credentials: 'same-origin',
-    headers: { Range: `bytes=0-${Math.max(0, maxBytes - 1)}` },
+    headers: {
+      Range: `bytes=0-${Math.max(0, maxBytes - 1)}`,
+      ...brainAccessHeadersFor(url),
+    },
     signal,
   });
   // An empty representation has no satisfiable byte range. Its explicit zero

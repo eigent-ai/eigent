@@ -13,6 +13,7 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -20,10 +21,14 @@ class IAuthProvider(ABC):
     """
     Auth provider interface.
 
-    This round only provides a no-op local implementation (NoneAuth).
-    Future modes (API key / JWT / tenant-aware auth) can implement this
-    interface without changing router/middleware call sites.
+    NoneAuth is the default. AccessTokenAuth (brain_access.py) serves a Brain
+    that has an access token. Future modes (JWT / tenant-aware auth) can
+    implement this interface without changing router/middleware call sites.
     """
+
+    def credential_present(self, headers: Mapping[str, str]) -> bool:
+        """Whether the request carries the credential this provider reads."""
+        return bool(headers.get("authorization"))
 
     @abstractmethod
     async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
