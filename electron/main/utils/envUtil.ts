@@ -195,6 +195,32 @@ export function maskProxyUrl(url: string): string {
   return url;
 }
 
+/**
+ * Whether any mcp-remote store in the folder holds a saved sign-in.
+ * The store is `mcp-remote-<version>` or `mcp-remote-v1`, depending on the
+ * mcp-remote release, and each token file is named `<server hash>_tokens.json`.
+ */
+function hasMcpRemoteToken(configDir: string): boolean {
+  try {
+    return fs
+      .readdirSync(configDir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && entry.name.startsWith('mcp-remote-')
+      )
+      .some((entry) => {
+        try {
+          return fs
+            .readdirSync(path.join(configDir, entry.name))
+            .some((file) => file.endsWith('tokens.json'));
+        } catch {
+          return false;
+        }
+      });
+  } catch {
+    return false;
+  }
+}
+
 export function getEmailFolderPath(email: string) {
   const tempEmail = email
     .split('@')[0]
@@ -205,21 +231,7 @@ export function getEmailFolderPath(email: string) {
   if (!fs.existsSync(MCP_REMOTE_CONFIG_DIR)) {
     fs.mkdirSync(MCP_REMOTE_CONFIG_DIR, { recursive: true });
   }
-  const mcpRemoteDir = path.join(MCP_REMOTE_CONFIG_DIR, 'mcp-remote-0.1.22');
-  let hasToken = false;
-  try {
-    const tokenFile = fs
-      .readdirSync(mcpRemoteDir)
-      .find((file) => file.includes('token'));
-    if (tokenFile) {
-      console.log('tokenFile', tokenFile);
-      hasToken = true;
-    } else {
-      hasToken = false;
-    }
-  } catch (_error) {
-    hasToken = false;
-  }
+  const hasToken = hasMcpRemoteToken(MCP_REMOTE_CONFIG_DIR);
 
   return { MCP_REMOTE_CONFIG_DIR, MCP_CONFIG_DIR, tempEmail, hasToken };
 }

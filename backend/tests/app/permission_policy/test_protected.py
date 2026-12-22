@@ -66,6 +66,7 @@ from app.run_policy import ToolSafetyClass
         "client.p12",
         ".env.development.local",
         ".eigent/user_1/mcp-remote-0.1.22/tokens.json",
+        ".eigent/user_1/mcp-remote-v1/abc_tokens.json",
         ".config/google-chrome/Default/Cookies",
         "AppData/Local/Google/Chrome/User Data/Default/Network/Cookies",
         ".mozilla/firefox/abcd.default-release/cookies.sqlite",
