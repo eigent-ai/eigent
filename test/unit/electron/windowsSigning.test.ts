@@ -12,7 +12,6 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -169,29 +168,4 @@ describe('Windows signing hook', () => {
     );
     expect(run).toHaveBeenCalledTimes(3);
   });
-});
-
-describe('Windows signing in release workflows', () => {
-  for (const workflow of ['build.yml', 'pre-build.yml']) {
-    it(`${workflow} prepares, signs and verifies Windows builds`, () => {
-      const text = readFileSync(
-        path.join(repository, '.github/workflows', workflow),
-        'utf8'
-      );
-
-      expect(text).not.toContain('Windows without signing');
-      expect(text).toContain(
-        'run: ./scripts/windows-signing/prepare-artifact-signing.ps1'
-      );
-      expect(text).toContain(
-        'run: ./scripts/windows-signing/verify-signatures.ps1 -ReleaseDir release'
-      );
-      expect(text).toContain(
-        'AZURE_CLIENT_SECRET: ${{ secrets.ARTIFACT_SIGNING_CLIENT_SECRET }}'
-      );
-      expect(text).toContain(
-        "WIN_SIGNING_REQUIRED: ${{ vars.ARTIFACT_SIGNING_ACCOUNT_NAME != '' }}"
-      );
-    });
-  }
 });

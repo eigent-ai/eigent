@@ -20,17 +20,19 @@
  * The installer is signed before its blockmap and latest.yml checksum are
  * computed, so the update feed matches the signed file.
  *
- * Signing uses Azure Artifact Signing through SignTool's /dlib plugin.
- * scripts/windows-signing/prepare-artifact-signing.ps1 downloads the tools
- * and sets:
- *   WIN_SIGNTOOL_PATH       signtool.exe (x64)
- *   WIN_SIGN_DLIB_PATH      Azure.CodeSigning.Dlib.dll (x64)
- *   WIN_SIGN_METADATA_PATH  metadata.json (endpoint, account, profile)
- * The dlib signs in with AZURE_TENANT_ID, AZURE_CLIENT_ID and
- * AZURE_CLIENT_SECRET from the environment.
+ * Signing uses Azure Artifact Signing through SignTool's /dlib plugin. The
+ * release pipeline that signs builds provides:
+ *   WIN_SIGNTOOL_PATH       signtool.exe (x64, from a current Windows SDK)
+ *   WIN_SIGN_DLIB_PATH      Azure.CodeSigning.Dlib.dll (x64, from the
+ *                           Microsoft.ArtifactSigning.Client NuGet package)
+ *   WIN_SIGN_METADATA_PATH  metadata.json with Endpoint,
+ *                           CodeSigningAccountName and CertificateProfileName
+ * The dlib signs in through DefaultAzureCredential, for example with
+ * AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET.
  *
- * Without those paths the build stays unsigned, as before, unless
- * WIN_SIGNING_REQUIRED=true, which turns a missing setup into a build error.
+ * Without those paths the build stays unsigned, which is the default for
+ * local and open-source builds, unless WIN_SIGNING_REQUIRED=true, which turns
+ * a missing setup into a build error.
  */
 
 const { execFile } = require('node:child_process');
@@ -120,7 +122,7 @@ function createSigner({
         throw new Error(
           'Windows signing is required (WIN_SIGNING_REQUIRED=true) but ' +
             'WIN_SIGNTOOL_PATH, WIN_SIGN_DLIB_PATH or WIN_SIGN_METADATA_PATH ' +
-            'is not set. Run scripts/windows-signing/prepare-artifact-signing.ps1 first.'
+            'is not set.'
         );
       }
       if (!warnedUnsigned) {
