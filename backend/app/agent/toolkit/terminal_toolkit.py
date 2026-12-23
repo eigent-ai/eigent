@@ -121,6 +121,8 @@ _BUNDLE_RUNTIME_BASE_ENVIRONMENT_KEYS = {
     "WINDIR",
 }
 
+_DEFAULT_SHELL_TIMEOUT_SECONDS = 20.0
+
 # A stopped background command still has to release its broad-write lease and
 # finish the workspace Git checkpoint before the Run can be terminalized. A
 # five-second budget was too close to normal checkpoint latency on macOS.
@@ -1329,7 +1331,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         command: str,
         id: str | None = None,
         block: bool = True,
-        timeout: float = 20.0,
+        timeout: float | None = _DEFAULT_SHELL_TIMEOUT_SECONDS,
     ) -> str:
         r"""Executes a shell command in blocking or non-blocking mode.
 
@@ -1352,6 +1354,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         Returns:
             str: The output of the command execution.
         """
+        # Tool calls can send an explicit null for an omitted timeout.
+        if timeout is None:
+            timeout = _DEFAULT_SHELL_TIMEOUT_SECONDS
+
         mutation_lock = getattr(self, "_terminal_mutation_lock", None)
         if mutation_lock is None:
             # Compatibility for older tests/adapters that construct the
@@ -1410,7 +1416,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         command: str,
         id: str | None = None,
         block: bool = True,
-        timeout: float = 20.0,
+        timeout: float = _DEFAULT_SHELL_TIMEOUT_SECONDS,
     ) -> str:
         runtime_env_provider = getattr(self, "_runtime_env_provider", None)
         if runtime_env_provider is not None and not block:
