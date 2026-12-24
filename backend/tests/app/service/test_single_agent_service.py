@@ -619,7 +619,7 @@ async def test_follow_up_reuses_runtime_but_resets_camel_conversation():
         patch("app.service.single_agent_service._finalize_memory_for_turn"),
         patch(
             "app.service.single_agent_service._build_single_agent_prompt",
-            side_effect=lambda _lock, question, *_args: question,
+            side_effect=lambda _lock, question, *_args, **_kwargs: question,
         ),
         patch(
             "app.service.single_agent_service._response_content",
@@ -660,6 +660,41 @@ def test_current_user_question_is_appended_exactly_once():
 
     assert prompt.count("check unread email") == 1
     assert prompt.endswith("User task:\ncheck unread email")
+
+
+def test_attachment_outside_the_space_is_offered_for_reading_in_place(
+    tmp_path,
+):
+    # Douglas's 2026-12-24 case: a screenshot attached from the Desktop while
+    # the Space was another folder. The agent asked for a copy instead.
+    from app.service.single_agent_service import _build_single_agent_prompt
+
+    space = tmp_path / "Eigent Project" / "env-test"
+    space.mkdir(parents=True)
+    screenshot = tmp_path / "Desktop" / "Screenshot 2026-12-23 at 18.00.14.png"
+    screenshot.parent.mkdir()
+    screenshot.write_bytes(b"\x89PNG\r\n\x1a\n")
+
+    with patch(
+        "app.service.single_agent_service._build_single_agent_context",
+        return_value="",
+    ):
+        prompt = _build_single_agent_prompt(
+            MagicMock(),
+            "[Screenshot 2026-12-23 at 18.00.14.png] make this image darker",
+            [str(screenshot)],
+            working_directory=str(space),
+        )
+
+    attachments, task = prompt.split("\n\nUser task:\n")
+    assert attachments.splitlines() == [
+        "Attached files (the user attached these to this message; you may "
+        "read them where they are, even outside the working directory, and "
+        "must not change them):",
+        f"- {screenshot.resolve()} (outside the working directory, read it "
+        "in place)",
+    ]
+    assert task.endswith("make this image darker")
 
 
 @pytest.mark.asyncio

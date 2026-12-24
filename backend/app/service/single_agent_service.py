@@ -58,6 +58,7 @@ from app.utils.agent_memory import (
     build_memory_context,
     record_agent_memory_snapshot,
 )
+from app.utils.attachments import render_attachment_context
 from app.utils.file_utils import get_working_directory
 
 logger = logging.getLogger("single_agent_service")
@@ -302,6 +303,8 @@ def _build_single_agent_prompt(
     question: str,
     attaches: list[str],
     project_context: str | None = None,
+    *,
+    working_directory: str | None = None,
 ) -> str:
     # The current instruction is appended below exactly once. Durable memory
     # owns cross-Run history; it must not also render the current user message
@@ -309,11 +312,10 @@ def _build_single_agent_prompt(
     context = _build_single_agent_context(
         task_lock, project_context, current_user_prompt=""
     )
-    attachment_context = ""
-    if attaches:
-        attachment_context = "Attachments:\n" + "\n".join(
-            f"- {path}" for path in attaches
-        )
+    # Attachments are often outside the working directory; the section says
+    # so per path, which the user_attachments system notice relies on.
+    attachment_context = render_attachment_context(attaches, working_directory)
+    if attachment_context:
         attachment_context += "\n\n"
     return f"{context}{attachment_context}User task:\n{question}"
 
@@ -503,6 +505,7 @@ async def single_agent_solve(
             question,
             attaches,
             project_context,
+            working_directory=get_working_directory(options, task_lock),
         )
         response = await turn_agent.astep(prompt)
         content, total_tokens = await _response_content(response)
