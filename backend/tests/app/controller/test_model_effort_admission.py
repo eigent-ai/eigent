@@ -102,7 +102,8 @@ async def test_bad_metadata_returns_422_without_echoing_provider_secrets(
 # Bring-your-own-key models without registered effort capabilities.
 _UNREGISTERED_MODELS = [
     ("anthropic", "claude-sonnet-4-5"),
-    ("gemini", "gemini-2.5-pro"),
+    # Gemini 2.5 and later are recognised by name; 2.0 does not think.
+    ("gemini", "gemini-2.0-flash"),
     ("deepseek", "deepseek-chat"),
     ("openai-compatible-model", "grok-4"),
     ("ollama", "qwen3:8b"),
@@ -385,3 +386,80 @@ async def test_dynamic_openai_reasoning_model_still_sends_its_effort(
         assert result.spec.thinking_effort_effective.value == effort
         assert result.spec.provider_parameter_name == "reasoning_effort"
         assert result.spec.provider_value == effort
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "effort,sent",
+    [
+        ("low", "low"),
+        ("medium", "medium"),
+        ("high", "high"),
+        ("xhigh", "high"),
+        ("max", "high"),
+    ],
+)
+async def test_gemini_thinking_model_sends_the_selected_effort(
+    tmp_path, monkeypatch, sample_chat_data, effort, sent
+):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(
+            run_id="run-1", project_id="project-1", status="pending"
+        )
+        options = Chat(
+            **{
+                **sample_chat_data,
+                "model_type": "gemini-2.5-pro",
+                "model_platform": "gemini",
+                "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "thinking_effort": effort,
+            }
+        )
+        result = await _admit_chat(journal, tmp_path, monkeypatch, options)
+        assert result.spec.thinking_effort_requested.value == effort
+        assert result.spec.thinking_effort_effective.value == sent
+        assert result.spec.provider_parameter_name == "reasoning_effort"
+        assert result.spec.provider_value == sent
+
+
+@pytest.mark.asyncio
+async def test_gemini_thinking_model_default_effort_is_high(
+    tmp_path, monkeypatch, sample_chat_data
+):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(
+            run_id="run-1", project_id="project-1", status="pending"
+        )
+        options = Chat(
+            **{
+                **sample_chat_data,
+                "model_type": "gemini-3-flash",
+                "model_platform": "gemini",
+                "api_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "thinking_effort": None,
+            }
+        )
+        result = await _admit_chat(journal, tmp_path, monkeypatch, options)
+        assert result.spec.thinking_effort_effective.value == "high"
+        assert result.spec.provider_value == "high"
+
+
+@pytest.mark.asyncio
+async def test_cloud_gemini_model_keeps_the_provider_default(
+    tmp_path, monkeypatch, sample_chat_data
+):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(
+            run_id="run-1", project_id="project-1", status="pending"
+        )
+        options = Chat(
+            **{
+                **sample_chat_data,
+                "model_type": "gemini-2.5-pro",
+                "model_platform": "gemini",
+                "api_url": "https://proxy.eigent.ai",
+                "thinking_effort": "high",
+            }
+        )
+        result = await _admit_chat(journal, tmp_path, monkeypatch, options)
+        _assert_admitted_at_provider_default(journal, result, "high")
