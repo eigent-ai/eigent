@@ -181,6 +181,8 @@ def test_terminal_tool_schema_exposes_storage_guidance():
         ({"timeout": None}, 20.0),
         ({"timeout": 0.0}, 0.0),
         ({"timeout": 2.5}, 2.5),
+        ({"block": None}, 20.0),
+        ({"block": None, "timeout": None}, 20.0),
     ],
 )
 def test_terminal_materializes_run_workspace_before_process_spawn(

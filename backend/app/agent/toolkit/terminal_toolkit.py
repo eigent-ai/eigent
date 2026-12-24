@@ -1330,7 +1330,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         self,
         command: str,
         id: str | None = None,
-        block: bool = True,
+        block: bool | None = True,
         timeout: float | None = _DEFAULT_SHELL_TIMEOUT_SECONDS,
     ) -> str:
         r"""Executes a shell command in blocking or non-blocking mode.
@@ -1354,7 +1354,11 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         Returns:
             str: The output of the command execution.
         """
-        # Tool calls can send an explicit null for an omitted timeout.
+        # The published schema lets a tool call send an explicit null for
+        # an option it leaves at its default. A null block is falsy, so
+        # without this it would start the command in the background.
+        if block is None:
+            block = True
         if timeout is None:
             timeout = _DEFAULT_SHELL_TIMEOUT_SECONDS
 
