@@ -486,6 +486,26 @@
   text-decoration: underline;
 }
 
+/* An absolute file path in inline code opens the file: it keeps its code
+   look, takes the link color, and wraps so a long path never overflows. */
+.markdown-body .markdown-file-link {
+  border-radius: var(--ds-radius-compact-control);
+  overflow-wrap: anywhere;
+}
+
+.markdown-body .markdown-file-link code {
+  color: inherit;
+}
+
+.markdown-body .markdown-file-link:hover code {
+  text-decoration: underline;
+}
+
+.markdown-body .markdown-file-link:focus-visible {
+  outline: var(--ds-border-strong) solid var(--ds-ring-focus);
+  outline-offset: var(--ds-space-2);
+}
+
 .markdown-body img {
   max-width: 100%;
   height: auto;

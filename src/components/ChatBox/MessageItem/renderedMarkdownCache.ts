@@ -32,9 +32,16 @@ export function renderedMarkdownKey(
   content: string,
   profile: string,
   labels: Record<string, string>,
-  contentBasePath?: string | null
+  contentBasePath?: string | null,
+  fileBasePath?: string | null
 ): string {
-  return JSON.stringify([profile, labels, contentBasePath ?? '', content]);
+  return JSON.stringify([
+    profile,
+    labels,
+    contentBasePath ?? '',
+    fileBasePath ?? '',
+    content,
+  ]);
 }
 
 export function readRenderedMarkdown(key: string): string | undefined {

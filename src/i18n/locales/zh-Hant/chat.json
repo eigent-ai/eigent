@@ -618,5 +618,14 @@
   "workspace-blocked-failed": "無法處理被阻擋的操作，請重試。",
   "notice-space-folder-home": "Eigent 無法直接在您的個人專屬資料夾中工作。",
   "notice-space-folder-app-data": "Eigent 無法在存放其自身應用程式資料的資料夾中工作。",
-  "notice-space-folder-description": "請使用個人專屬資料夾內的資料夾（例如「文件」）建立空間。"
+  "notice-space-folder-description": "請使用個人專屬資料夾內的資料夾（例如「文件」）建立空間。",
+  "image-copy": "複製圖片",
+  "image-copied": "已複製圖片",
+  "image-copy-failed": "無法複製圖片",
+  "image-download-failed": "無法下載圖片",
+  "image-load-failed": "無法載入此圖片。",
+  "image-open": "開啟 {{name}}",
+  "image-open-in-preview": "在預覽中開啟",
+  "image-viewer-fit": "符合視窗大小",
+  "image-zoom-level": "縮放比例"
 }

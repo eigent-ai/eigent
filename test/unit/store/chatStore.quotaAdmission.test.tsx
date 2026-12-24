@@ -49,24 +49,29 @@ vi.mock('@/host/createHost', () => ({
   createHost: () => ({ electronAPI: null, ipcRenderer: null }),
 }));
 vi.mock('@/store/projectStore', () => ({
-  useProjectStore: {
-    getState: () => ({
-      activeProjectId: 'quota-project',
-      appendInitChatStore: () => ({
-        taskId: 'quota-run',
-        chatStore: mocks.store,
+  // AgentMessageCard reads the runtime Project's Space through the hook form.
+  useProjectStore: Object.assign(
+    (selector: (state: { projects: Record<string, never> }) => unknown) =>
+      selector({ projects: {} }),
+    {
+      getState: () => ({
+        activeProjectId: 'quota-project',
+        appendInitChatStore: () => ({
+          taskId: 'quota-run',
+          chatStore: mocks.store,
+        }),
+        getChatStore: () => mocks.store,
+        getProjectById: () => ({ id: 'quota-project', mode: 'single' }),
+        getHistoryId: () => null,
+        getAllChatStores: () => [{ chatId: 'primary', chatStore: mocks.store }],
+        getProjectModel: () => null,
+        getProjectThinkingEffortOverride: () => undefined,
+        setProjectModel: vi.fn(),
+        setProjectSpace: vi.fn(),
+        setHistoryId: vi.fn(),
       }),
-      getChatStore: () => mocks.store,
-      getProjectById: () => ({ id: 'quota-project', mode: 'single' }),
-      getHistoryId: () => null,
-      getAllChatStores: () => [{ chatId: 'primary', chatStore: mocks.store }],
-      getProjectModel: () => null,
-      getProjectThinkingEffortOverride: () => undefined,
-      setProjectModel: vi.fn(),
-      setProjectSpace: vi.fn(),
-      setHistoryId: vi.fn(),
-    }),
-  },
+    }
+  ),
 }));
 vi.mock('@/store/cloudModelStore', () => ({
   cloudModelRequestExtraParams: () => ({}),
