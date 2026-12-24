@@ -12,11 +12,6 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import {
-  CONTENT_HEADER_BORDER_CLASS,
-  CONTENT_HEADER_CLASS,
-  CONTENT_HEADER_TITLE_CLASS,
-} from '@/components/Layout/ContentHeader';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -117,11 +112,11 @@ function ViewerAction({
   disabled?: boolean;
 }) {
   return (
-    <TooltipSimple content={label}>
+    <TooltipSimple content={label} side="bottom">
       <Button
         type="button"
         variant="ghost"
-        size="sm"
+        size="md"
         buttonContent="icon-only"
         aria-label={label}
         onClick={onClick}
@@ -146,6 +141,10 @@ function ViewerDivider() {
  * Full-window viewer for a chat image: zoom with the buttons, Ctrl or Cmd and
  * the wheel, `+`, `-` and `0`, or a double-click between fit and actual size;
  * then copy, download, reveal the file, or open it in the preview panel.
+ *
+ * The picture sits on a frosted backdrop with no frame or header. Its actions
+ * float in a row of round buttons under the window's top bar, which stays
+ * clear for the platform's window controls.
  */
 export function ImageViewerDialog({
   image,
@@ -158,6 +157,7 @@ export function ImageViewerDialog({
   const host = useHost();
   const ipcRenderer = host?.ipcRenderer;
   const platform = host?.electronAPI?.getPlatform?.();
+  const isDesktop = Boolean(host?.electronAPI);
   const openFilePreview = useSessionPageTabStore((s) => s.openFilePreview);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   // The dialog mounts its content after it opens, so the viewport is tracked
@@ -360,7 +360,7 @@ export function ImageViewerDialog({
             : undefined
         }
         className={cn(
-          'm-auto block max-w-none shrink-0 select-none',
+          'm-auto block max-w-none shrink-0 rounded-ds-media shadow-ds-elevation-dialog select-none',
           !natural && 'max-h-full max-w-full object-contain',
           zoom === null ? 'cursor-zoom-in' : 'cursor-zoom-out'
         )}
@@ -371,94 +371,96 @@ export function ImageViewerDialog({
   return (
     <Dialog open={Boolean(image)} onOpenChange={onOpenChange}>
       <DialogContent
-        size="lg"
         showCloseButton={false}
-        overlayVariant="dimmed"
         onKeyDown={handleKeyDown}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           viewportRef.current?.focus({ preventScroll: true });
         }}
         aria-describedby={undefined}
-        // A media viewer fills the window, like the preview it replaces.
-        className="h-[90vh] w-[95vw] max-w-[95vw] p-0"
+        // A frosted backdrop over the whole window, like a media lightbox.
+        overlayClassName="bg-ds-neutral-subtle-default/80 backdrop-blur-xl"
+        // The viewer has no dialog frame: the picture fills the window.
+        className="h-screen max-h-none w-screen max-w-none !rounded-none border-0 border-x-0 border-y-0 bg-transparent p-0 !shadow-none"
         data-image-viewer
       >
-        <div className={cn(CONTENT_HEADER_CLASS, CONTENT_HEADER_BORDER_CLASS)}>
-          <DialogTitle
-            className={cn(CONTENT_HEADER_TITLE_CLASS, 'flex-1 pl-ds-8')}
-            title={image?.name}
+        <DialogTitle className="sr-only">{image?.name}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {t('chat.image-zoom-level')}: {percent}%
+        </DialogDescription>
+        {/* The window's own top bar (and its window controls) stays clear. */}
+        {isDesktop ? (
+          <div aria-hidden className="h-10 shrink-0" data-image-viewer-chrome />
+        ) : null}
+        <div
+          role="toolbar"
+          aria-label={image?.name}
+          data-image-viewer-actions
+          className="flex shrink-0 items-center justify-end gap-ds-4 px-ds-16 py-ds-8"
+        >
+          <ViewerAction
+            label={t('layout.zoom-out', { defaultValue: 'Zoom out' })}
+            icon={ZoomOut}
+            onClick={zoomOut}
+            disabled={!imageReady || scale <= MIN_ZOOM}
+          />
+          <output
+            aria-label={t('chat.image-zoom-level')}
+            className="min-w-ds-40 text-center text-ds-text-meta font-medium text-ds-ink-default-default tabular-nums"
           >
-            {image?.name}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {t('chat.image-zoom-level')}: {percent}%
-          </DialogDescription>
-          <div className="flex shrink-0 items-center gap-ds-2">
-            <ViewerAction
-              label={t('layout.zoom-out', { defaultValue: 'Zoom out' })}
-              icon={ZoomOut}
-              onClick={zoomOut}
-              disabled={!imageReady || scale <= MIN_ZOOM}
-            />
-            <output
-              aria-label={t('chat.image-zoom-level')}
-              className="min-w-ds-40 text-center text-ds-text-meta font-medium text-ds-ink-default-default tabular-nums"
+            {percent}%
+          </output>
+          <ViewerAction
+            label={t('layout.zoom-in', { defaultValue: 'Zoom in' })}
+            icon={ZoomIn}
+            onClick={zoomIn}
+            disabled={!imageReady || scale >= MAX_ZOOM}
+          />
+          <ViewerAction
+            label={t('chat.image-viewer-fit')}
+            icon={Maximize2}
+            onClick={fitToWindow}
+            disabled={!imageReady || zoom === null}
+          />
+          <ViewerDivider />
+          <ViewerAction
+            label={t('chat.image-copy')}
+            icon={Copy}
+            onClick={() => void handleCopy()}
+            disabled={!imageReady}
+          />
+          <ViewerAction
+            label={t('folder.download', { defaultValue: 'Download' })}
+            icon={Download}
+            onClick={() => void handleDownload()}
+            disabled={!image || failed}
+          />
+          {canUseFile ? (
+            <>
+              <ViewerAction
+                label={revealLabel}
+                icon={FolderOpen}
+                onClick={() => void handleReveal()}
+              />
+              <ViewerAction
+                label={t('chat.image-open-in-preview')}
+                icon={PanelRight}
+                onClick={handleOpenInPreview}
+              />
+            </>
+          ) : null}
+          <ViewerDivider />
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="md"
+              buttonContent="icon-only"
+              aria-label={t('layout.close')}
             >
-              {percent}%
-            </output>
-            <ViewerAction
-              label={t('layout.zoom-in', { defaultValue: 'Zoom in' })}
-              icon={ZoomIn}
-              onClick={zoomIn}
-              disabled={!imageReady || scale >= MAX_ZOOM}
-            />
-            <ViewerAction
-              label={t('chat.image-viewer-fit')}
-              icon={Maximize2}
-              onClick={fitToWindow}
-              disabled={!imageReady || zoom === null}
-            />
-            <ViewerDivider />
-            <ViewerAction
-              label={t('chat.image-copy')}
-              icon={Copy}
-              onClick={() => void handleCopy()}
-              disabled={!imageReady}
-            />
-            <ViewerAction
-              label={t('folder.download', { defaultValue: 'Download' })}
-              icon={Download}
-              onClick={() => void handleDownload()}
-              disabled={!image || failed}
-            />
-            {canUseFile ? (
-              <>
-                <ViewerAction
-                  label={revealLabel}
-                  icon={FolderOpen}
-                  onClick={() => void handleReveal()}
-                />
-                <ViewerAction
-                  label={t('chat.image-open-in-preview')}
-                  icon={PanelRight}
-                  onClick={handleOpenInPreview}
-                />
-              </>
-            ) : null}
-            <ViewerDivider />
-            <DialogClose asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                buttonContent="icon-only"
-                aria-label={t('layout.close')}
-              >
-                <DsIcon icon={X} />
-              </Button>
-            </DialogClose>
-          </div>
+              <DsIcon icon={X} />
+            </Button>
+          </DialogClose>
         </div>
         <div
           ref={attachViewport}
@@ -467,7 +469,11 @@ export function ImageViewerDialog({
           // and no toolbar tooltip pops up on open.
           tabIndex={0}
           aria-label={image?.name}
-          className="scrollbar-always-visible flex min-h-0 flex-1 overflow-auto bg-ds-neutral-muted-default p-ds-16 outline-none focus-visible:ring-2 focus-visible:ring-ds-ring-focus focus-visible:ring-inset"
+          // A click on the backdrop around the picture closes the viewer.
+          onClick={(event) => {
+            if (event.target === event.currentTarget) onOpenChange(false);
+          }}
+          className="scrollbar-always-visible flex min-h-0 flex-1 overflow-auto px-ds-24 pb-ds-24 outline-none focus-visible:ring-2 focus-visible:ring-ds-ring-focus focus-visible:ring-inset"
         >
           {body}
         </div>

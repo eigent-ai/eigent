@@ -198,6 +198,40 @@ describe('chat images', () => {
       expect(onOpenChange).toHaveBeenCalledWith(false);
     });
 
+    it('floats its actions under the window top bar and closes from the backdrop', async () => {
+      const onOpenChange = vi.fn();
+      render(
+        <ImageViewerDialog
+          image={{ src: OUTPUT_URL, name: 'merged_bench.png' }}
+          onOpenChange={onOpenChange}
+        />
+      );
+      const dialog = await screen.findByRole('dialog');
+
+      // No header bar: the name is for screen readers, the actions float in
+      // a toolbar placed after the space kept for the window's top bar.
+      expect(
+        within(dialog).getByRole('heading', { name: 'merged_bench.png' })
+      ).toHaveClass('sr-only');
+      const chrome = dialog.querySelector('[data-image-viewer-chrome]');
+      const toolbar = within(dialog).getByRole('toolbar');
+      expect(chrome).not.toBeNull();
+      expect(chrome?.nextElementSibling).toBe(toolbar);
+      expect(
+        within(toolbar).getByRole('button', { name: 'Zoom in' })
+      ).toBeInTheDocument();
+      expect(
+        within(toolbar).getByRole('button', { name: 'Close' })
+      ).toBeInTheDocument();
+
+      // A click on the picture keeps it open; a click beside it closes.
+      const image = dialog.querySelector('img[data-image-viewer-image]')!;
+      fireEvent.click(image);
+      expect(onOpenChange).not.toHaveBeenCalled();
+      fireEvent.click(dialog.querySelector('[data-image-viewer-viewport]')!);
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
     it('says so when an image cannot load and offers no file actions without a path', async () => {
       render(
         <ImageViewerDialog
