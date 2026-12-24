@@ -63,7 +63,12 @@ from app.auth.local_control import capture_local_control_capability
 # toolkits, or model-controlled subprocesses can inspect the Brain environment.
 capture_local_control_capability()
 
-from app import api
+from app import api, cors_options
+from app.auth.brain_access import (
+    install_brain_access,
+    listen_host_error,
+    restore_brain_access_token,
+)
 from app.component.environment import env
 from app.router import register_routers
 from app.run_sync.middleware import cloud_sync_configuration_middleware
@@ -79,6 +84,8 @@ os.environ.setdefault("CAMEL_LOG_DIR", str(_fallback_camel_log_dir))
 app_logger = logging.getLogger("main")
 
 api.middleware("http")(cloud_sync_configuration_middleware)
+# Registered last so it runs first, ahead of every other middleware.
+install_brain_access(api, cors_options)
 
 # Log application startup
 app_logger.info("Starting Eigent Multi-Agent System API")
@@ -556,10 +563,17 @@ def run_standalone():
     host = env("EIGENT_BRAIN_HOST", DEFAULT_BRAIN_HOST)
     reload = os.environ.get("EIGENT_DEBUG", "").lower() in ("1", "true", "yes")
 
+    host_error = listen_host_error(host)
+    if host_error:
+        app_logger.error(host_error)
+        sys.exit(3)
+
     app_logger.info(
         f"Starting Brain in standalone mode: {host}:{port} (reload={reload})"
     )
     if reload:
+        # The reloader serves from a new process, which reads the token again.
+        restore_brain_access_token()
         uvicorn.run(
             "main:api",
             host=host,

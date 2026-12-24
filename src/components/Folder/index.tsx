@@ -77,6 +77,7 @@ import { getSidePanelOutputFilesRevision } from '@/components/Session/SidePanel/
 import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import { useHost } from '@/host';
 import { filterVisibleAgentFiles } from '@/lib/agentFileFilters';
+import { brainAccessHeadersFor } from '@/lib/brainAccess';
 import {
   authorizeBrainFile,
   getBrainFilePreviewUrl,
@@ -961,7 +962,10 @@ export async function downloadFromUrl(
 
   const tryFetchAsBlob = async (): Promise<boolean> => {
     try {
-      const response = await fetch(trimmed, { credentials: 'same-origin' });
+      const response = await fetch(trimmed, {
+        credentials: 'same-origin',
+        headers: brainAccessHeadersFor(trimmed),
+      });
       if (!response.ok) return false;
       const blob = await response.blob();
       const filename =
@@ -2221,7 +2225,7 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
 }
 
 export async function fetchRemoteFileAsDataUrl(url: string): Promise<string> {
-  const response = await fetch(url);
+  const response = await fetch(url, { headers: brainAccessHeadersFor(url) });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }

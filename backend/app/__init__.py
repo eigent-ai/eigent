@@ -92,14 +92,13 @@ from app.auth.cli_background import (  # noqa: E402
 # An Eigent started by ``eigent brain start`` has no web page at all, only the
 # CLI, so it sends no CORS headers at all unless EIGENT_CORS_ORIGINS names an
 # origin.
-if _allowed_origins or not cli_background_brain():
-    api.add_middleware(
-        CORSMiddleware,
-        allow_origins=_allowed_origins or ["*"],
-        allow_credentials=bool(_allowed_origins),
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=[
+cors_options = (
+    {
+        "allow_origins": _allowed_origins or ["*"],
+        "allow_credentials": bool(_allowed_origins),
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "expose_headers": [
             "X-Session-ID",
             "Accept-Ranges",
             "Content-Disposition",
@@ -107,7 +106,12 @@ if _allowed_origins or not cli_background_brain():
             "Content-Range",
             "Last-Modified",
         ],
-    )
+    }
+    if _allowed_origins or not cli_background_brain()
+    else None
+)
+if cors_options:
+    api.add_middleware(CORSMiddleware, **cors_options)
 api.add_middleware(SecurityHeadersMiddleware)
 
 # Phase 2: Channel/Session header parsing (X-Channel, X-Session-ID, X-User-ID)

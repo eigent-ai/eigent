@@ -822,7 +822,8 @@ describe('FileViewerPanel toolbar', () => {
       expect(report.searchParams.get('access')).toBe('G.1');
       expect(other.searchParams.get('access')).toBeNull();
       expect(fetchMock).toHaveBeenCalledWith(
-        `${brain}/files/stream?path=bg.png&${scope}&access=G.1`
+        `${brain}/files/stream?path=bg.png&${scope}&access=G.1`,
+        { headers: {} }
       );
     } finally {
       vi.unstubAllGlobals();
