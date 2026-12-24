@@ -23,6 +23,14 @@ import {
   inlineCodeFilePath,
   isImagePath,
 } from '@/lib/localImagePaths';
+import {
+  blockTextWithMathSource,
+  loadedTexRenderer,
+  loadTexRenderer,
+  markdownMathExtension,
+  mayContainMath,
+  type RenderTex,
+} from '@/lib/markdownMath';
 import { escapeHtml } from '@/lib/richText';
 import { cn } from '@/lib/utils';
 import { resolveWorkspaceFilePath } from '@/lib/workspaceRelativePath';
@@ -217,9 +225,13 @@ function codeBlockHtml(
 
 function createMarkdownParser(
   profile: MarkdownProfile,
-  labels: { code: string; copy: string; expand: string }
+  labels: { code: string; copy: string; expand: string },
+  renderTex: RenderTex | null
 ) {
   const parser = new Marked({ gfm: true, breaks: true, async: false });
+  // Math goes first so `\(` and `\[` reach KaTeX before Markdown unescapes
+  // them to plain brackets.
+  if (renderTex) parser.use(markdownMathExtension(renderTex));
   parser.use({
     renderer: {
       code(token: Tokens.Code) {
@@ -400,8 +412,16 @@ export const MarkDown = memo(
           return;
         }
 
+        // KaTeX loads the first time a reply might hold a formula; after
+        // that every parse stays synchronous.
+        let renderTex = loadedTexRenderer();
+        if (!renderTex && mayContainMath(displayedContent)) {
+          renderTex = await loadTexRenderer();
+          if (cancelled) return;
+        }
+
         // Parse markdown to HTML
-        const parser = createMarkdownParser(profile, labels);
+        const parser = createMarkdownParser(profile, labels, renderTex);
         // This parser has no async extensions. Keep the initial render in the
         // current effect tick so existing timeline and tool-detail surfaces do
         // not flash empty while waiting for an unnecessary microtask.
@@ -530,8 +550,13 @@ export const MarkDown = memo(
         // Sanitize HTML — explicitly allow class so syntax-highlighted code
         // blocks keep their language-* className after sanitization.
         const sanitized = DOMPurify.sanitize(rawHtml, {
+          // KaTeX's hidden MathML keeps the TeX source for screen readers.
+          ADD_TAGS: ['semantics', 'annotation'],
           ADD_ATTR: [
             'class',
+            'encoding',
+            'data-math-source',
+            'data-math-display',
             'data-clickable',
             'data-file-path',
             'data-local-image-path',
@@ -570,21 +595,26 @@ export const MarkDown = memo(
     useEffect(() => {
       const root = contentRef.current;
       if (!root) return;
-      const tables = Array.from(
-        root.querySelectorAll<HTMLElement>('.markdown-table-scroll')
+      const scrollers = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          '.markdown-table-scroll, .markdown-math-scroll'
+        )
       );
       const updateOverflow = () => {
-        for (const table of tables) {
-          if (table.scrollWidth > table.clientWidth) table.tabIndex = 0;
-          else table.removeAttribute('tabindex');
+        for (const scroller of scrollers) {
+          if (scroller.scrollWidth > scroller.clientWidth)
+            scroller.tabIndex = 0;
+          else scroller.removeAttribute('tabindex');
         }
       };
       updateOverflow();
-      if (tables.length === 0 || typeof ResizeObserver === 'undefined') return;
+      if (scrollers.length === 0 || typeof ResizeObserver === 'undefined')
+        return;
       const observer = new ResizeObserver(updateOverflow);
-      for (const table of tables) {
-        observer.observe(table);
-        if (table.firstElementChild) observer.observe(table.firstElementChild);
+      for (const scroller of scrollers) {
+        observer.observe(scroller);
+        if (scroller.firstElementChild)
+          observer.observe(scroller.firstElementChild);
       }
       return () => observer.disconnect();
     }, [html]);
@@ -698,7 +728,8 @@ export const MarkDown = memo(
         if (block.querySelector(':scope > button[data-markdown-text-copy]')) {
           return;
         }
-        const raw = (block.innerText || block.textContent || '').trim();
+        // Formulas copy as their TeX source, not KaTeX's hidden layers.
+        const raw = blockTextWithMathSource(block).trim();
         if (raw.length < COPYABLE_TEXT_MIN_LENGTH) return;
 
         rawTextByElementRef.current.set(block, raw);
