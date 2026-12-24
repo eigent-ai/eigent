@@ -311,6 +311,101 @@ describe('chat images', () => {
       ).toBeInTheDocument();
     });
 
+    it('resolves a relative link to a file in the Space folder', async () => {
+      // The answer from the "make this image darker" report: the Agent ran in
+      // the Space folder and linked its output relative to it.
+      const space = '/Users/douglas/Desktop/Eigent Project/env-test';
+      const name = 'Screenshot 2026-12-23 at 18.00.14 - darker.png';
+      const path = `${space}/${name}`;
+      const url = `localfile://preview/?path=${encodeURIComponent(path)}`;
+      const { container } = render(
+        <MarkDown
+          content={`I darkened the screenshot and saved it as [${name}](./${encodeURI(name)}). The original is unchanged.`}
+          enableTypewriter={false}
+          fileBasePath={space}
+          showImagePreviews
+        />
+      );
+
+      const link = await waitFor(() => {
+        const anchor =
+          container.querySelector<HTMLAnchorElement>('a[data-file-path]');
+        expect(anchor).toHaveAttribute('data-file-path', path);
+        return anchor!;
+      });
+      fireEvent.click(link);
+      expect(mocks.openFilePreview).toHaveBeenCalledWith(
+        expect.objectContaining({ path })
+      );
+
+      const thumbnail = await screen.findByRole('button', {
+        name: `Open ${name}`,
+      });
+      expect(thumbnail.querySelector('img')).toHaveAttribute('src', url);
+    });
+
+    it('streams a relative Markdown image from the Space folder', async () => {
+      const space = '/Users/me/space_1';
+      const path = `${space}/charts/out.png`;
+      const { container } = render(
+        <MarkDown
+          content={`![chart](charts/out.png)`}
+          enableTypewriter={false}
+          fileBasePath={space}
+          showImagePreviews
+        />
+      );
+      await waitFor(() =>
+        expect(
+          container.querySelector('img[data-local-image-path]')
+        ).toHaveAttribute(
+          'src',
+          `localfile://preview/?path=${encodeURIComponent(path)}`
+        )
+      );
+    });
+
+    it('never resolves a relative link above the Space folder', async () => {
+      const { container } = render(
+        <MarkDown
+          content={`[secret](../secret.png) and [out](out.png)`}
+          enableTypewriter={false}
+          fileBasePath="/Users/me/space_1"
+          showImagePreviews
+        />
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll('a[data-file-path]')).toHaveLength(2)
+      );
+      const paths = [...container.querySelectorAll('a[data-file-path]')].map(
+        (anchor) => anchor.getAttribute('data-file-path')
+      );
+      expect(paths).toEqual(['../secret.png', '/Users/me/space_1/out.png']);
+      const thumbnails = await screen.findAllByRole('button', {
+        name: /^Open /,
+      });
+      expect(thumbnails.map((button) => button.title)).toEqual(['out.png']);
+    });
+
+    it('leaves a relative link alone without a Space folder', async () => {
+      const { container } = render(
+        <MarkDown
+          content={`[out](./out.png)`}
+          enableTypewriter={false}
+          showImagePreviews
+        />
+      );
+      await waitFor(() =>
+        expect(container.querySelector('a[data-file-path]')).toHaveAttribute(
+          'data-file-path',
+          './out.png'
+        )
+      );
+      expect(
+        container.querySelector('[data-markdown-image-previews]')
+      ).toBeNull();
+    });
+
     it('keeps a non-ASCII folder name when following a link', async () => {
       const path = '/Users/lig/项目/图表.png';
       const { container } = render(

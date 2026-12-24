@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { useProjectWorkspaceRoot } from '@/hooks/useProjectWorkspaceRoot';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
 import {
   recordMessageFeedback,
@@ -70,6 +71,11 @@ interface AgentMessageCardProps {
   messageStep?: string;
   /** Shown only after markdown (and typewriter, if enabled) has finished rendering — e.g. generated file chips. */
   deferredFooter?: ReactNode;
+  /**
+   * The project whose Space folder the answer's relative file links point
+   * into; defaults to the Session shown in this pane.
+   */
+  projectId?: string;
   onTyping?: () => void;
   onMarkdownRenderComplete?: () => void;
 }
@@ -90,8 +96,10 @@ export function AgentMessageCard({
   feedbackRunId,
   messageStep,
   deferredFooter,
+  projectId,
 }: AgentMessageCardProps) {
   const openFilePreview = useSessionPageTabStore((s) => s.openFilePreview);
+  const workspaceRoot = useProjectWorkspaceRoot(projectId);
   const [markdownAndTypingComplete, setMarkdownAndTypingComplete] = useState(
     () => completedTypewriterByMessageId.has(id)
   );
@@ -234,6 +242,7 @@ export function AgentMessageCard({
           onTyping={handleTypingComplete}
           onMarkdownRenderComplete={handleMarkdownRenderComplete}
           enableTypewriter={enableTypewriter && typewriter}
+          fileBasePath={workspaceRoot ?? undefined}
           showImagePreviews
         />
       </div>

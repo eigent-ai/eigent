@@ -25,6 +25,7 @@ import {
 } from '@/lib/localImagePaths';
 import { escapeHtml } from '@/lib/richText';
 import { cn } from '@/lib/utils';
+import { resolveWorkspaceFilePath } from '@/lib/workspaceRelativePath';
 import '@/style/markdown-styles.css';
 import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Tokens } from 'marked';
@@ -79,6 +80,18 @@ function urlFromHtmlAttribute(value: string): string {
   } catch {
     return unescaped;
   }
+}
+
+/**
+ * The local file a link or image target names: an absolute path, or a path
+ * relative to `basePath` (the Space folder an Agent ran in, so `./out.png`
+ * is its file). A relative target never leaves `basePath`.
+ */
+function localPathOfTarget(target: string, basePath?: string): string | null {
+  return (
+    absoluteLocalPath(target) ??
+    (basePath ? resolveWorkspaceFilePath(basePath, target) || null : null)
+  );
 }
 
 /**
@@ -228,6 +241,7 @@ export const MarkDown = memo(
     onMarkdownRenderComplete,
     enableTypewriter = true,
     contentBasePath,
+    fileBasePath,
     profile = 'conversation',
     className,
     showImagePreviews = false,
@@ -242,6 +256,13 @@ export const MarkDown = memo(
     olPadding?: string;
     /** Base directory for resolving relative image paths (e.g. markdown file's directory). */
     contentBasePath?: string | null;
+    /**
+     * The Space folder an answer's relative file links and images point into
+     * (an Agent that ran there writes `./out.png`). Unlike `contentBasePath`,
+     * images stream through the local file protocol instead of being inlined,
+     * and a relative path never resolves above the folder.
+     */
+    fileBasePath?: string;
     /** Typography density for chat, tool-detail, and standalone document use. */
     profile?: MarkdownProfile;
     className?: string;
@@ -269,7 +290,8 @@ export const MarkDown = memo(
       content,
       profile,
       labels,
-      contentBasePath
+      contentBasePath,
+      fileBasePath
     );
     const [displayedContent, setDisplayedContent] = useState(
       enableTypewriter ? '' : content
@@ -388,13 +410,17 @@ export const MarkDown = memo(
         // Images become data URLs of files that can change, so skip those.
         let cacheable = displayedContent === content;
 
-        // Without a base path (chat answers), an image at an absolute local
-        // path streams through the app's local file protocol once the HTML
-        // is in place; the sanitizer would drop that URL from `src`.
+        // Without a base path (chat answers), an image at a local path
+        // (absolute, or relative to the Space folder) streams through the
+        // app's local file protocol once the HTML is in place; the sanitizer
+        // would drop that URL from `src`.
         if (!contentBasePath && electronAPI) {
           const imgRegex = /<img([^>]*?)src=["']([^"']+)["']([^>]*?)>/gi;
           for (const match of Array.from(rawHtml.matchAll(imgRegex))) {
-            const localPath = absoluteLocalPath(urlFromHtmlAttribute(match[2]));
+            const localPath = localPathOfTarget(
+              urlFromHtmlAttribute(match[2]),
+              fileBasePath
+            );
             if (!localPath) continue;
             rawHtml = rawHtml.replace(
               match[0],
@@ -484,12 +510,13 @@ export const MarkDown = memo(
 
           // Marked writes the href HTML-escaped and URI-encoded; the file
           // path is the decoded value (a folder named in Chinese stays so).
+          // An answer's relative link (`./out.png`) names a Space file.
           const target = urlFromHtmlAttribute(href);
           const resolved =
             absoluteLocalPath(target) ??
             (contentBasePath && !/^file:\/\//i.test(target)
               ? resolveRelativePath(contentBasePath, target)
-              : target);
+              : localPathOfTarget(target, fileBasePath) || target);
 
           const newTag = fullTag.replace(
             /^<a/,
@@ -531,7 +558,14 @@ export const MarkDown = memo(
       };
       // `cacheKey` covers `labels`, which is a new object every render.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [displayedContent, content, contentBasePath, electronAPI, cacheKey]);
+    }, [
+      displayedContent,
+      content,
+      contentBasePath,
+      fileBasePath,
+      electronAPI,
+      cacheKey,
+    ]);
 
     useEffect(() => {
       const root = contentRef.current;

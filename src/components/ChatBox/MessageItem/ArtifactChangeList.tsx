@@ -156,7 +156,11 @@ export function ArtifactChangeList({
                 : file.type || 'File';
           const contents = (
             <>
-              {imageSrc ? <RowImageThumbnail src={imageSrc} /> : null}
+              {imageSrc ? (
+                // Keyed by source: a path that resolves late (the Space
+                // loading after the card) gets a fresh try, not the old error.
+                <RowImageThumbnail key={imageSrc} src={imageSrc} />
+              ) : null}
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate !text-ds-text-base font-normal text-ds-ink-default-default',

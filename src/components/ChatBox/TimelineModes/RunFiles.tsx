@@ -18,12 +18,12 @@ import {
 } from '@/components/ChatBox/MessageItem/ArtifactChangeList';
 import { useSessionArtifactPreview } from '@/components/ChatBox/SessionArtifactPreview';
 import { DsIcon } from '@/components/ui/ds-icon';
+import { useProjectWorkspaceRoot } from '@/hooks/useProjectWorkspaceRoot';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
 import { useHost } from '@/host';
 import { isDisplayableOutputFile } from '@/lib/agentFileFilters';
 import { toLocalPreviewUrl } from '@/lib/filePreviewLoader';
 import { isImagePath } from '@/lib/localImagePaths';
-import { selectProjectWorkspaceRoot } from '@/lib/projectWorkspaceRoot';
 import {
   asLocalFile,
   reconcileRunOutputFiles,
@@ -39,7 +39,6 @@ import {
   type WorkspaceGitIdentity,
 } from '@/service/workspaceGitApi';
 import { useAuthStore } from '@/store/authStore';
-import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
 import { useSpaceStore } from '@/store/spaceStore';
 import { FileText } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -249,12 +248,7 @@ export function RunFilesGroup(props: RunFilesProps) {
     (state) => state.sessionPreviewProjectId
   );
   const projectId = props.projectId ?? previewProjectId;
-  const runtimeSpaceId = useProjectRuntimeStore((state) =>
-    projectId ? state.projects[projectId]?.spaceId : undefined
-  );
-  const workspaceRoot = useSpaceStore((state) =>
-    selectProjectWorkspaceRoot(state, projectId, runtimeSpaceId)
-  );
+  const workspaceRoot = useProjectWorkspaceRoot(projectId);
   const openFilePreview = useSessionPageTabStore(
     (state) => state.openFilePreview
   );
