@@ -68,7 +68,6 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     provider: string;
     code: string;
   } | null>(null);
-  const [callBackUrl, setCallBackUrl] = useState<string | null>(null);
 
   // Fetch installed configs
   const fetchInstalled = useCallback(async (ignore: boolean = false) => {
@@ -298,19 +297,6 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     };
   }, [ipcRenderer, processOauth]);
 
-  // Listen to OAuth callback URL notification
-  useEffect(() => {
-    const handler = (_event: any, data: { url: string; provider: string }) => {
-      if (data.url && data.provider) {
-        setCallBackUrl(data.url);
-      }
-    };
-    ipcRenderer?.on('oauth-callback-url', handler);
-    return () => {
-      ipcRenderer?.off('oauth-callback-url', handler);
-    };
-  }, [ipcRenderer]);
-
   // Process cached OAuth event when items are ready
   useEffect(() => {
     if (items && items.length > 0 && pendingOauthEventRef.current) {
@@ -403,7 +389,6 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
     configs,
     configsLoading,
     configsHydrated,
-    callBackUrl,
     fetchInstalled,
     saveEnvAndConfig,
     handleUninstall,

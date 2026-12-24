@@ -1755,89 +1755,9 @@ function registerIpcHandlers() {
     return platform === 'win32' ? process.env.USERPROFILE : process.env.HOME;
   });
 
-  // ==================== command execution handler ====================
   ipcMain.handle('get-email-folder-path', async (event, email: string) => {
     return getEmailFolderPath(email);
   });
-  ipcMain.handle(
-    'execute-command',
-    async (event, command: string, email: string) => {
-      log.info('execute-command', command);
-      const { MCP_REMOTE_CONFIG_DIR } = getEmailFolderPath(email);
-
-      try {
-        const { spawn } = await import('child_process');
-
-        const commandWithHost = command;
-
-        log.info(' start execute command:', commandWithHost);
-
-        // Parse command and arguments
-        const [cmd, ...args] = commandWithHost.split(' ');
-        log.info('start execute command:', commandWithHost.split(' '));
-        console.log(cmd, args);
-        return new Promise((resolve) => {
-          const child = spawn(cmd, args, {
-            cwd: process.cwd(),
-            env: { ...process.env, MCP_REMOTE_CONFIG_DIR },
-            stdio: ['pipe', 'pipe', 'pipe'],
-          });
-
-          let stdout = '';
-          let stderr = '';
-
-          // Realtime listen standard output
-          child.stdout.on('data', (data) => {
-            const output = data.toString();
-            stdout += output;
-            log.info('Real-time output:', output.trim());
-          });
-
-          // Realtime listen error output
-          child.stderr.on('data', (data) => {
-            const output = data.toString();
-            stderr += output;
-            if (output.includes('OAuth callback server running at')) {
-              const url = output
-                .split('OAuth callback server running at')[1]
-                .trim();
-              log.info('detect OAuth callback URL:', url);
-
-              // Notify frontend to callback URL
-              if (win && !win.isDestroyed()) {
-                const match = url.match(/^https?:\/\/[^:\n]+:\d+/);
-                const cleanedUrl = match ? match[0] : null;
-                log.info('cleanedUrl', cleanedUrl);
-                win.webContents.send('oauth-callback-url', {
-                  url: cleanedUrl,
-                  provider: 'notion', // TODO: can be set dynamically according to actual situation
-                });
-              }
-            }
-            if (output.includes('Press Ctrl+C to exit')) {
-              child.kill();
-            }
-            log.info(' real-time error output:', output.trim());
-          });
-
-          // Listen process exit
-          child.on('close', (code) => {
-            log.info(` command execute complete, exit code: ${code}`);
-            resolve({ success: code === null, stdout, stderr });
-          });
-
-          // Listen process error
-          child.on('error', (error) => {
-            log.error(' command execute error:', error);
-            resolve({ success: false, error: error.message });
-          });
-        });
-      } catch (error: any) {
-        log.error(' command execute failed:', error);
-        return { success: false, error: error.message };
-      }
-    }
-  );
 
   ipcMain.handle('read-file-dataurl', async (event, filePath) => {
     try {

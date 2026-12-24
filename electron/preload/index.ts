@@ -303,9 +303,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('device-settings:sub-agent-save', request),
   subAgentProviderRemove: (request: SubAgentProviderLookup) =>
     ipcRenderer.invoke('device-settings:sub-agent-remove', request),
-  // command execution
-  executeCommand: (command: string, email: string) =>
-    ipcRenderer.invoke('execute-command', command, email),
   // file operations
   readFile: (filePath: string) => ipcRenderer.invoke('read-file', filePath),
   readFileAsDataUrl: (path: string) =>
