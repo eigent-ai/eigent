@@ -226,6 +226,40 @@ describe('shared MarkDown renderer', () => {
     expect(copy).toHaveAccessibleName('Copied');
   });
 
+  it('renders TeX math that Markdown used to show as source', async () => {
+    const { container } = render(
+      <MarkDown
+        content={
+          'Let \\(\\eta_m\\) be the fraction of power in order \\(m\\).\n\n\\[\nF_x=-\\frac{P_{\\rm inc}}{c}\\sum_m m\\,\\eta_m\n\\]'
+        }
+        enableTypewriter={false}
+      />
+    );
+
+    await waitFor(() =>
+      expect(container.querySelectorAll('.katex')).toHaveLength(3)
+    );
+    const block = container.querySelector('.markdown-math-block');
+    expect(block).toHaveClass('markdown-math-scroll');
+    expect(block?.querySelector('.katex-display')).not.toBeNull();
+    // Sanitizing keeps the hidden MathML source for screen readers.
+    expect(
+      block?.querySelector('annotation[encoding="application/x-tex"]')
+    ).toHaveTextContent('F_x=-\\frac{P_{\\rm inc}}{c}\\sum_m m\\,\\eta_m');
+    expect(container.textContent).not.toContain('(\\eta_m)');
+  });
+
+  it('copies long prose with formulas as TeX', async () => {
+    const content =
+      'Since that order carries the lateral wavevector $k_{x,m}=2\\pi m/\\Lambda$, momentum balance gives the lateral force per unit cell of the scattering structure.';
+    render(<MarkDown content={content} enableTypewriter={false} />);
+
+    const copy = await screen.findByRole('button', { name: 'Copy text' });
+    fireEvent.click(copy);
+
+    await waitFor(() => expect(mocks.copy).toHaveBeenCalledWith(content));
+  });
+
   it('does not add copy controls to short prose', async () => {
     render(<MarkDown content="A short answer." enableTypewriter={false} />);
 

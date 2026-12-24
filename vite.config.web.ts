@@ -20,6 +20,7 @@ import https from 'node:https';
 import path from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import { emojiData } from './scripts/vite-emoji-data';
+import { katexWoff2Fonts } from './scripts/vite-katex-fonts';
 
 const proxyHttpsAgent = new https.Agent({
   keepAlive: true,
@@ -38,7 +39,7 @@ export default defineConfig(({ mode }) => {
         '@': path.join(__dirname, 'src'),
       },
     },
-    plugins: [react(), emojiData(__dirname)],
+    plugins: [react(), emojiData(__dirname), katexWoff2Fonts()],
     optimizeDeps: {
       exclude: ['@stackframe/react'],
       force: true,

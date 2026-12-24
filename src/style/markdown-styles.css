@@ -30,7 +30,8 @@
 
 .markdown-profile-compact p,
 .markdown-profile-compact li,
-.markdown-profile-compact blockquote {
+.markdown-profile-compact blockquote,
+.markdown-profile-compact .markdown-math-scroll {
   margin-block: 0.5rem;
 }
 
@@ -39,7 +40,8 @@
 .markdown-profile-standard blockquote,
 .markdown-profile-conversation p,
 .markdown-profile-conversation li,
-.markdown-profile-conversation blockquote {
+.markdown-profile-conversation blockquote,
+.markdown-profile-conversation .markdown-math-scroll {
   margin-block: 0.75rem;
 }
 
@@ -50,7 +52,8 @@
 
 .markdown-profile-document p,
 .markdown-profile-document li,
-.markdown-profile-document blockquote {
+.markdown-profile-document blockquote,
+.markdown-profile-document .markdown-math-scroll {
   margin-block: 1rem;
 }
 
@@ -369,9 +372,38 @@
   overflow-x: auto;
 }
 
-.markdown-body .markdown-table-scroll:focus-visible {
+.markdown-body .markdown-table-scroll:focus-visible,
+.markdown-body .markdown-math-scroll:focus-visible {
   outline: var(--ds-border-strong) solid var(--ds-ring-focus);
   outline-offset: var(--ds-space-2);
+}
+
+/* Math (KaTeX). Formulas take the reply's ink in both themes. A formula on
+ * its own line gets its own row, spaced like a paragraph of the profile, and
+ * scrolls sideways when it is wider than the message, like a table, instead
+ * of widening the chat. */
+.markdown-body .markdown-math {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.markdown-body .markdown-math-block,
+.markdown-body .markdown-math-display {
+  display: block;
+  max-width: 100%;
+  /* Room for tall glyphs that overflow-y would otherwise clip. */
+  padding-block: 0.125em;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-body .markdown-math .katex-display {
+  margin: 0;
+}
+
+.markdown-body .markdown-math .katex-error {
+  font-family: var(--ds-font-code);
+  font-size: 0.9em;
 }
 
 .markdown-body table {

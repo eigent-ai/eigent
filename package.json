@@ -118,6 +118,7 @@
     "frimousse": "0.4.0",
     "github-markdown-css": "^5.8.1",
     "gsap": "^3.13.0",
+    "katex": "^0.19.1",
     "koffi": "^2.14.1",
     "lodash-es": "^4.17.21",
     "lottie-web": "^5.13.0",

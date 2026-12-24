@@ -448,6 +448,12 @@ Markdown is scoped. Use the existing profile in `src/style/markdown-styles.css`
 and `src/components/ChatBox/MessageItem/MarkDown.tsx`; never style global
 `p`, headings, lists, tables, or code to change one Markdown surface.
 
+TeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) renders through KaTeX from
+`src/lib/markdownMath.ts`, loaded the first time a reply might contain a
+formula. Formulas inherit the reply's ink. Display math takes the profile's
+paragraph spacing and, like a table, scrolls inside its own row when it is
+wider than the content area.
+
 ### Chat composition
 
 Narrative content and the composer share the existing conversation frame.
