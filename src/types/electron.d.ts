@@ -85,11 +85,20 @@ interface ElectronAPI {
    * chips. Only Space files and paths the user picked, dropped or pasted.
    */
   getAttachmentPreview?: (
-    filePath: string
+    filePath: string,
+    /** `message` asks for the larger thumbnail of a sent message. */
+    options?: { size?: 'chip' | 'message' }
   ) => Promise<
     | { success: true; kind: 'file' | 'directory'; thumbnail?: string }
     | { success: false }
   >;
+  /**
+   * The full image of a chat attachment, for the image viewer, as a data URL.
+   * Same grants as {@link getAttachmentPreview}; bounded in size.
+   */
+  getAttachmentImage?: (
+    filePath: string
+  ) => Promise<{ success: true; dataUrl: string } | { success: false }>;
   onAppCommand: (
     callback: (command: import('@/shared/appCommands').AppCommandId) => void
   ) => () => void;

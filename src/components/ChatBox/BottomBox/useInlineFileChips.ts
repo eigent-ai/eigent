@@ -25,7 +25,10 @@ type AttachmentPreview =
   | { success: true; kind: 'file' | 'directory'; thumbnail?: string }
   | { success: false };
 
-type GetAttachmentPreview = (filePath: string) => Promise<AttachmentPreview>;
+type GetAttachmentPreview = (
+  filePath: string,
+  options?: { size?: 'chip' | 'message' }
+) => Promise<AttachmentPreview>;
 
 function viewFor(
   file: InlineFile,
@@ -47,7 +50,9 @@ function viewFor(
  * owners that rebuild `files` on every render do not re-render the text.
  */
 export function useInlineFileChips(
-  files: readonly InlineFile[]
+  files: readonly InlineFile[],
+  /** `message` asks for thumbnails large enough for a sent message's frame. */
+  thumbnailSize: 'chip' | 'message' = 'chip'
 ): ReadonlyMap<string, InlineFileChipView> {
   const host = useHost();
   const getAttachmentPreview: GetAttachmentPreview | undefined =
@@ -75,7 +80,10 @@ export function useInlineFileChips(
     if (!getAttachmentPreview) return;
     for (const path of active) {
       if (pending.has(path)) continue;
-      const request = getAttachmentPreview(path);
+      const request =
+        thumbnailSize === 'chip'
+          ? getAttachmentPreview(path)
+          : getAttachmentPreview(path, { size: thumbnailSize });
       pending.set(path, request);
       request
         .then((preview) => {
@@ -86,7 +94,7 @@ export function useInlineFileChips(
           // A failed preview keeps the generic file icon.
         });
     }
-  }, [getAttachmentPreview, pathsKey]);
+  }, [getAttachmentPreview, pathsKey, thumbnailSize]);
 
   const namesKey = files
     .map((file) => `${file.filePath}\u0000${file.fileName}`)

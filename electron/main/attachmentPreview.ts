@@ -25,6 +25,26 @@ export const ATTACHMENT_PREVIEW_CHANNEL = 'get-attachment-preview';
 /** Longest edge of a composer thumbnail, in device pixels (2x the chip). */
 export const ATTACHMENT_THUMBNAIL_EDGE_PX = 128;
 
+/**
+ * Longest edge of a sent message's thumbnail, in device pixels: 2x its
+ * widest frame (160px), so it stays sharp on a Retina display.
+ */
+export const ATTACHMENT_MESSAGE_THUMBNAIL_EDGE_PX = 320;
+
+/** Which thumbnail the renderer asks for: a composer chip or a sent message. */
+export type AttachmentThumbnailSize = 'chip' | 'message';
+
+/** The thumbnail edge for a renderer request; anything unknown is a chip. */
+export function attachmentThumbnailEdge(options: unknown): number {
+  const size =
+    options && typeof options === 'object'
+      ? (options as { size?: unknown }).size
+      : undefined;
+  return size === 'message'
+    ? ATTACHMENT_MESSAGE_THUMBNAIL_EDGE_PX
+    : ATTACHMENT_THUMBNAIL_EDGE_PX;
+}
+
 /** Larger images are not decoded for a thumbnail; the chip shows an icon. */
 export const ATTACHMENT_THUMBNAIL_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -62,17 +82,12 @@ export interface ThumbnailImageFactory {
   ): Promise<ThumbnailImage>;
 }
 
-function fitWithin(image: ThumbnailImage): ThumbnailImage {
+function fitWithin(image: ThumbnailImage, edge: number): ThumbnailImage {
   const { width, height } = image.getSize();
-  if (
-    width <= ATTACHMENT_THUMBNAIL_EDGE_PX &&
-    height <= ATTACHMENT_THUMBNAIL_EDGE_PX
-  ) {
-    return image;
-  }
+  if (width <= edge && height <= edge) return image;
   return width >= height
-    ? image.resize({ width: ATTACHMENT_THUMBNAIL_EDGE_PX })
-    : image.resize({ height: ATTACHMENT_THUMBNAIL_EDGE_PX });
+    ? image.resize({ width: edge })
+    : image.resize({ height: edge });
 }
 
 /**
@@ -83,7 +98,8 @@ function fitWithin(image: ThumbnailImage): ThumbnailImage {
 export async function attachmentThumbnailDataUrl(
   filePath: string,
   images: ThumbnailImageFactory,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  edge: number = ATTACHMENT_THUMBNAIL_EDGE_PX
 ): Promise<string | undefined> {
   if (!THUMBNAIL_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
     return undefined;
@@ -99,10 +115,10 @@ export async function attachmentThumbnailDataUrl(
   ) {
     try {
       const thumbnail = await images.createThumbnailFromPath(filePath, {
-        width: ATTACHMENT_THUMBNAIL_EDGE_PX,
-        height: ATTACHMENT_THUMBNAIL_EDGE_PX,
+        width: edge,
+        height: edge,
       });
-      if (!thumbnail.isEmpty()) return fitWithin(thumbnail).toDataURL();
+      if (!thumbnail.isEmpty()) return fitWithin(thumbnail, edge).toDataURL();
     } catch {
       // Fall back to decoding PNG and JPEG directly.
     }
@@ -111,7 +127,7 @@ export async function attachmentThumbnailDataUrl(
   try {
     const image = images.createFromPath(filePath);
     if (image.isEmpty()) return undefined;
-    return fitWithin(image).toDataURL();
+    return fitWithin(image, edge).toDataURL();
   } catch {
     return undefined;
   }
@@ -127,7 +143,8 @@ export async function describeAttachment(
   workspaceRoots: Iterable<string>,
   userSelectedPaths: ReadonlySet<string>,
   images: ThumbnailImageFactory,
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = process.platform,
+  edge: number = ATTACHMENT_THUMBNAIL_EDGE_PX
 ): Promise<AttachmentPreviewResult> {
   if (typeof filePath !== 'string' || filePath.length === 0) {
     return { success: false };
@@ -138,21 +155,79 @@ export async function describeAttachment(
     userSelectedPaths
   );
   if (!node.success) return { success: false };
-  return describeAuthorizedAttachment(node, images, platform);
+  return describeAuthorizedAttachment(node, images, platform, edge);
 }
 
 async function describeAuthorizedAttachment(
   node: AuthorizedLocalNode,
   images: ThumbnailImageFactory,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  edge: number
 ): Promise<AttachmentPreviewResult> {
   if (node.kind === 'directory') return { success: true, kind: 'directory' };
   const thumbnail = await attachmentThumbnailDataUrl(
     node.path,
     images,
-    platform
+    platform,
+    edge
   );
   return thumbnail
     ? { success: true, kind: 'file', thumbnail }
     : { success: true, kind: 'file' };
+}
+
+/** IPC channel for the image viewer opened from a sent message's thumbnail. */
+export const ATTACHMENT_IMAGE_CHANNEL = 'get-attachment-image';
+
+/** Largest attachment the viewer loads; the same bound as a thumbnail. */
+export const ATTACHMENT_IMAGE_MAX_BYTES = ATTACHMENT_THUMBNAIL_MAX_BYTES;
+
+/** Image types Chromium shows from a data URL as they are. */
+const VIEWABLE_IMAGE_TYPES: Readonly<Record<string, string>> = {
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+export type AttachmentImageResult =
+  { success: true; dataUrl: string } | { success: false };
+
+/**
+ * The full image of a chat attachment, for the chat's image viewer. Only the
+ * paths a thumbnail may be made for are read (Space files, and exact paths
+ * the user picked, dropped or pasted), only image types the renderer can
+ * show, and only up to {@link ATTACHMENT_IMAGE_MAX_BYTES}. Anything else
+ * fails, and the viewer keeps the thumbnail it already has.
+ */
+export async function readAttachmentImage(
+  filePath: unknown,
+  workspaceRoots: Iterable<string>,
+  userSelectedPaths: ReadonlySet<string>,
+  maxBytes: number = ATTACHMENT_IMAGE_MAX_BYTES
+): Promise<AttachmentImageResult> {
+  if (typeof filePath !== 'string' || filePath.length === 0) {
+    return { success: false };
+  }
+  const node = await authorizeRevealableLocalNode(
+    filePath,
+    workspaceRoots,
+    userSelectedPaths
+  );
+  if (!node.success || node.kind !== 'file') return { success: false };
+
+  const mimeType = VIEWABLE_IMAGE_TYPES[path.extname(node.path).toLowerCase()];
+  if (!mimeType) return { success: false };
+  const stats = await fsp.stat(node.path).catch(() => null);
+  if (!stats?.isFile() || stats.size > maxBytes) return { success: false };
+
+  const bytes = await fsp.readFile(node.path).catch(() => null);
+  if (!bytes) return { success: false };
+  return {
+    success: true,
+    dataUrl: `data:${mimeType};base64,${bytes.toString('base64')}`,
+  };
 }

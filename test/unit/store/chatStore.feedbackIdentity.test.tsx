@@ -113,6 +113,8 @@ vi.mock('../../../src/store/authStore', () => ({
 vi.mock('../../../src/store/projectStore', () => {
   const state = () => ({
     activeProjectId: null,
+    // Answers look up their runtime Project's Space folder.
+    projects: {},
     getHistoryId: () => null,
     getProjectById: (projectId: string) => ({
       id: projectId,

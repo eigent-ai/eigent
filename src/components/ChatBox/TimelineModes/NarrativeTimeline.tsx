@@ -1179,6 +1179,7 @@ export function NarrativeTimeline({
                 feedbackRunId={run.runId}
                 id={run.finalAssistantResponse.id}
                 messageStep={AgentStep.END}
+                projectId={run.projectId}
                 typewriter={isActiveRunStatus(run.status)}
               />
             ) : null}

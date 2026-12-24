@@ -70,8 +70,11 @@ import {
 } from '../../src/shared/windowClose';
 import { AppShellReadinessGate } from './appShellReadinessGate';
 import {
+  ATTACHMENT_IMAGE_CHANNEL,
   ATTACHMENT_PREVIEW_CHANNEL,
+  attachmentThumbnailEdge,
   describeAttachment,
+  readAttachmentImage,
 } from './attachmentPreview';
 import {
   backendFileDownloadUrl,
@@ -2505,14 +2508,16 @@ function registerIpcHandlers() {
   // the user picked, dropped or pasted.
   ipcMain.handle(
     ATTACHMENT_PREVIEW_CHANNEL,
-    async (event, filePath: unknown) => {
+    async (event, filePath: unknown, options?: unknown) => {
       assertAppRendererSender(event);
       try {
         return await describeAttachment(
           filePath,
           activeLocalFileRoots(),
           userSelectedLocalPaths,
-          nativeImage
+          nativeImage,
+          process.platform,
+          attachmentThumbnailEdge(options)
         );
       } catch (error) {
         log.warn('Attachment preview failed', error);
@@ -2520,6 +2525,22 @@ function registerIpcHandlers() {
       }
     }
   );
+
+  // The full image behind a sent message's thumbnail, for the chat's image
+  // viewer. Same grants as the thumbnail; bounded like an image preview.
+  ipcMain.handle(ATTACHMENT_IMAGE_CHANNEL, async (event, filePath: unknown) => {
+    assertAppRendererSender(event);
+    try {
+      return await readAttachmentImage(
+        filePath,
+        activeLocalFileRoots(),
+        userSelectedLocalPaths
+      );
+    } catch (error) {
+      log.warn('Attachment image read failed', error);
+      return { success: false };
+    }
+  });
 
   ipcMain.handle('reveal-in-folder', async (event, targetPath: string) => {
     assertAppRendererSender(event);
