@@ -115,7 +115,7 @@ function ViewerAction({
     <TooltipSimple content={label} side="bottom">
       <Button
         type="button"
-        variant="ghost"
+        variant="secondary"
         size="md"
         buttonContent="icon-only"
         aria-label={label}
@@ -128,12 +128,20 @@ function ViewerAction({
   );
 }
 
-function ViewerDivider() {
+/**
+ * Related actions joined in one pill. The pill takes the secondary button's
+ * fill, so its round buttons read as one control and each still shows its
+ * own hover and focus.
+ */
+function ViewerGroup({ children }: { children: ReactNode }) {
   return (
-    <span
-      aria-hidden
-      className="mx-ds-2 h-ds-16 w-px shrink-0 bg-ds-hairline-default-default"
-    />
+    <div
+      role="group"
+      data-image-viewer-group
+      className="flex shrink-0 items-center rounded-full bg-ds-neutral-muted-default"
+    >
+      {children}
+    </div>
   );
 }
 
@@ -143,8 +151,8 @@ function ViewerDivider() {
  * then copy, download, reveal the file, or open it in the preview panel.
  *
  * The picture sits on a frosted backdrop with no frame or header. Its actions
- * float in a row of round buttons under the window's top bar, which stays
- * clear for the platform's window controls.
+ * float in a row of secondary buttons and button groups under the window's
+ * top bar, which stays clear for the platform's window controls.
  */
 export function ImageViewerDialog({
   image,
@@ -396,64 +404,66 @@ export function ImageViewerDialog({
           role="toolbar"
           aria-label={image?.name}
           data-image-viewer-actions
-          className="flex shrink-0 items-center justify-end gap-ds-4 px-ds-16 py-ds-8"
+          className="flex shrink-0 items-center justify-end gap-ds-8 px-ds-16 py-ds-8"
         >
-          <ViewerAction
-            label={t('layout.zoom-out', { defaultValue: 'Zoom out' })}
-            icon={ZoomOut}
-            onClick={zoomOut}
-            disabled={!imageReady || scale <= MIN_ZOOM}
-          />
-          <output
-            aria-label={t('chat.image-zoom-level')}
-            className="min-w-ds-40 text-center text-ds-text-meta font-medium text-ds-ink-default-default tabular-nums"
-          >
-            {percent}%
-          </output>
-          <ViewerAction
-            label={t('layout.zoom-in', { defaultValue: 'Zoom in' })}
-            icon={ZoomIn}
-            onClick={zoomIn}
-            disabled={!imageReady || scale >= MAX_ZOOM}
-          />
-          <ViewerAction
-            label={t('chat.image-viewer-fit')}
-            icon={Maximize2}
-            onClick={fitToWindow}
-            disabled={!imageReady || zoom === null}
-          />
-          <ViewerDivider />
-          <ViewerAction
-            label={t('chat.image-copy')}
-            icon={Copy}
-            onClick={() => void handleCopy()}
-            disabled={!imageReady}
-          />
-          <ViewerAction
-            label={t('folder.download', { defaultValue: 'Download' })}
-            icon={Download}
-            onClick={() => void handleDownload()}
-            disabled={!image || failed}
-          />
-          {canUseFile ? (
-            <>
-              <ViewerAction
-                label={revealLabel}
-                icon={FolderOpen}
-                onClick={() => void handleReveal()}
-              />
-              <ViewerAction
-                label={t('chat.image-open-in-preview')}
-                icon={PanelRight}
-                onClick={handleOpenInPreview}
-              />
-            </>
-          ) : null}
-          <ViewerDivider />
+          <ViewerGroup>
+            <ViewerAction
+              label={t('layout.zoom-out', { defaultValue: 'Zoom out' })}
+              icon={ZoomOut}
+              onClick={zoomOut}
+              disabled={!imageReady || scale <= MIN_ZOOM}
+            />
+            <output
+              aria-label={t('chat.image-zoom-level')}
+              className="min-w-ds-40 text-center text-ds-text-meta font-medium text-ds-ink-default-default tabular-nums"
+            >
+              {percent}%
+            </output>
+            <ViewerAction
+              label={t('layout.zoom-in', { defaultValue: 'Zoom in' })}
+              icon={ZoomIn}
+              onClick={zoomIn}
+              disabled={!imageReady || scale >= MAX_ZOOM}
+            />
+            <ViewerAction
+              label={t('chat.image-viewer-fit')}
+              icon={Maximize2}
+              onClick={fitToWindow}
+              disabled={!imageReady || zoom === null}
+            />
+          </ViewerGroup>
+          <ViewerGroup>
+            <ViewerAction
+              label={t('chat.image-copy')}
+              icon={Copy}
+              onClick={() => void handleCopy()}
+              disabled={!imageReady}
+            />
+            <ViewerAction
+              label={t('folder.download', { defaultValue: 'Download' })}
+              icon={Download}
+              onClick={() => void handleDownload()}
+              disabled={!image || failed}
+            />
+            {canUseFile ? (
+              <>
+                <ViewerAction
+                  label={revealLabel}
+                  icon={FolderOpen}
+                  onClick={() => void handleReveal()}
+                />
+                <ViewerAction
+                  label={t('chat.image-open-in-preview')}
+                  icon={PanelRight}
+                  onClick={handleOpenInPreview}
+                />
+              </>
+            ) : null}
+          </ViewerGroup>
           <DialogClose asChild>
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               size="md"
               buttonContent="icon-only"
               aria-label={t('layout.close')}

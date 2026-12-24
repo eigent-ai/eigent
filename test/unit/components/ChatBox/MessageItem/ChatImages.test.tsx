@@ -217,12 +217,19 @@ describe('chat images', () => {
       const toolbar = within(dialog).getByRole('toolbar');
       expect(chrome).not.toBeNull();
       expect(chrome?.nextElementSibling).toBe(toolbar);
+      // Zoom and file actions are joined in groups; Close stands alone.
+      const [zoomGroup, fileGroup] = within(toolbar).getAllByRole('group');
       expect(
-        within(toolbar).getByRole('button', { name: 'Zoom in' })
+        within(zoomGroup).getByRole('button', { name: 'Zoom in' })
       ).toBeInTheDocument();
       expect(
-        within(toolbar).getByRole('button', { name: 'Close' })
+        within(zoomGroup).getByLabelText('Zoom level')
       ).toBeInTheDocument();
+      expect(
+        within(fileGroup).getByRole('button', { name: 'Download' })
+      ).toBeInTheDocument();
+      const close = within(toolbar).getByRole('button', { name: 'Close' });
+      expect(close.parentElement).toBe(toolbar);
 
       // A click on the picture keeps it open; a click beside it closes.
       const image = dialog.querySelector('img[data-image-viewer-image]')!;
