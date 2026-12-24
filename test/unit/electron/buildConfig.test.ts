@@ -43,6 +43,7 @@ function fixture() {
     'package.json',
     // Local modules the config imports.
     'scripts/vite-emoji-data.ts',
+    'scripts/vite-katex-fonts.ts',
     'src/shared/emojiData.ts',
   ]) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
