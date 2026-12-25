@@ -12,12 +12,16 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import json
 import os
+import subprocess
+from pathlib import Path
 
 from camel.toolkits import PPTXToolkit as BasePPTXToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.utils.json_utils import ensure_json_string
 from app.service.task import (
     ActionWriteFileData,
     Agents,
@@ -52,6 +56,11 @@ class PPTXToolkit(BasePPTXToolkit, AbstractToolkit):
             )
         super().__init__(working_directory, timeout)
 
+    def _get_project_root(self) -> Path:
+        # backend/app/agent/toolkit/pptx_toolkit.py, so the repository root is
+        # four levels up. Used only when `project_root` is unset.
+        return Path(__file__).resolve().parents[4]
+
     @listen_toolkit(
         BasePPTXToolkit.create_presentation,
         lambda _, content, filename, template=None: (
@@ -65,25 +74,48 @@ class PPTXToolkit(BasePPTXToolkit, AbstractToolkit):
             filename += ".pptx"
 
         file_path = self._resolve_filepath(filename)
-        res = super().create_presentation(content, filename, template)
-        if "PowerPoint presentation successfully created" in res:
-            run_context = run_context_for_task(self.api_task_id)
-            relative_path = (
-                relative_to_artifact_root(run_context, file_path)
-                if run_context is not None
-                else None
-            )
-            task_lock = get_task_lock(self.api_task_id)
-            # Capture ContextVar value before creating async task
-            current_process_task_id = process_task.get("")
 
-            # Use _safe_put_queue to handle both sync and async contexts
-            _safe_put_queue(
-                task_lock,
-                ActionWriteFileData(
-                    process_task_id=current_process_task_id,
-                    data=str(file_path),
-                    relative_path=relative_path,
-                ),
+        project_root = Path(env("project_root", str(self._get_project_root())))
+        script_path = project_root / "scripts" / "generate_pptx.js"
+
+        try:
+            try:
+                content_str = ensure_json_string(content)
+            except json.JSONDecodeError:
+                return (
+                    "Error: Content must be valid JSON string representing slides."
+                )
+
+            result = subprocess.run(
+                ["node", str(script_path), str(file_path), content_str],
+                capture_output=True,
+                text=True,
+                check=True,
             )
-        return res
+            res = result.stdout.strip()
+
+            if "PowerPoint presentation successfully created" in res:
+                run_context = run_context_for_task(self.api_task_id)
+                relative_path = (
+                    relative_to_artifact_root(run_context, file_path)
+                    if run_context is not None
+                    else None
+                )
+                task_lock = get_task_lock(self.api_task_id)
+                # Capture ContextVar value before creating async task
+                current_process_task_id = process_task.get("")
+
+                # Use _safe_put_queue to handle both sync and async contexts
+                _safe_put_queue(
+                    task_lock,
+                    ActionWriteFileData(
+                        process_task_id=current_process_task_id,
+                        data=str(file_path),
+                        relative_path=relative_path,
+                    ),
+                )
+            return res
+        except subprocess.CalledProcessError as e:
+            return f"Error creating presentation: {e.stderr}"
+        except Exception as e:
+            return f"Error creating presentation: {e}"
