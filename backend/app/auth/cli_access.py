@@ -133,18 +133,23 @@ def listen_address(argv: list[str] | None = None) -> tuple[str, int | None]:
 
 
 def initialize_cli_access(argv: list[str] | None = None) -> bool:
-    """Rotate the CLI token and publish this Brain's address.
+    """Publish this Brain's CLI token and address.
+
+    A new process makes a new token. A repeated call in the same process
+    keeps the one it published, which a CLI may already have read.
 
     Never raises: the CLI is optional and must not block Brain startup.
     Returns whether CLI access is on.
     """
 
     global _process_cli_token, _process_cli_scopes
-    _process_cli_token = None
     try:
         if not cli_access_enabled():
+            _process_cli_token = None
             return False
         _process_cli_scopes = _configured_scopes()
+        if _process_cli_token is not None:
+            return True
         token = secrets.token_urlsafe(32)
         write_private(cli_token_path(), token + "\n")
         host, port = listen_address(argv)
