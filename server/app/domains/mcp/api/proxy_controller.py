@@ -12,6 +12,9 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import re
+import traceback
+
 from fastapi import APIRouter, Depends
 from exa_py import Exa
 from loguru import logger
@@ -149,10 +152,15 @@ def google_search(query: str, search_type: str = "web", key: Key = Depends(key_m
                     }
                     responses.append(response)
         else:
-            error_info = data.get("error", {})
+            # Keep the API key out of the answer and the log.
+            error_info = str(data.get("error", {})).replace(GOOGLE_API_KEY, "***")
             logger.error(f"Google search failed - API response: {error_info}")
             responses.append({"error": f"Google search failed - API response: {error_info}"})
 
-    except Exception as e:
-        responses.append({"error": f"google search failed: {e!s}"})
+    except Exception:
+        # Keep the API key and the rest of the request address out of the log.
+        details = traceback.format_exc().replace(GOOGLE_API_KEY, "***")
+        details = re.sub(r"(/customsearch/v1\?)\S+", r"\1***", details)
+        logger.error("Google search failed\n{}", details)
+        responses.append({"error": "Google search failed. Check server logs for details."})
     return responses
