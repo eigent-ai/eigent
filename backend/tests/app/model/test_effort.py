@@ -367,3 +367,23 @@ def test_sdk_serializes_only_the_selected_transport_effort(
         assert body["reasoning_effort"] == "max"
         assert "reasoning" not in body
     assert "reasoning.effort" not in body
+
+
+@pytest.mark.parametrize(
+    "requested,sent",
+    [
+        (ThinkingEffort.LOW, "low"),
+        (ThinkingEffort.HIGH, "high"),
+        (ThinkingEffort.MAX, "high"),
+    ],
+)
+def test_gemini_thinking_model_sends_reasoning_effort(requested, sent):
+    config, transport = resolve_model_effort_config(
+        model_platform="gemini",
+        model_type="gemini-3-flash",
+        model_config={"temperature": 0.2},
+        requested_effort=requested,
+        has_function_tools=True,
+    )
+    assert transport == "chat_completions"
+    assert config == {"temperature": 0.2, "reasoning_effort": sent}
