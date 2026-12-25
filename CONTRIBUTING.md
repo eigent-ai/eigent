@@ -277,6 +277,7 @@ To run the application locally in developer mode:
 1. Configure `.env.development`:
    - Set `VITE_USE_LOCAL_PROXY=true`
    - Set `VITE_PROXY_URL=http://localhost:3001`
+1. Set `LOCAL_SINGLE_USER_MODE=true` in `server/.env`. Keep it off on any server other people can reach.
 1. Go to the settings to specify your model key and model type.
 
 ## Common Actions 🔄

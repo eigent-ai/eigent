@@ -64,6 +64,8 @@ VITE_USE_LOCAL_PROXY=true
 VITE_PROXY_URL=http://localhost:3001
 ```
 
+- 本地模式还需要在 `server/.env` 中设置 `LOCAL_SINGLE_USER_MODE=true`（默认关闭）。修改后请重新运行 `docker-compose up -d`，让容器读取新的值。只要服务器能被其他人访问，就必须保持关闭。
+
 - 启动前端应用：
 
 ```bash
