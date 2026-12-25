@@ -25,6 +25,9 @@ from app.component.environment import env
 
 logger = logging.getLogger("notion_mcp_toolkit")
 
+# npm package, at an exact version, that connects to the Notion MCP server.
+MCP_REMOTE_PACKAGE = "mcp-remote@0.19.0"
+
 
 def _customize_function_parameters(schema: dict[str, Any]) -> None:
     r"""Customize function parameters for specific functions.
@@ -71,7 +74,7 @@ class NotionMCPToolkit(MCPToolkit, AbstractToolkit):
                     "command": "npx",
                     "args": [
                         "-y",
-                        "mcp-remote",
+                        MCP_REMOTE_PACKAGE,
                         "https://mcp.notion.com/mcp",
                     ],
                     "env": {
