@@ -692,6 +692,9 @@ async def _assemble_single_agent_toolkits(
             )
         else:
             terminal_options.setdefault("runtime_env_provider", None)
+        # Where a Session's commands run is the Brain's own setting. A
+        # Workspace cannot hand the terminal a sandbox of its choosing.
+        terminal_options.pop("sandbox", None)
         # Setting up the Task venv touches the disk; keep it off the loop.
         # A cancelled construction cleans up its own toolkit.
         terminal_toolkit = await construct_terminal_toolkit(
