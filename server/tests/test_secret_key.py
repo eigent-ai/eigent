@@ -126,6 +126,15 @@ def test_env_example_and_compose_files_have_no_usable_key():
     assert all(key == key.lower() for key in EXAMPLE_SECRET_KEYS)
 
 
+def test_the_docker_image_does_not_copy_server_env():
+    # The Dockerfile builds from the repo root and copies server/ whole, and a
+    # .dockerignore pattern without a folder matches the root only.
+    dockerfile = (SERVER_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^COPY server/ ", dockerfile, re.MULTILINE)
+    ignored = (SERVER_ROOT.parent / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    assert "server/.env" in {line.strip() for line in ignored}
+
+
 def _import_main(tmp_path, key: str, flag: str) -> subprocess.CompletedProcess:
     """Import main:api in a fresh process, as uvicorn does. Nothing is served."""
     environment = {
