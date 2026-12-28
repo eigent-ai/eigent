@@ -36,6 +36,9 @@ _PRIVATE_DIRS = {
     ".1password",
     ".op",
     "keychains",
+    # mcp-remote's default sign-in store, used by the Notion connector and
+    # by remote tool servers: ~/.mcp-auth/mcp-remote-*/<hash>_tokens.json
+    ".mcp-auth",
 }
 _PRIVATE_NAMES = {
     ".netrc",
