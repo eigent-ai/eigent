@@ -278,6 +278,12 @@ async def startup_event():
     pid_task = asyncio.create_task(write_pid_file())
     app_logger.info("PID write task created")
 
+    # A provider setting that names something unknown stops the Brain here,
+    # before it opens any state, instead of at the first Task.
+    from app.provider_registry import load_providers
+
+    load_providers()
+
     from app.auth.cli_access import initialize_cli_access
     from app.run_journal.instance_lock import (
         acquire_journal_instance_lock,
