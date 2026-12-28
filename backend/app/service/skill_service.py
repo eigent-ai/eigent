@@ -21,7 +21,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-SKILLS_ROOT = Path.home() / ".eigent" / "skills"
+from app.file_access.path_resolver import get_path_resolver
+
+SKILLS_ROOT = get_path_resolver().skills_root()
 SKILL_FILE = "SKILL.md"
 EXAMPLE_SKILLS_ENV = "EIGENT_EXAMPLE_SKILLS_DIR"
 EXAMPLE_SKILL_MARKER = ".eigent-example-skill"

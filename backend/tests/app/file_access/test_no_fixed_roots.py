@@ -56,7 +56,6 @@ NOT_YET_MOVED: dict[str, int] = {
     "agent/toolkit/pyautogui_toolkit.py": 1,
     "agent/toolkit/rag_toolkit.py": 1,
     "agent/toolkit/screenshot_toolkit.py": 1,
-    "agent/toolkit/skill_toolkit.py": 5,
     "agent/toolkit/terminal_toolkit.py": 3,
     "agent/toolkit/video_analysis_toolkit.py": 1,
     "agent/toolkit/video_download_toolkit.py": 1,
@@ -68,11 +67,7 @@ NOT_YET_MOVED: dict[str, int] = {
     "hands/full_hands.py": 2,
     "hands/remote_hands.py": 1,
     "hands/sandbox_hands.py": 1,
-    "service/mcp_config.py": 1,
-    "service/skill_config_service.py": 1,
-    "service/skill_service.py": 1,
     "utils/browser_launcher.py": 1,
-    "utils/file_utils.py": 1,
 }
 
 _HOME_TEXT = re.compile(r"^~[/\\].")

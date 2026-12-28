@@ -16,11 +16,15 @@
 
 import json
 import logging
-import re
 import shutil
 import time
 from pathlib import Path
 
+from app.file_access.path_resolver import (
+    SKILL_CONFIG_FILENAME,
+    get_path_resolver,
+    sanitize_identity,
+)
 from app.service.skill_service import (
     example_skills_metadata,
     get_example_skills_root,
@@ -28,19 +32,12 @@ from app.service.skill_service import (
 
 logger = logging.getLogger("skill_config")
 
-EIGENT_ROOT = Path.home() / ".eigent"
-SKILL_CONFIG_FILENAME = "skills-config.json"
-
-
-def _sanitize_identity(value: str | int | None) -> str:
-    if value is None:
-        return ""
-    return re.sub(r'[\\/*?:"<>|\s]', "_", str(value)).strip(".")
+EIGENT_ROOT = get_path_resolver().skill_config_root()
 
 
 def canonical_skill_config_user_id(user_id: str | int) -> str:
     """Return the canonical on-disk skills config owner key."""
-    sanitized = _sanitize_identity(user_id)
+    sanitized = sanitize_identity(user_id)
     if not sanitized:
         raise ValueError("user_id is required")
     if sanitized.startswith("user_"):
@@ -54,7 +51,7 @@ def legacy_skill_config_user_id(value: str | int | None) -> str | None:
         return None
     raw = str(value)
     legacy_source = raw.split("@")[0] if "@" in raw else raw
-    sanitized = _sanitize_identity(legacy_source)
+    sanitized = sanitize_identity(legacy_source)
     return sanitized or None
 
 
