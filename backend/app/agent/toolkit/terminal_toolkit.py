@@ -47,6 +47,7 @@ from camel.toolkits.terminal_toolkit.terminal_toolkit import _to_plain
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.hands.sandbox import acquire_session_sandbox
 from app.hands.sandbox_interface import (
     ISandbox,
@@ -196,12 +197,7 @@ def is_control_plane_environment_key(name: str) -> bool:
 
 def get_terminal_base_venv_path() -> str:
     """Get the path to the terminal base venv created during app installation."""
-    return os.path.join(
-        os.path.expanduser("~"),
-        ".eigent",
-        "venvs",
-        f"terminal_base-{APP_VERSION}",
-    )
+    return str(get_path_resolver().terminal_base_venv_root(APP_VERSION))
 
 
 # A Task venv reads terminal_base's packages through this .pth file instead of
@@ -655,7 +651,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
 
         # Get base directory from environment
         base_dir = env(
-            "file_save_path", os.path.expanduser("~/.eigent/terminal/")
+            "file_save_path", str(get_path_resolver().terminal_root())
         )
 
         if working_directory is None:
@@ -684,10 +680,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             # Toolkit construction must not mutate a checkout another writer
             # owns, or delete another agent's live output log.
             session_logs_dir = str(
-                Path.home()
-                / ".eigent"
-                / "terminal"
-                / "session-logs"
+                get_path_resolver().terminal_session_logs_root()
                 / uuid.uuid4().hex
             )
 

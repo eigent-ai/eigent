@@ -52,7 +52,6 @@ NOT_YET_MOVED: dict[str, int] = {
     "agent/toolkit/pyautogui_toolkit.py": 1,
     "agent/toolkit/rag_toolkit.py": 1,
     "agent/toolkit/screenshot_toolkit.py": 1,
-    "agent/toolkit/terminal_toolkit.py": 3,
     "agent/toolkit/video_analysis_toolkit.py": 1,
     "agent/toolkit/video_download_toolkit.py": 1,
     "auth/cli_access.py": 2,
