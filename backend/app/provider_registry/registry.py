@@ -46,6 +46,7 @@ PROVIDER_MODULES_SETTING = "EIGENT_PROVIDER_MODULES"
 BUILTIN_PROVIDER_MODULES: tuple[str, ...] = (
     "app.provider_registry.builtin",
     "app.hands.sandbox",
+    "app.run_journal.backup",
 )
 
 ProviderFactory = Callable[..., Any]
@@ -103,11 +104,20 @@ CHANNEL_ADAPTER = ProviderKind(
     multiple=True,
 )
 
+RUN_RECORD_BACKUP = ProviderKind(
+    name="run_record_backup",
+    interface="app.run_journal.backup:IRunRecordBackup",
+    setting="EIGENT_RUN_RECORD_BACKUP_PROVIDER",
+    settings_prefix="EIGENT_RUN_RECORD_BACKUP_",
+    default="none",
+)
+
 PROVIDER_KINDS: tuple[ProviderKind, ...] = (
     AUTH,
     STORAGE,
     SANDBOX,
     CHANNEL_ADAPTER,
+    RUN_RECORD_BACKUP,
 )
 
 
