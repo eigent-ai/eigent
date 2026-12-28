@@ -26,6 +26,7 @@ class BrainAuthContext:
     user_id: str
     tenant_id: str
     authorization_present: bool
+    credential_present: bool
     token_scheme: str | None = None
 
 
@@ -55,9 +56,9 @@ async def get_brain_auth_context(request: Request) -> BrainAuthContext:
     """
     Bridge auth dependency for Brain routes.
 
-    Local Brain still uses NoneAuth, but every non-health route now has a
-    stable auth hook and request.state.brain_auth for future JWT/API-key
-    verification without changing controller call sites again.
+    A Brain without an access token uses NoneAuth. Every non-health route has
+    a stable auth hook and request.state.brain_auth, so another provider needs
+    no controller changes.
     """
 
     authorization = request.headers.get("authorization")
@@ -85,6 +86,7 @@ async def get_brain_auth_context(request: Request) -> BrainAuthContext:
         user_id=identity.get("user_id") or "local",
         tenant_id=identity.get("tenant_id") or "default",
         authorization_present=bool(authorization),
+        credential_present=provider.credential_present(request.headers),
         token_scheme=token_scheme,
     )
     request.state.brain_auth = context
