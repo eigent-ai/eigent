@@ -61,6 +61,7 @@ from app.auth.local_control import (
     desktop_brain,
 )
 from app.auth.providers import BRAIN_AUTH_PROVIDER_ENV, create_auth_provider
+from app.auth.request_owner import act_for_caller
 
 logger = logging.getLogger("brain_access")
 
@@ -131,6 +132,8 @@ def _token_matches(presented: str | None, expected: str) -> bool:
 
 class AccessTokenAuth(IAuthProvider):
     """Resolve the single local user of a Brain that uses an access token."""
+
+    identifies_callers = False
 
     def __init__(self, token: str) -> None:
         self._token = token
@@ -292,6 +295,9 @@ class BrainAccessGuardMiddleware:
             }
             refusal = None
         if refusal is None:
+            identity = (scope.get("state") or {}).get(VERIFIED_IDENTITY_STATE)
+            if identity and access.provider.identifies_callers:
+                scope, receive = await act_for_caller(scope, receive, identity)
             await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":

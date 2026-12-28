@@ -124,6 +124,10 @@ uv run python main.py
 - **Keys.** The Brain reads the keys again every five minutes, and at once
   when a token names a key it does not know, so keys can be replaced without
   a restart. Give it one of the file and the address, not both.
+- **Whose data.** A request works on the files and settings of the person
+  its token names. The `email` and `user_id` that a request carries, in the
+  query or in a JSON body, and the `X-User-ID` header are replaced with that
+  person. A `channel` in the token replaces `X-Channel`.
 - **Shared token.** `EIGENT_BRAIN_ACCESS_TOKEN` is not used while a provider
   is set, and file links need the signed token too.
 - **Starting.** With a setting that cannot be used, the Brain does not start.
