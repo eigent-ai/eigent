@@ -19,6 +19,9 @@ from app.component.command import bun
 from app.component.environment import env, env_or_fail
 from app.service.task import Agents
 
+# npm package, at an exact version, that serves Gmail.
+GMAIL_MCP_PACKAGE = "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"
+
 
 class GoogleGmailMCPToolkit(BaseToolkit, AbstractToolkit):
     agent_name: str = Agents.social_media_agent
@@ -41,7 +44,7 @@ class GoogleGmailMCPToolkit(BaseToolkit, AbstractToolkit):
                         "args": [
                             "x",
                             "-y",
-                            "@gongrzhe/server-gmail-autoauth-mcp",
+                            GMAIL_MCP_PACKAGE,
                         ],
                         "env": {
                             "GMAIL_CREDENTIALS_PATH": credentials_path,

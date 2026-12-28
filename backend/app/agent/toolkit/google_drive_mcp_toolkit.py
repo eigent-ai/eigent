@@ -19,9 +19,12 @@ from camel.toolkits import (
 from camel.toolkits.function_tool import FunctionTool
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
-from app.component.command import bun
 from app.component.environment import env
 from app.service.task import Agents
+
+# npm package, at an exact version, that serves Google Drive. It is deprecated
+# upstream and this is its last release.
+GDRIVE_MCP_PACKAGE = "@modelcontextprotocol/server-gdrive@2025.1.14"
 
 
 class GoogleDriveMCPToolkit(BaseGoogleDriveMCPToolkit, AbstractToolkit):
@@ -35,22 +38,18 @@ class GoogleDriveMCPToolkit(BaseGoogleDriveMCPToolkit, AbstractToolkit):
         input_env: dict[str, str] | None = None,
     ) -> None:
         self.api_task_id = api_task_id
-        super().__init__(timeout, credentials_path)
         credentials_path = credentials_path or env("GDRIVE_CREDENTIALS_PATH")
-        self._mcp_toolkit = MCPToolkit(
+        # The base class starts the package without a version. Start the same
+        # server, with the same command and environment, at a fixed version.
+        # `input_env` is accepted for callers; the server never received it.
+        MCPToolkit.__init__(
+            self,
             config_dict={
                 "mcpServers": {
                     "gdrive": {
-                        "command": bun(),
-                        "args": [
-                            "x",
-                            "-y",
-                            "@modelcontextprotocol/server-gdrive",
-                        ],
-                        "env": {
-                            "GDRIVE_CREDENTIALS_PATH": credentials_path,
-                            **(input_env or {}),
-                        },
+                        "command": "npx",
+                        "args": ["-y", GDRIVE_MCP_PACKAGE],
+                        "env": {"GDRIVE_CREDENTIALS_PATH": credentials_path},
                     }
                 }
             },
