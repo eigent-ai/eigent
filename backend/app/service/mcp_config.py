@@ -16,10 +16,12 @@ import json
 import logging
 from pathlib import Path
 
+from app.file_access.path_resolver import get_path_resolver
+
 logger = logging.getLogger("mcp_config")
 
-MCP_CONFIG_DIR = Path.home() / ".eigent"
-MCP_CONFIG_PATH = MCP_CONFIG_DIR / "mcp.json"
+MCP_CONFIG_PATH = get_path_resolver().mcp_config_path()
+MCP_CONFIG_DIR = MCP_CONFIG_PATH.parent
 
 
 def _normalize_args(args) -> list[str]:

@@ -27,11 +27,13 @@ from typing import TypedDict
 import yaml
 from camel.toolkits.skill_toolkit import SkillToolkit as BaseSkillToolkit
 
+from app.file_access.path_resolver import (
+    SKILL_CONFIG_FILENAME,
+    get_path_resolver,
+)
 from app.service.skill_config_service import canonical_skill_config_user_id
 
 logger = logging.getLogger(__name__)
-
-SKILL_CONFIG_FILENAME = "skills-config.json"
 
 
 class SkillScopeConfig(TypedDict, total=False):
@@ -57,10 +59,10 @@ def _get_user_config_path(user_id: str | None = None) -> Path:
     if user_id:
         # User-specific config: ~/.eigent/user_<id>/skills-config.json
         user_key = canonical_skill_config_user_id(user_id)
-        return Path.home() / ".eigent" / user_key / SKILL_CONFIG_FILENAME
+        return get_path_resolver().skill_config_path(user_key)
     else:
         # Legacy global config: ~/.eigent/skills-config.json
-        return Path.home() / ".eigent" / SKILL_CONFIG_FILENAME
+        return get_path_resolver().skill_config_path(None)
 
 
 def _load_skill_config(config_path: Path) -> dict[str, SkillEntryConfig]:
@@ -385,21 +387,7 @@ class SkillToolkit(BaseSkillToolkit):
         Returns:
             List of (scope, path) tuples in priority order
         """
-        roots: list[tuple[str, Path]] = []
-
-        # 1. Repo scope - project-specific skills (highest priority)
-        roots.append(("repo", self.working_directory / "skills"))
-        roots.append(("repo", self.working_directory / ".eigent" / "skills"))
-        roots.append(("repo", self.working_directory / ".camel" / "skills"))
-        roots.append(("repo", self.working_directory / ".agents" / "skills"))
-
-        # 2. User scope - user-level skills
-        roots.append(("user", Path.home() / ".eigent" / "skills"))
-        roots.append(("user", Path.home() / ".camel" / "skills"))
-        roots.append(("user", Path.home() / ".config" / "camel" / "skills"))
-
-        # 3. System scope - system-wide skills (lowest priority)
-        roots.append(("system", Path("/etc/camel/skills")))
+        roots = get_path_resolver().skill_search_roots(self.working_directory)
 
         logger.debug(
             f"Skill roots configured for {self.agent_name}: {len(roots)} paths"

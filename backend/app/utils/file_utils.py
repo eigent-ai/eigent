@@ -429,7 +429,7 @@ def sync_eigent_skills_to_project(working_directory: str) -> None:
     Copy skills from ~/.eigent/skills into the project's .eigent/skills
     so the agent can load and execute them from the project working directory.
     """
-    src = Path.home() / ".eigent" / "skills"
+    src = get_path_resolver().skills_root()
     dst = Path(working_directory) / ".eigent" / "skills"
     if not src.is_dir():
         return
