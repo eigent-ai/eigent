@@ -21,7 +21,10 @@ from camel.toolkits.mcp_toolkit import MCPToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
-from app.file_access.path_resolver import get_path_resolver
+from app.file_access.path_resolver import (
+    current_path_scope,
+    get_path_resolver,
+)
 
 logger = logging.getLogger("notion_mcp_toolkit")
 
@@ -80,7 +83,11 @@ class NotionMCPToolkit(MCPToolkit, AbstractToolkit):
                     "env": {
                         "MCP_REMOTE_CONFIG_DIR": env(
                             "MCP_REMOTE_CONFIG_DIR",
-                            str(get_path_resolver().mcp_auth_root()),
+                            str(
+                                get_path_resolver().mcp_auth_root(
+                                    current_path_scope()
+                                )
+                            ),
                         ),
                     },
                 }

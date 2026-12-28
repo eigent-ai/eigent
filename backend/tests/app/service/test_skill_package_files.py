@@ -23,7 +23,7 @@ from app.service import skill_service
 def skills_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "skills"
     root.mkdir()
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", root)
+    monkeypatch.setattr(skill_service, "skills_root", lambda scope=None: root)
     return root
 
 

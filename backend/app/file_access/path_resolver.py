@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -305,6 +306,52 @@ class PathResolver:
 
         return self.app_data_root() / "skills"
 
+    def personal_skill_roots(
+        self, scope: PathScope | None = None
+    ) -> list[Path]:
+        """Every folder that holds a person's own Skills."""
+
+        home = self.home()
+        return [
+            self.skills_root(scope),
+            home / ".camel" / "skills",
+            home / ".config" / "camel" / "skills",
+        ]
+
+    def system_skill_roots(self) -> list[Path]:
+        """Skills installed for everyone on this computer."""
+
+        return [Path("/etc/camel/skills")]
+
+    def space_settings_root(
+        self, space_folder: Path, scope: PathScope | None = None
+    ) -> Path:
+        """Settings that belong to a Space, kept inside its folder."""
+
+        return space_folder / APP_DATA_DIR_NAME
+
+    def space_skill_roots(
+        self, space_folder: Path, scope: PathScope | None = None
+    ) -> list[Path]:
+        """The Skills of a Space: shared by everyone who works in it."""
+
+        return [
+            space_folder / "skills",
+            self.space_settings_root(space_folder, scope) / "skills",
+            space_folder / ".camel" / "skills",
+            space_folder / ".agents" / "skills",
+        ]
+
+    def space_skill_config_path(
+        self, space_folder: Path, scope: PathScope | None = None
+    ) -> Path:
+        """Which Skills are on in a Space."""
+
+        return (
+            self.space_settings_root(space_folder, scope)
+            / SKILL_CONFIG_FILENAME
+        )
+
     def skill_search_roots(
         self,
         working_directory: Path,
@@ -312,20 +359,17 @@ class PathResolver:
     ) -> list[tuple[str, Path]]:
         """Where an agent looks for Skills, most specific first.
 
-        ``repo`` folders are inside the folder the Task works in, ``user``
-        folders belong to the person, ``system`` folders to the computer.
+        ``repo`` folders belong to the Space the Task works in, ``user``
+        folders to the person, ``system`` folders to the computer.
         """
 
-        home = self.home()
         return [
-            ("repo", working_directory / "skills"),
-            ("repo", working_directory / APP_DATA_DIR_NAME / "skills"),
-            ("repo", working_directory / ".camel" / "skills"),
-            ("repo", working_directory / ".agents" / "skills"),
-            ("user", self.skills_root(scope)),
-            ("user", home / ".camel" / "skills"),
-            ("user", home / ".config" / "camel" / "skills"),
-            ("system", Path("/etc/camel/skills")),
+            *(
+                ("repo", root)
+                for root in self.space_skill_roots(working_directory, scope)
+            ),
+            *(("user", root) for root in self.personal_skill_roots(scope)),
+            *(("system", root) for root in self.system_skill_roots()),
         ]
 
     def skill_config_root(self, scope: PathScope | None = None) -> Path:
@@ -417,6 +461,46 @@ class PathResolver:
         """Where a tool saves a file when no Task folder is set."""
 
         return self.home() / "Downloads"
+
+
+_current_scope: ContextVar[PathScope | None] = ContextVar(
+    "eigent_path_scope", default=None
+)
+
+
+def current_path_scope() -> PathScope:
+    """Who and what the running code works for.
+
+    The scope set with :func:`path_scope`; otherwise the Run that is running
+    (its account, Space, Session and Task); otherwise nobody in particular.
+    """
+
+    scope = _current_scope.get()
+    if scope is not None:
+        return scope
+    from app.run_context import get_current_run_context
+
+    context = get_current_run_context()
+    if context is None:
+        return PathScope()
+    return PathScope(
+        email=context.email,
+        user_id=context.user_id,
+        space_id=context.space_id,
+        project_id=context.project_id,
+        task_id=context.run_id,
+    )
+
+
+@contextmanager
+def path_scope(scope: PathScope) -> Iterator[PathScope]:
+    """Resolve folders for ``scope`` while the block runs."""
+
+    token = _current_scope.set(scope)
+    try:
+        yield scope
+    finally:
+        _current_scope.reset(token)
 
 
 def settings_root() -> Path:

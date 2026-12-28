@@ -28,7 +28,10 @@ from app.agent.toolkit.google_calendar_toolkit import GoogleCalendarToolkit
 from app.agent.toolkit.linkedin_toolkit import LinkedInToolkit
 from app.agent.toolkit.notion_mcp_toolkit import NotionMCPToolkit
 from app.auth import require_local_control_if_configured
-from app.file_access.path_resolver import get_path_resolver
+from app.file_access.path_resolver import (
+    current_path_scope,
+    get_path_resolver,
+)
 from app.utils.browser_launcher import (
     DEFAULT_CDP_PORT,
     _is_cdp_available,
@@ -649,7 +652,9 @@ async def uninstall_tool(tool: str):
             ).hexdigest()
 
             # Find and remove Notion-specific auth files
-            mcp_auth_dir = str(get_path_resolver().mcp_auth_root())
+            mcp_auth_dir = str(
+                get_path_resolver().mcp_auth_root(current_path_scope())
+            )
             deleted_files = []
 
             if os.path.exists(mcp_auth_dir):

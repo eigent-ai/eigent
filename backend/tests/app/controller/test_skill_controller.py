@@ -31,7 +31,9 @@ def skill_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     (package / "scripts" / "collect.py").write_text(
         "print('ok')", encoding="utf-8"
     )
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", skills_root)
+    monkeypatch.setattr(
+        skill_service, "skills_root", lambda scope=None: skills_root
+    )
 
     app = FastAPI()
     app.include_router(skill_controller.router)

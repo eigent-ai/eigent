@@ -28,7 +28,7 @@ import yaml
 from camel.toolkits.skill_toolkit import SkillToolkit as BaseSkillToolkit
 
 from app.file_access.path_resolver import (
-    SKILL_CONFIG_FILENAME,
+    current_path_scope,
     get_path_resolver,
 )
 from app.service.skill_config_service import canonical_skill_config_user_id
@@ -59,10 +59,14 @@ def _get_user_config_path(user_id: str | None = None) -> Path:
     if user_id:
         # User-specific config: ~/.eigent/user_<id>/skills-config.json
         user_key = canonical_skill_config_user_id(user_id)
-        return get_path_resolver().skill_config_path(user_key)
+        return get_path_resolver().skill_config_path(
+            user_key, current_path_scope()
+        )
     else:
         # Legacy global config: ~/.eigent/skills-config.json
-        return get_path_resolver().skill_config_path(None)
+        return get_path_resolver().skill_config_path(
+            None, current_path_scope()
+        )
 
 
 def _load_skill_config(config_path: Path) -> dict[str, SkillEntryConfig]:
@@ -109,7 +113,9 @@ def _get_merged_skill_config(
     )
 
     # Load project-level config (overrides user config)
-    project_config_path = wd / ".eigent" / SKILL_CONFIG_FILENAME
+    project_config_path = get_path_resolver().space_skill_config_path(
+        wd, current_path_scope()
+    )
     project_config = _load_skill_config(project_config_path)
     if project_config:
         logger.debug(
@@ -387,7 +393,9 @@ class SkillToolkit(BaseSkillToolkit):
         Returns:
             List of (scope, path) tuples in priority order
         """
-        roots = get_path_resolver().skill_search_roots(self.working_directory)
+        roots = get_path_resolver().skill_search_roots(
+            self.working_directory, current_path_scope()
+        )
 
         logger.debug(
             f"Skill roots configured for {self.agent_name}: {len(roots)} paths"
