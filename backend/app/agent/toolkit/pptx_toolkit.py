@@ -12,12 +12,12 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import os
 
 from camel.toolkits import PPTXToolkit as BasePPTXToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.service.task import (
     ActionWriteFileData,
     Agents,
@@ -48,7 +48,7 @@ class PPTXToolkit(BasePPTXToolkit, AbstractToolkit):
         self.api_task_id = api_task_id
         if working_directory is None:
             working_directory = env(
-                "file_save_path", os.path.expanduser("~/Downloads")
+                "file_save_path", str(get_path_resolver().downloads_root())
             )
         super().__init__(working_directory, timeout)
 

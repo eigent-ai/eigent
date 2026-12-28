@@ -44,16 +44,6 @@ RESOLVER = "file_access/path_resolver.py"
 # has. Lower a number when you move one; remove the line at zero.
 NOT_YET_MOVED: dict[str, int] = {
     "agent/factory/toolkit_assembler.py": 1,
-    "agent/toolkit/audio_analysis_toolkit.py": 1,
-    "agent/toolkit/excel_toolkit.py": 1,
-    "agent/toolkit/file_write_toolkit.py": 1,
-    "agent/toolkit/hybrid_browser_python_toolkit.py": 1,
-    "agent/toolkit/pptx_toolkit.py": 1,
-    "agent/toolkit/pyautogui_toolkit.py": 1,
-    "agent/toolkit/rag_toolkit.py": 1,
-    "agent/toolkit/screenshot_toolkit.py": 1,
-    "agent/toolkit/video_analysis_toolkit.py": 1,
-    "agent/toolkit/video_download_toolkit.py": 1,
     "auth/cli_access.py": 2,
     "hands/capabilities.py": 6,
     "hands/environment_hands.py": 2,
