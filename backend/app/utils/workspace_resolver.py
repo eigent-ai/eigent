@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
+from app.file_access.storage import get_storage_provider, session_folders
 from app.model.chat import Chat
 from app.router_layer.hands_resolver import get_environment_hands
 from app.utils.workspace_paths import (
@@ -869,8 +870,10 @@ class WorkspaceResolver:
         user_id: str | int | None = None,
     ) -> FrozenTaskDirectories:
         binding = self.store.get_binding(email, space_id, user_id)
+        space_folder: Path | None = None
         if binding and Path(binding.workspace_root).expanduser().is_dir():
             source_root = Path(binding.workspace_root).expanduser().resolve()
+            space_folder = source_root
             task_output = run_output_root(
                 email, space_id, project_id, task_id, user_id
             )
@@ -914,6 +917,30 @@ class WorkspaceResolver:
         conflict = space_folder_conflict(working_directory, email, user_id)
         if conflict is not None:
             raise SpaceFolderNotUsableError(conflict)
+
+        # The storage provider makes the folders ready and answers with the
+        # folders to work in. Local storage returns them as they are.
+        provider = get_storage_provider()
+        requested = session_folders(
+            email=email,
+            user_id=user_id,
+            space_id=space_id,
+            project_id=project_id,
+            task_id=task_id,
+            working_directory=working_directory,
+            task_output_root=task_output,
+            space_root=space_folder,
+        )
+        opened = provider.open_session(requested)
+        if opened.working_directory != working_directory:
+            conflict = space_folder_conflict(
+                opened.working_directory, email, user_id
+            )
+            if conflict is not None:
+                provider.close_session(opened)
+                raise SpaceFolderNotUsableError(conflict)
+        working_directory = opened.working_directory
+        task_output = opened.task_output_root
 
         working_directory.mkdir(parents=True, exist_ok=True)
         task_output.mkdir(parents=True, exist_ok=True)

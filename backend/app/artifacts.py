@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.file_access.storage import get_storage_provider, session_folders
 from app.run_context import get_current_run_context
 from app.run_journal.models import CommittedRunEvent, RunEventDraft, RunRecord
 from app.run_journal.semantic_events import semantic_event_fields
@@ -916,7 +917,33 @@ def finalize_run_artifacts(
             "Failed to cache finalized Artifact manifest",
             extra={"run_id": run.run_id},
         )
+    _close_task_folders(email or "", snapshot)
     return manifest
+
+
+def _close_task_folders(email: str, snapshot: TaskSnapshot) -> None:
+    """The Run stopped working in its folders: tell the storage provider."""
+
+    try:
+        get_storage_provider().close_session(
+            session_folders(
+                email=email,
+                user_id=snapshot.user_id,
+                space_id=getattr(snapshot, "space_id", None),
+                project_id=snapshot.project_id,
+                task_id=snapshot.task_id,
+                working_directory=snapshot.working_directory,
+                task_output_root=snapshot.task_output_root,
+                binding_source=getattr(snapshot, "binding_source", None),
+                workdir_mode=getattr(snapshot, "workdir_mode", None),
+            )
+        )
+    except Exception:
+        # Storage clean-up must not change how the Run ends.
+        logger.exception(
+            "Failed to close the Run's folders",
+            extra={"run_id": snapshot.task_id},
+        )
 
 
 def finalize_recoverable_run_artifacts(
