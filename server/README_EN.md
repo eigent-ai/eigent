@@ -45,6 +45,13 @@ Note: All the above data is stored in the local PostgreSQL volume in Docker (see
 cd server
 # Copy .env.example to .env(or create .env according to .env.example)
 cp .env.example .env
+# Generate a random value (or: openssl rand -hex 32)
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Set the value as `secret_key` in `.env`, then start the containers:
+
+```bash
 # Environment variables from .env are automatically passed to Docker images
 docker-compose up --build -d
 ```
@@ -53,6 +60,8 @@ docker-compose up --build -d
 
 - Database migrations are automatically run by Alembic on container startup
 - All environment variables defined in `.env` are passed to the Docker images
+- `secret_key` signs sign-in tokens. It must be at least 32 characters and different for every server, and the API does not start without it. If the API container keeps restarting, check `docker logs eigent_api`
+- After changing `secret_key`, run `docker-compose up -d` again. Everyone has to sign in again
 
 2. Start Frontend (Local Mode)
 
