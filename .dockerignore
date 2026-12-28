@@ -50,6 +50,10 @@ yarn-error.log*
 .env.development.local
 .env.test.local
 .env.production.local
+# These patterns match only the context root. server/.env holds the server's
+# own secrets and LOCAL_SINGLE_USER_MODE; Compose passes it at run time with
+# env_file, so a copy in the image would keep old values after .env changes.
+server/.env
 
 # Electron / desktop build artifacts not needed in runtime images.
 out
