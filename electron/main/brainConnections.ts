@@ -26,7 +26,8 @@
  *         "id": "office",
  *         "name": "Office server",
  *         "url": "https://eigent.example",
- *         "tokenEnv": "EIGENT_OFFICE_TOKEN"
+ *         "tokenEnv": "EIGENT_OFFICE_TOKEN",
+ *         "spaces": ["<id of a Space that runs there>"]
  *       }
  *     ]
  *   }
@@ -57,6 +58,8 @@ export interface BrainConnectionSetting {
   tokenEnv?: string;
   tokenFile?: string;
   sendAccount: boolean;
+  /** Ids of the Spaces that use this connection. */
+  spaces: string[];
 }
 
 /** What the app's window may know about a connection: no token. */
@@ -65,6 +68,7 @@ export interface BrainConnectionInfo {
   name?: string;
   url: string;
   sendAccount: boolean;
+  spaces: string[];
 }
 
 export interface BrainConnectionSettings {
@@ -76,6 +80,7 @@ export interface BrainConnectionSettings {
 const CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_CONNECTIONS = 32;
+const MAX_SPACES = 256;
 
 export function brainConnectionsFile(home: string = os.homedir()): string {
   return path.join(home, '.eigent', 'connections.json');
@@ -161,6 +166,16 @@ export function parseBrainConnectionSettings(
       url,
       ...(tokenEnv ? { tokenEnv } : { tokenFile }),
       sendAccount: item.sendAccount === true,
+      spaces: Array.isArray(item.spaces)
+        ? [
+            ...new Set(
+              item.spaces
+                .filter((space): space is string => typeof space === 'string')
+                .map((space) => space.trim())
+                .filter((space) => space && space.length <= 128)
+            ),
+          ].slice(0, MAX_SPACES)
+        : [],
     });
   }
   if (entries.length > MAX_CONNECTIONS) {
@@ -207,11 +222,12 @@ export function listBrainConnectionInfo(
   sources: BrainConnectionSources
 ): BrainConnectionInfo[] {
   return loadBrainConnectionSettings(sources).connections.map(
-    ({ id, name, url, sendAccount }) => ({
+    ({ id, name, url, sendAccount, spaces }) => ({
       id,
       ...(name ? { name } : {}),
       url,
       sendAccount,
+      spaces,
     })
   );
 }
