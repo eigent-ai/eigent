@@ -45,6 +45,13 @@
 cd server
 # 复制 .env.example 为 .env(或者按照.env.example的格式创建.env)
 cp .env.example .env
+# 生成一个随机值（或使用：openssl rand -hex 32）
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+在 `.env` 中将该值设置为 `secret_key`，然后启动容器：
+
+```bash
 # .env 中的环境变量会自动传递给 Docker 镜像
 docker-compose up --build -d
 ```
@@ -53,6 +60,8 @@ docker-compose up --build -d
 
 - 数据库迁移由 Alembic 在容器启动时自动执行
 - `.env` 中定义的所有环境变量都会自动传递给 Docker 镜像
+- `secret_key` 用于签发登录令牌，长度至少 32 个字符，每台服务器都应使用不同的值；未设置时 API 不会启动。如果 API 容器不断重启，请查看 `docker logs eigent_api`
+- 修改 `secret_key` 后，请重新运行 `docker-compose up -d`，所有用户都需要重新登录
 
 2. 启动前端（本地模式）
 

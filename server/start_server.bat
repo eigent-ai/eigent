@@ -14,7 +14,7 @@ if not exist "pyproject.toml" (
 )
 
 :: Check if uv is installed
-echo [1/5] Checking if uv is installed...
+echo [1/6] Checking if uv is installed...
 uv --version >nul 2>&1
 if %errorlevel% neq 0 (
     echo uv is not installed, attempting to install...
@@ -45,7 +45,7 @@ if %errorlevel% neq 0 (
 )
 
 :: Install project dependencies
-echo [2/5] Installing project dependencies...
+echo [2/6] Installing project dependencies...
 uv sync
 if %errorlevel% neq 0 (
     echo Dependency installation failed
@@ -54,8 +54,17 @@ if %errorlevel% neq 0 (
 )
 echo Dependencies installed successfully
 
+:: Check secret_key, and generate one when it is empty
+echo [3/6] Checking secret_key...
+uv run python scripts/prepare_secret_key.py
+if %errorlevel% neq 0 (
+    echo Please fix secret_key and run this script again
+    pause
+    exit /b 1
+)
+
 :: Execute babel internationalization
-echo [3/5] Executing babel internationalization...
+echo [4/6] Executing babel internationalization...
 uv run pybabel extract -F babel.cfg -o messages.pot .
 if %errorlevel% neq 0 (
     echo babel extract failed
@@ -92,7 +101,7 @@ if %errorlevel% neq 0 (
 echo babel processing completed
 
 :: Execute alembic database migration
-echo [4/5] Executing alembic database migration...
+echo [5/6] Executing alembic database migration...
 uv run alembic upgrade head
 if %errorlevel% neq 0 (
     echo alembic migration failed
@@ -103,7 +112,7 @@ if %errorlevel% neq 0 (
 echo alembic migration completed
 
 :: Start service
-echo [5/5] Starting FastAPI service...
+echo [6/6] Starting FastAPI service...
 echo Service will start at http://localhost:3001
 echo Press Ctrl+C to stop the service
 echo ========================================

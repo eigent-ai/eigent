@@ -38,8 +38,18 @@ Nota: Todos os dados acima são armazenados no volume PostgreSQL local no Docker
 cd server
 # Copie .env.example para .env (ou crie .env de acordo com .env.example)
 cp .env.example .env
+# Gere um valor aleatório (ou: openssl rand -hex 32)
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Defina o valor como `secret_key` no `.env` e inicie os contêineres:
+
+```bash
 docker compose up -d
 ```
+
+- `secret_key` assina os tokens de login. Deve ter pelo menos 32 caracteres e ser diferente em cada servidor, e a API não inicia sem ela. Se o contêiner da API ficar reiniciando, consulte `docker logs eigent_api`
+- Depois de alterar `secret_key`, execute `docker compose up -d` novamente. Todos precisarão entrar de novo
 
 2. Inicie o Frontend (Modo Local)
 
