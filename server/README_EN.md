@@ -64,6 +64,8 @@ VITE_USE_LOCAL_PROXY=true
 VITE_PROXY_URL=http://localhost:3001
 ```
 
+- Local mode also needs `LOCAL_SINGLE_USER_MODE=true` in `server/.env`. It is off by default. After changing it, run `docker-compose up -d` again so the containers pick it up. Keep it off on any server other people can reach.
+
 - Start the frontend application:
 
 ```bash
