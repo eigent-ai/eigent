@@ -467,7 +467,9 @@ async def install_tool(tool: str):
                         result["warning"] = token_warning
                     return result
                 except Exception as e:
-                    logger.warning(f"LinkedIn token may be invalid: {e}")
+                    logger.warning(
+                        f"LinkedIn token may be invalid: {e}", exc_info=True
+                    )
                     # Token exists but may be expired/invalid
                     return {
                         "success": False,
@@ -812,7 +814,9 @@ async def save_linkedin_token(token_request: LinkedInTokenRequest):
                     "profile": profile if "error" not in profile else None,
                 }
             except Exception as e:
-                logger.warning(f"Token saved but verification failed: {e}")
+                logger.warning(
+                    f"Token saved but verification failed: {e}", exc_info=True
+                )
                 return {
                     "success": True,
                     "message": "LinkedIn token saved (verification pending)",
