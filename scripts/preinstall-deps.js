@@ -50,6 +50,10 @@ const MINGIT_X64_URL =
 const MINGIT_X64_SHA256 =
   'f48e2d2dc74a24454adc6d8fd0ac25bf9c2386f19cfb06202b9465aaad4f9f05';
 
+// Bun version bundled with the app. Keep it in sync with the "Install bun" step
+// in .github/workflows/{build,build-view,pre-build,pre-build-view}.yml.
+const BUN_VERSION = '1.4.5';
+
 // Terminal base packages - keep in sync with electron/main/utils/process.ts
 const TERMINAL_BASE_PACKAGES = [
   'pandas',
@@ -319,10 +323,23 @@ function getBunUrls(platform, arch) {
   const filename = `bun-${platform}-${arch}.zip`;
   return [
     {
-      url: `https://github.com/oven-sh/bun/releases/latest/download/${filename}`,
+      url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${filename}`,
       name: 'GitHub',
     },
   ];
+}
+
+/**
+ * Check that an existing bun is the version we bundle
+ */
+function isPinnedBun(bunPath) {
+  const version = execSync(`"${bunPath}" --version`, {
+    encoding: 'utf-8',
+    stdio: 'pipe',
+  }).trim();
+  if (version === BUN_VERSION) return true;
+  console.log(`   Skipping bun ${version} at ${bunPath}, need ${BUN_VERSION}`);
+  return false;
 }
 
 /**
@@ -683,18 +700,19 @@ async function installBun() {
   const bunPath = path.join(BIN_DIR, platform === 'win32' ? 'bun.exe' : 'bun');
 
   if (fs.existsSync(bunPath)) {
-    // Verify the binary actually works (correct architecture)
+    // Verify the binary actually works (correct architecture and version)
     try {
-      execSync(`"${bunPath}" --version`, { stdio: 'pipe' });
-      console.log('✅ bun already installed');
-      return bunPath;
+      if (isPinnedBun(bunPath)) {
+        console.log('✅ bun already installed');
+        return bunPath;
+      }
     } catch (e) {
       console.error(`Error verifying bun binary: ${e}`);
       console.log(
         '⚠️  Existing bun binary is invalid or wrong architecture, removing...'
       );
-      fs.unlinkSync(bunPath);
     }
+    fs.unlinkSync(bunPath);
   }
 
   // Check manual path
@@ -721,7 +739,11 @@ async function installBun() {
       .filter((p) => p && !p.includes('INFO:'));
 
     for (const systemBunPath of paths) {
-      if (systemBunPath && fs.existsSync(systemBunPath)) {
+      if (
+        systemBunPath &&
+        fs.existsSync(systemBunPath) &&
+        isPinnedBun(systemBunPath)
+      ) {
         console.log(`📋 Using system bun: ${systemBunPath}`);
         fs.copyFileSync(systemBunPath, bunPath);
         if (platform !== 'win32') {
@@ -750,7 +772,7 @@ async function installBun() {
       ];
 
       for (const commonPath of commonPaths) {
-        if (fs.existsSync(commonPath)) {
+        if (fs.existsSync(commonPath) && isPinnedBun(commonPath)) {
           console.log(`📋 Using bun from common path: ${commonPath}`);
           fs.copyFileSync(commonPath, bunPath);
           return bunPath;
