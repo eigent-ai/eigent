@@ -14,13 +14,18 @@
 
 import json
 import logging
-import re
-from pathlib import Path
+from dataclasses import replace
 from typing import Any, Literal
 
 from camel.types import ModelType, RoleType
 from pydantic import BaseModel, Field, field_validator
 
+from app.file_access.path_resolver import (
+    PathScope,
+    get_path_resolver,
+    owner_key,
+    sanitize_email,
+)
 from app.model.enums import DEFAULT_SUMMARY_PROMPT, Status  # noqa: F401
 from app.model.local_model_configuration import ModelCredentialReference
 from app.model.model_platform import (
@@ -29,7 +34,6 @@ from app.model.model_platform import (
 )
 from app.model.session_model import SessionModelSelection
 from app.remote_sub_agent.config import RemoteSubAgentConfig
-from app.utils.workspace_paths import task_dir_name
 from app.workspace_config import ThinkingEffort, normalize_thinking_effort
 from app.workspace_config.models import WorkspaceModelSelection
 
@@ -174,26 +178,18 @@ class Chat(BaseModel):
         Prefer the canonical user-id-owned directory (`user_<id>`) and migrate
         the previous email-local-part config into it when possible.
         """
-        legacy_user_id = re.sub(
-            r'[\\/*?:"<>|\s]', "_", self.email.split("@")[0]
-        ).strip(".")
-        if self.user_id is not None and str(self.user_id).strip():
-            sanitized_user_id = re.sub(
-                r'[\\/*?:"<>|\s]', "_", str(self.user_id)
-            ).strip(".")
-            if sanitized_user_id:
-                user_id = f"user_{sanitized_user_id}"
-                try:
-                    from app.service.skill_config_service import (
-                        migrate_legacy_skill_config,
-                    )
+        legacy_user_id = sanitize_email(self.email)
+        user_id = owner_key("", self.user_id)
+        if user_id:
+            try:
+                from app.service.skill_config_service import (
+                    migrate_legacy_skill_config,
+                )
 
-                    migrate_legacy_skill_config(user_id, legacy_user_id)
-                except Exception as e:
-                    logger.warning(
-                        "Failed to migrate legacy skills config: %s", e
-                    )
-                return user_id
+                migrate_legacy_skill_config(user_id, legacy_user_id)
+            except Exception as e:
+                logger.warning("Failed to migrate legacy skills config: %s", e)
+            return user_id
         return legacy_user_id or None
 
     def get_bun_env(self) -> dict[str, str]:
@@ -220,33 +216,20 @@ class Chat(BaseModel):
         )
 
     def file_save_path(self, path: str | None = None):
-        legacy_owner_key = re.sub(
-            r'[\\/*?:"<>|\s]', "_", self.email.split("@")[0]
-        ).strip(".")
-        if self.user_id is not None and str(self.user_id).strip():
-            owner_key = "user_" + re.sub(
-                r'[\\/*?:"<>|\s]', "_", str(self.user_id)
-            ).strip(".")
-        else:
-            owner_key = legacy_owner_key
-        run_id = self.run_id or self.task_id
-        # Use project-based structure: project_{project_id}/task_{task_id}
-        project_base = (
-            Path.home()
-            / "eigent"
-            / owner_key
-            / f"project_{self.project_id}"
-            / task_dir_name(run_id)
+        resolver = get_path_resolver()
+        scope = PathScope(
+            email=self.email,
+            user_id=self.user_id,
+            project_id=self.project_id,
+            task_id=self.run_id or self.task_id,
         )
-        legacy_project_base = (
-            Path.home()
-            / "eigent"
-            / legacy_owner_key
-            / f"project_{self.project_id}"
-            / task_dir_name(run_id)
+        # Use project-based structure: project_{project_id}/task_{task_id}
+        project_base = resolver.new_task_files_root(scope)
+        legacy_project_base = resolver.new_task_files_root(
+            replace(scope, user_id=None)
         )
         if (
-            owner_key != legacy_owner_key
+            project_base != legacy_project_base
             and not project_base.exists()
             and legacy_project_base.exists()
         ):

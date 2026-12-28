@@ -375,11 +375,6 @@ class PathResolver:
     # The Brain's own state on this computer
     # ------------------------------------------------------------------
 
-    def env_root(self) -> Path:
-        """Folder of the settings files (``.env``)."""
-
-        return self.app_data_root()
-
     def run_journal_path(self) -> Path:
         return self.app_data_root() / "run-journal.sqlite3"
 
@@ -421,6 +416,16 @@ class PathResolver:
         """Where a tool saves a file when no Task folder is set."""
 
         return self.home() / "Downloads"
+
+
+def settings_root() -> Path:
+    """Folder of the Brain's settings files (``.env``).
+
+    The settings are read before anything else is decided, so this folder is
+    always the single-user one and does not depend on the resolver in use.
+    """
+
+    return PathResolver().app_data_root()
 
 
 _resolver: PathResolver | None = None

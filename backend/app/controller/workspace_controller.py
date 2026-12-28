@@ -30,11 +30,7 @@ from app.run_journal import (
 )
 from app.service.task import get_task_lock_if_exists
 from app.utils.space_overlay_client import overlay_sync_failure_count
-from app.utils.workspace_paths import (
-    get_eigent_root,
-    runtime_owner_key,
-    sanitize_identity,
-)
+from app.utils.workspace_paths import scratch_space_root
 from app.utils.workspace_resolver import (
     _same_workspace_path,
     get_workspace_resolver,
@@ -206,12 +202,7 @@ def _effective_space_id(payload: WorkspaceBindRequest) -> str:
 def _scratch_space_root(
     email: str, space_id: str, user_id: str | int | None = None
 ) -> Path:
-    safe_space_id = sanitize_identity(space_id).removeprefix("space_")
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"space_{safe_space_id or 'scratch'}"
-    )
+    return scratch_space_root(email, space_id, user_id)
 
 
 def _content_repository_service() -> ContentRepositoryService:

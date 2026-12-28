@@ -36,11 +36,7 @@ from app.run_journal.semantic_events import semantic_event_fields
 from app.run_journal.store import SQLiteRunJournal
 from app.run_journal.transitions import RUN_ACTIVE_STATES, RUN_TERMINAL_STATES
 from app.utils.file_utils import list_files
-from app.utils.workspace_paths import (
-    get_eigent_root,
-    runtime_owner_key,
-    sanitize_identity,
-)
+from app.utils.workspace_paths import scratch_space_root
 from app.utils.workspace_resolver import TaskSnapshot, get_workspace_resolver
 from app.workspace_git.backend import (
     WORKSPACE_PATH_LIMIT,
@@ -154,13 +150,8 @@ def _brain_owned_space_root(
     email: str,
     user_id: str | int | None,
 ) -> Path:
-    safe_space_id = sanitize_identity(
-        getattr(snapshot, "space_id", None)
-    ).removeprefix("space_")
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"space_{safe_space_id or 'scratch'}"
+    return scratch_space_root(
+        email, getattr(snapshot, "space_id", None), user_id
     ).resolve()
 
 

@@ -34,6 +34,7 @@ from app.file_access.path_resolver import (
     sanitize_email,
     sanitize_identity,
     set_path_resolver,
+    settings_root,
     task_dir_name,
     with_path_resolver,
 )
@@ -166,7 +167,6 @@ EXPECTED: dict[str, tuple[tuple, str, str]] = {
         r"C:\Users\Ann\.eigent\memory",
         "/Users/ann/.eigent/memory",
     ),
-    "env_root": ((), r"C:\Users\Ann\.eigent", "/Users/ann/.eigent"),
     "run_journal_path": (
         (),
         r"C:\Users\Ann\.eigent\run-journal.sqlite3",
@@ -387,6 +387,15 @@ def test_default_resolver_follows_the_home_folder(tmp_path, monkeypatch):
 
     (tmp_path / "eigent").mkdir()
     assert get_path_resolver().files_root() == tmp_path / "eigent"
+
+
+def test_settings_folder_does_not_follow_another_resolver(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    with with_path_resolver(_resolver(MAC_HOME)):
+        assert settings_root() == tmp_path / ".eigent"
 
 
 def test_another_resolver_is_used_only_while_it_is_set():
