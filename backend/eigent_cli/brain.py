@@ -34,6 +34,7 @@ from eigent_cli.client import (
     CLI_TOKEN_ENV,
     EXIT_FAILED,
     EXIT_UNREACHABLE,
+    AddressConnection,
     BrainClient,
     CliError,
     Connection,
@@ -66,7 +67,9 @@ def log_path() -> Path:
     return cli_dir() / "brain.log"
 
 
-def is_reachable(connection: Connection, *, timeout: float = 3.0) -> bool:
+def is_reachable(
+    connection: Connection | AddressConnection, *, timeout: float = 3.0
+) -> bool:
     try:
         with httpx.Client(trust_env=False) as client:
             response = client.send(connection.probe(timeout))
@@ -76,11 +79,13 @@ def is_reachable(connection: Connection, *, timeout: float = 3.0) -> bool:
     return True
 
 
-def find_running(url: str | None = None) -> Connection | None:
+def find_running(
+    url: str | None = None, *, token_file: str | None = None
+) -> Connection | AddressConnection | None:
     """The Eigent this CLI would talk to, if it answers."""
 
     try:
-        connection = resolve_connection(url)
+        connection = resolve_connection(url, token_file=token_file)
     except NoRunningEigent:
         return None
     if is_reachable(connection):

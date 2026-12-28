@@ -56,6 +56,24 @@ async def test_health_detail_prefers_configured_cdp_url(monkeypatch):
     is_cdp_available.assert_not_called()
 
 
+def test_health_states_the_brain_version_and_the_protocol_version(
+    monkeypatch,
+):
+    app = FastAPI()
+    app.include_router(health_controller.router)
+    monkeypatch.setattr(health_controller, "brain_version", lambda: "9.8.7")
+
+    body = TestClient(app).get("/health").json()
+
+    assert body == {
+        "status": "ok",
+        "service": "eigent",
+        "version": "9.8.7",
+        "protocol_version": 1,
+        "capabilities": None,
+    }
+
+
 def test_cli_proof_is_only_for_valid_local_challenges(monkeypatch):
     app = FastAPI()
     app.include_router(health_controller.router)

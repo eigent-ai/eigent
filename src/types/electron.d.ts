@@ -304,6 +304,18 @@ interface ElectronAPI {
   }>;
   getBackendPort: () => Promise<number | null>;
   getLocalControlCapability: () => Promise<string>;
+  /** Other Brains set up on this computer, without their tokens. */
+  listBrainConnections?: () => Promise<
+    Array<{
+      id: string;
+      name?: string;
+      url: string;
+      sendAccount: boolean;
+      spaces?: string[];
+    }>
+  >;
+  /** The access token of one of them, or an empty string. */
+  getBrainConnectionToken?: (id: string) => Promise<string>;
   /** Origins the main process relays event streams for, or null. */
   brainStreamRelayTarget?: () => Promise<
     import('@/shared/brainStreamRelay').BrainStreamRelayTarget | null

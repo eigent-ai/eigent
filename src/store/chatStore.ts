@@ -31,6 +31,10 @@ import type { AppHost } from '@/host/types';
 import { generateUniqueId, uploadLog } from '@/lib';
 import { isDisplayableOutputFile } from '@/lib/agentFileFilters';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import {
+  brainVersionMismatchMessage,
+  latestBrainVersionCheck,
+} from '@/lib/brainVersion';
 import { createBrowserPreviewHandoff } from '@/lib/browserPreviewHandoff';
 import { fetchConfiguredProviders } from '@/lib/configuredModels';
 import {
@@ -3230,20 +3234,32 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       if (!type || type === 'normal') {
         console.log('[startTask] Checking if backend is ready...');
         const isBackendReady = await waitForBackendReady(60000, 500);
+        // A backend that answers may still be too old or too new for this app.
+        const versionMismatch = isBackendReady
+          ? brainVersionMismatchMessage(latestBrainVersionCheck())
+          : null;
 
-        if (!isBackendReady) {
-          console.error('[startTask] Backend is not ready, cannot start task');
+        if (!isBackendReady || versionMismatch) {
+          console.error(
+            versionMismatch
+              ? '[startTask] Backend version does not match this app, cannot start task'
+              : '[startTask] Backend is not ready, cannot start task'
+          );
           // A task failure, not a launch failure — this can fire hours after
           // a successful launch and would otherwise skew launch-failure rate.
           recordTaskFailed({
-            error_type: 'backend_unavailable',
+            error_type: versionMismatch
+              ? 'backend_version_mismatch'
+              : 'backend_unavailable',
             session_mode: sessionModeForRequest,
           });
           const targetState = targetChatStore.getState();
-          const startupError = i18next.t('chat.backend-not-ready', {
-            defaultValue:
-              '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
-          });
+          const startupError =
+            versionMismatch ??
+            i18next.t('chat.backend-not-ready', {
+              defaultValue:
+                '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
+            });
           targetState.addMessages(newTaskId, {
             id: generateUniqueId(),
             role: 'agent',

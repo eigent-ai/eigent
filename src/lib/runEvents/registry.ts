@@ -24,6 +24,7 @@ import {
   RunStateReconciler,
   TERMINAL_RUN_EVENTS,
 } from '@/service/runStateReconciliation';
+import { getCurrentConnectionId } from '@/store/connectionStore';
 import { getProjectEventStore } from '@/store/projectEventStore';
 import { RunEventIngress } from './ingress';
 import {
@@ -48,6 +49,41 @@ const NEW_ATTEMPT_EVENTS = new Set([
   'run.attempt_created',
   'run.attempt_started',
 ]);
+
+/**
+ * How long a Run stream may stay silent. Brain sends a heartbeat every 15
+ * seconds, so a longer silence means the connection is dead without having
+ * closed, which happens on a network between two machines.
+ */
+export const RUN_STREAM_IDLE_TIMEOUT_MS = 45_000;
+
+/** Markers after which Brain ends the stream: nothing runs this Run there. */
+const RUNTIME_ENDED_MARKERS = new Set(['runtime_detached', 'runtime_error']);
+
+/** How one connection of a Run stream ended. */
+type StreamEnd = {
+  /** The failure the transport gave up on; undefined when it closed. */
+  transportError?: unknown;
+  /** A failure before anything was sent, e.g. the connection is not set up. */
+  refused?: unknown;
+  /** Frames of any kind received on this connection. */
+  frames: number;
+  runtimeEnded: boolean;
+  idle: boolean;
+};
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
 
 class RunEventStreamError extends Error {
   constructor(
@@ -158,85 +194,173 @@ export class RunEventIngressRegistry {
       });
     };
     this.active.set(runId, entry);
-    const promise = sseTransport({
-      url: `/runs/${encodeURIComponent(runId)}/stream?after_sequence=${lastSequence}`,
-      method: 'GET',
-      signal: controller.signal,
-      openWhenHidden: true,
-      async onopen(response) {
-        if (!isCurrent()) return;
-        const contentType = response.headers.get('content-type') || '';
-        if (!response.ok || !contentType.startsWith('text/event-stream')) {
-          throw new RunEventStreamError(
-            response.status,
-            `Run event stream returned HTTP ${response.status}`
-          );
-        }
-        openCount += 1;
-        caughtUp = false;
-        if (openCount > 1) {
-          replaying = true;
-          void reconciler.request();
-        }
-      },
-      async onmessage(message) {
-        if (!isCurrent()) return;
-        if (RUN_RECONCILIATION_MARKERS.has(message.event))
-          void reconciler.request();
-        if (message.event === 'replay_caught_up') {
-          replaying = false;
-          caughtUp = true;
-          runProjectionStore.completeResync(projectId);
-          // A stream (re)opened after its Run had already stopped, e.g. by an
-          // observer attaching late, has nothing left to deliver.
-          const status = runProjectionStore.getRun(projectId, runId)?.status;
-          if (stopped || (status && TERMINAL_RUN_STATUSES.has(status)))
-            closeAfterFinalRead();
-          return;
-        }
-        if (message.event !== 'run_event') return;
-        const raw = JSON.parse(message.data);
-        ingress.ingest(raw, replaying ? 'reconnect_catch_up' : 'live');
+    // The stream belongs to the Brain it was opened on, for its whole life.
+    const connectionId = getCurrentConnectionId();
+    // The last sequence this stream delivered. Every reopening continues
+    // after it, so nothing is lost and nothing is read twice.
+    let cursor = lastSequence;
 
-        // The application already owns this canonical Run stream. Feed the
-        // same durable envelope into the Project event projection so ChatBox
-        // can correlate approval:<toolCallId> with the prepared Tool row while
-        // the approval is still pending. Previously this stream updated only
-        // runProjectionStore, leaving Normal mode with a legacy ASK and no
-        // canonical Tool identity until after the user decided.
-        const projectEvent = normalizeLocalRunEvent(raw, projectId);
-        projectEventStore.enqueue({
-          ...projectEvent,
-          raw: null,
+    const openOnce = async (): Promise<StreamEnd> => {
+      const attempt = new AbortController();
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const abortAttempt = () => {
+        clearTimeout(idleTimer);
+        attempt.abort();
+      };
+      controller.signal.addEventListener('abort', abortAttempt);
+      const end: StreamEnd = { frames: 0, runtimeEnded: false, idle: false };
+      const expectFrame = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          end.idle = true;
+          attempt.abort();
+        }, RUN_STREAM_IDLE_TIMEOUT_MS);
+      };
+      let delivered = false;
+      let framesAtLastFailure = 0;
+      try {
+        await sseTransport({
+          connectionId,
+          url: `/runs/${encodeURIComponent(runId)}/stream?after_sequence=${cursor}`,
+          method: 'GET',
+          signal: attempt.signal,
+          openWhenHidden: true,
+          async onopen(response) {
+            delivered = true;
+            if (!isCurrent()) return;
+            const contentType = response.headers.get('content-type') || '';
+            if (!response.ok || !contentType.startsWith('text/event-stream')) {
+              throw new RunEventStreamError(
+                response.status,
+                `Run event stream returned HTTP ${response.status}`
+              );
+            }
+            expectFrame();
+            openCount += 1;
+            caughtUp = false;
+            if (openCount > 1) {
+              replaying = true;
+              void reconciler.request();
+            }
+          },
+          async onmessage(message) {
+            if (!isCurrent()) return;
+            expectFrame();
+            end.frames += 1;
+            if (RUNTIME_ENDED_MARKERS.has(message.event))
+              end.runtimeEnded = true;
+            if (RUN_RECONCILIATION_MARKERS.has(message.event))
+              void reconciler.request();
+            if (message.event === 'replay_caught_up') {
+              replaying = false;
+              caughtUp = true;
+              runProjectionStore.completeResync(projectId);
+              // A stream (re)opened after its Run had already stopped, e.g. by
+              // an observer attaching late, has nothing left to deliver.
+              const status = runProjectionStore.getRun(
+                projectId,
+                runId
+              )?.status;
+              if (stopped || (status && TERMINAL_RUN_STATUSES.has(status)))
+                closeAfterFinalRead();
+              return;
+            }
+            if (message.event !== 'run_event') return;
+            const raw = JSON.parse(message.data);
+            const sequence = raw?.sequence ?? raw?.run_sequence;
+            if (Number.isSafeInteger(sequence) && sequence > cursor)
+              cursor = sequence;
+            ingress.ingest(raw, replaying ? 'reconnect_catch_up' : 'live');
+
+            // The application already owns this canonical Run stream. Feed the
+            // same durable envelope into the Project event projection so
+            // ChatBox can correlate approval:<toolCallId> with the prepared
+            // Tool row while the approval is still pending. Previously this
+            // stream updated only runProjectionStore, leaving Normal mode with
+            // a legacy ASK and no canonical Tool identity until after the user
+            // decided.
+            const projectEvent = normalizeLocalRunEvent(raw, projectId);
+            projectEventStore.enqueue({
+              ...projectEvent,
+              raw: null,
+            });
+            if (TERMINAL_RUN_EVENTS.has(projectEvent.eventType)) {
+              stopped = true;
+              void reconciler.request();
+              if (caughtUp) closeAfterFinalRead();
+            } else if (NEW_ATTEMPT_EVENTS.has(projectEvent.eventType)) {
+              // Another Attempt of this Run started on this stream; keep it.
+              stopped = false;
+              entry.closing = null;
+            }
+          },
+          onerror(error) {
+            delivered = true;
+            const giveUp = (): never => {
+              end.transportError = error;
+              throw error;
+            };
+            if (controller.signal.aborted || !isCurrent()) giveUp();
+            void reconciler.request();
+            // Progress since the last failure starts a new count.
+            if (end.frames > framesAtLastFailure) failures = 0;
+            framesAtLastFailure = end.frames;
+            failures += 1;
+            if (
+              error instanceof RunEventStreamError &&
+              error.status === 404 &&
+              failures > 5
+            ) {
+              giveUp();
+            }
+            // The transport opens the same address again and sends the last
+            // event id, so Brain continues after it.
+            return Math.min(15_000, 250 * 2 ** Math.min(failures, 6));
+          },
+          onclose() {
+            void reconciler.request();
+          },
         });
-        if (TERMINAL_RUN_EVENTS.has(projectEvent.eventType)) {
-          stopped = true;
-          void reconciler.request();
-          if (caughtUp) closeAfterFinalRead();
-        } else if (NEW_ATTEMPT_EVENTS.has(projectEvent.eventType)) {
-          // Another Attempt of this Run started on this stream; keep it.
-          stopped = false;
-          entry.closing = null;
-        }
-      },
-      onerror(error) {
-        if (controller.signal.aborted) throw error;
-        if (!isCurrent()) throw error;
+      } catch (error) {
+        if (!delivered) end.refused = error;
+        else if (end.transportError === undefined) end.transportError = error;
+      } finally {
+        clearTimeout(idleTimer);
+        controller.signal.removeEventListener('abort', abortAttempt);
+      }
+      return end;
+    };
+
+    const promise = (async () => {
+      while (isCurrent()) {
+        const end = await openOnce();
+        if (controller.signal.aborted || !isCurrent()) return;
+        if (end.refused !== undefined) throw end.refused;
+        // The transport gave up, e.g. the Run does not exist on this Brain.
+        if (end.transportError !== undefined) throw end.transportError;
         void reconciler.request();
-        failures += 1;
-        if (
-          error instanceof RunEventStreamError &&
-          error.status === 404 &&
-          failures > 5
-        ) {
-          throw error;
+        // Progress on this connection: the next failure starts a new count.
+        if (end.frames > 0) failures = 0;
+        if (end.idle) {
+          // Nothing arrived for too long, not even a heartbeat: the
+          // connection is dead without having closed. Open it again.
+          failures += 1;
+        } else {
+          // The response ended without an error. Brain ends it when the Run
+          // stopped or when nothing runs it there; a later reconciliation
+          // opens it again if the Run becomes active. A stream that never
+          // carried a frame was not a stream. Anything else was cut on the
+          // way (a proxy, or this client fell behind): continue after the
+          // cursor.
+          if (end.runtimeEnded || end.frames === 0 || stopped) return;
+          failures += 1;
         }
-        return Math.min(15_000, 250 * 2 ** Math.min(failures, 6));
-      },
-      onclose() {
-        void reconciler.request();
-      },
-    })
+        await wait(
+          Math.min(15_000, 250 * 2 ** Math.min(failures, 6)),
+          controller.signal
+        );
+      }
+    })()
       .catch((error) => {
         if (!controller.signal.aborted) {
           console.warn('[RunEventIngressRegistry] stream stopped', {

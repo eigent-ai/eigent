@@ -631,5 +631,7 @@
   "image-open": "Open {{name}}",
   "image-open-in-preview": "Open in preview",
   "image-viewer-fit": "Fit to window",
-  "image-zoom-level": "Zoom level"
+  "image-zoom-level": "Zoom level",
+  "eigent-newer-than-app": "❌ This app is older than the Eigent it is connected to, so it cannot start Tasks there. Update this app, then try again.",
+  "eigent-older-than-app": "❌ The Eigent this app is connected to is older than this app, so it cannot start Tasks there. Update that Eigent, then try again."
 }

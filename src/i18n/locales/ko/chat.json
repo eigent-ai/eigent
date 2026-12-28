@@ -627,5 +627,7 @@
   "image-open": "{{name}} 열기",
   "image-open-in-preview": "미리보기에서 열기",
   "image-viewer-fit": "창에 맞추기",
-  "image-zoom-level": "확대/축소 수준"
+  "image-zoom-level": "확대/축소 수준",
+  "eigent-newer-than-app": "❌ 이 앱은 연결된 Eigent보다 오래된 버전이어서 그곳에서 작업을 시작할 수 없습니다. 이 앱을 업데이트한 후 다시 시도하세요.",
+  "eigent-older-than-app": "❌ 이 앱이 연결된 Eigent가 이 앱보다 오래된 버전이어서 그곳에서 작업을 시작할 수 없습니다. 해당 Eigent를 업데이트한 후 다시 시도하세요."
 }

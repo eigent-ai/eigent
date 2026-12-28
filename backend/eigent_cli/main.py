@@ -34,9 +34,12 @@ from eigent_cli.client import (
     EXIT_UNREACHABLE,
     EXIT_WAITING,
     TERMINAL_STATUS_EXIT,
+    AddressConnection,
     BrainClient,
     CliError,
+    Connection,
     resolve_connection,
+    targets_address,
 )
 from eigent_cli.render import (
     format_time,
@@ -75,15 +78,35 @@ ClientFactory = Callable[[], BrainClient]
 
 
 class Context:
-    def __init__(self, *, url: str | None, as_json: bool):
+    def __init__(
+        self,
+        *,
+        url: str | None,
+        as_json: bool,
+        token_file: str | None = None,
+    ):
         self.url = url
         self.as_json = as_json
+        self.token_file = token_file
         self.client_factory: ClientFactory | None = None
 
     def client(self) -> BrainClient:
         if self.client_factory is not None:
             return self.client_factory()
-        return BrainClient(resolve_connection(self.url))
+        return connect(
+            resolve_connection(self.url, token_file=self.token_file)
+        )
+
+    def by_address(self) -> bool:
+        """Whether the commands go to an Eigent chosen by its address.
+
+        Its folders and files are on its own machine, so a path given to
+        such a command is not looked up on this computer.
+        """
+
+        if self.client_factory is not None:
+            return False
+        return targets_address(self.url)
 
     def emit(self, data: Any) -> None:
         click.echo(json.dumps(data, ensure_ascii=False, default=str))
@@ -98,8 +121,15 @@ pass_context = click.make_pass_decorator(Context)
 @click.option(
     "--url",
     envvar="EIGENT_BRAIN_URL",
-    help="Require the local address published in ~/.eigent/cli/brain.json, "
-    "e.g. http://127.0.0.1:5001.",
+    help="Address of the Eigent to use, e.g. https://eigent.example. "
+    "Default: the Eigent on this computer. Any other one needs its access "
+    "token: see --token-file.",
+)
+@click.option(
+    "--token-file",
+    type=click.Path(dir_okay=False),
+    help="File that holds the access token of the Eigent at --url. "
+    "Default: the EIGENT_BRAIN_ACCESS_TOKEN environment variable.",
 )
 @click.option(
     "--json",
@@ -108,13 +138,19 @@ pass_context = click.make_pass_decorator(Context)
     help="Print JSON. Events are printed one per line, unchanged.",
 )
 @click.pass_context
-def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
+def cli(
+    ctx: click.Context,
+    url: str | None,
+    token_file: str | None,
+    as_json: bool,
+) -> None:
     """Start, follow and steer Eigent Tasks from a terminal.
 
     Works with the Eigent app when it runs with CLI access turned on
     (Settings > General > Command line access, or EIGENT_CLI_ACCESS=1), or
     with no app at all: "eigent run" starts Eigent in the background when it
-    is not running.
+    is not running. With --url and an access token it works with an Eigent
+    on another machine.
 
     \b
     Exit codes:
@@ -125,13 +161,55 @@ def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
     """
 
     if ctx.obj is None:
-        ctx.obj = Context(url=url, as_json=as_json)
+        ctx.obj = Context(url=url, as_json=as_json, token_file=token_file)
     else:
         ctx.obj.url = url or ctx.obj.url
+        ctx.obj.token_file = token_file or ctx.obj.token_file
         ctx.obj.as_json = as_json or ctx.obj.as_json
 
 
 # ---------------------------------------------------------------- helpers
+
+_warned_unencrypted = False
+
+
+def connect(connection: Connection | AddressConnection) -> BrainClient:
+    """Open a client, saying once when the token would travel unencrypted."""
+
+    global _warned_unencrypted
+    if (
+        isinstance(connection, AddressConnection)
+        and connection.sends_token_unencrypted
+        and not _warned_unencrypted
+    ):
+        _warned_unencrypted = True
+        click.echo(
+            f"Warning: {connection.base_url} is not encrypted. The access "
+            "token and your Tasks can be read on the network. Use an https "
+            "address when you can.",
+            err=True,
+        )
+    return BrainClient(connection)
+
+
+def _local_path(value: str, *, folder: bool, option: str) -> str:
+    """Check a path on this computer and make it absolute."""
+
+    kind = click.Path(
+        exists=True, file_okay=not folder, dir_okay=folder, resolve_path=True
+    )
+    try:
+        return str(kind.convert(value, None, None))
+    except click.BadParameter as exc:
+        raise click.BadParameter(exc.message, param_hint=option) from None
+
+
+def _only_this_computer(ctx: Context, command: str) -> None:
+    if ctx.by_address():
+        raise click.UsageError(
+            f'"eigent {command}" manages the Eigent on this computer. '
+            "Remove --url and EIGENT_BRAIN_URL to use it."
+        )
 
 
 def _interactions(
@@ -179,6 +257,8 @@ def _confirm_request(
     interaction_id: str | None,
     decision: dict[str, Any],
     action_digest: str | None = None,
+    *,
+    by_address: bool = False,
 ) -> None:
     """Bind a decision to the reviewed request, or offer a fresh review."""
 
@@ -187,7 +267,7 @@ def _confirm_request(
         if (
             decision.get("decision") == "approved"
             and interaction.get("status") in {"requested", "presented"}
-            and interaction.get("cli_can_approve") is not True
+            and _needs_desktop_approval(interaction, by_address=by_address)
         ):
             raise CliError(DESKTOP_APPROVAL_REQUIRED)
         current = interaction.get("action_digest")
@@ -212,7 +292,11 @@ def _confirm_request(
     }
     click.echo(json.dumps(review, indent=2), err=True)
     prompt = (
-        "Approve this workspace file write once?"
+        (
+            "Approve this workspace file write once?"
+            if interaction.get("cli_can_approve") is True
+            else "Approve this action once?"
+        )
         if decision.get("decision") == "approved"
         else f"Submit {json.dumps(decision)} for this request?"
     )
@@ -284,6 +368,20 @@ def _report_decision(
         click.echo(f"{verb}.")
 
 
+def _needs_desktop_approval(
+    interaction: dict[str, Any], *, by_address: bool
+) -> bool:
+    """Whether this approval cannot be given from a terminal.
+
+    The Eigent on this computer says which approvals the command line may
+    give, and anything it does not allow needs the app. An Eigent reached
+    with its access token has no such limit: the token holder decides, and
+    Eigent itself refuses what it does not allow.
+    """
+
+    return not by_address and interaction.get("cli_can_approve") is not True
+
+
 def _is_console(stream: Any) -> bool:
     try:
         if not stream.isatty():
@@ -330,7 +428,11 @@ def status(ctx: Context) -> None:
             }
         )
         return
-    click.echo(f"Eigent at {client.base_url}: {health.get('status', '?')}")
+    version = health.get("version")
+    name = (
+        f"Eigent {version}" if version and version != "unknown" else "Eigent"
+    )
+    click.echo(f"{name} at {client.base_url}: {health.get('status', '?')}")
     if not attention:
         click.echo("No Session has a running Task.")
         return
@@ -439,10 +541,12 @@ def show(ctx: Context, task_id: str) -> None:
     click.echo(f"Started   {format_time(run.get('created_at'))}")
     click.echo(f"Updated   {format_time(run.get('updated_at'))}")
     for item in pending:
-        _show_request(item)
+        _show_request(item, by_address=client.by_address)
 
 
-def _show_request(item: dict[str, Any], *, err: bool = False) -> None:
+def _show_request(
+    item: dict[str, Any], *, err: bool = False, by_address: bool = False
+) -> None:
     click.echo(f"  {interaction_summary(item)}", err=err)
     if item.get("interaction_type") == "approval":
         if item.get("cli_can_approve") is True:
@@ -454,7 +558,7 @@ def _show_request(item: dict[str, Any], *, err: bool = False) -> None:
                     f"  Workspace file: {json.dumps(targets[0])}", err=err
                 )
         click.echo(f"  Action digest: {item.get('action_digest')}", err=err)
-        if item.get("cli_can_approve") is not True:
+        if _needs_desktop_approval(item, by_address=by_address):
             click.echo(f"  {DESKTOP_APPROVAL_REQUIRED}", err=err)
     elif item.get("interaction_type") not in ANSWER_TYPES:
         click.echo(f"  {DESKTOP_REVIEW_REQUIRED}", err=err)
@@ -488,7 +592,7 @@ def _waiting_exit(ctx: Context, client: BrainClient, task_id: str) -> bool:
     else:
         click.echo("Waiting for you:", err=True)
         for item in pending:
-            _show_request(item, err=True)
+            _show_request(item, err=True, by_address=client.by_address)
         click.echo(
             "Use --interaction ID with your decision. Include "
             "--action-digest DIGEST when you approve or deny an action.",
@@ -658,7 +762,12 @@ def answer(
         if interaction.get("interaction_type") not in ANSWER_TYPES:
             raise CliError(DESKTOP_REVIEW_REQUIRED)
         decision = {"option_id": option_id} if option_id else {"reply": text}
-        _confirm_request(interaction, interaction_id, decision)
+        _confirm_request(
+            interaction,
+            interaction_id,
+            decision,
+            by_address=client.by_address,
+        )
         receipt = _decide(client, task_id, interaction, decision)
     _report_decision(ctx, receipt, interaction, decision, "Answer sent")
 
@@ -720,7 +829,11 @@ def _approval_command(approved: bool):
                 "scope": scope,
             }
             _confirm_request(
-                interaction, interaction_id, decision, action_digest
+                interaction,
+                interaction_id,
+                decision,
+                action_digest,
+                by_address=client.by_address,
             )
             receipt = _decide(client, task_id, interaction, decision)
         _report_decision(
@@ -754,6 +867,8 @@ def stop(ctx: Context, task_id: str, queued: bool) -> None:
     """Stop a running or queued Task."""
 
     with ctx.client() as client:
+        # Stopping must work on an Eigent of any version.
+        client.skip_protocol_check()
         if queued:
             result = client.post(f"/v1/tasks/{task_id}/cancel")
             if ctx.as_json:
@@ -794,16 +909,16 @@ def _client_for_start(ctx: Context, *, start: bool) -> BrainClient:
 
     if ctx.client_factory is not None:
         return ctx.client()
-    connection = background.find_running(ctx.url)
+    connection = background.find_running(ctx.url, token_file=ctx.token_file)
     if connection is not None:
-        return BrainClient(connection)
+        return connect(connection)
     if not start or ctx.url:
         raise CliError(
             "Eigent is not running. Start it with: eigent brain start",
             EXIT_UNREACHABLE,
         )
     click.echo("Starting Eigent in the background...", err=True)
-    return BrainClient(background.start_background())
+    return connect(background.start_background())
 
 
 def _start_task(client: BrainClient, body: dict[str, Any]) -> dict[str, Any]:
@@ -927,9 +1042,17 @@ _attach_option = click.option(
     "--attach",
     "attachments",
     multiple=True,
-    type=click.Path(exists=True, dir_okay=False, resolve_path=True),
-    help="A file to give the Task. Repeatable.",
+    help="A file to give the Task. Repeatable. With --url, a path on the "
+    "machine of that Eigent.",
 )
+
+
+def _attachments(ctx: Context, paths: tuple[str, ...]) -> list[str]:
+    if ctx.by_address():
+        return list(paths)
+    return [
+        _local_path(path, folder=False, option="--attach") for path in paths
+    ]
 
 
 @cli.command(name="run")
@@ -937,8 +1060,8 @@ _attach_option = click.option(
 @click.option(
     "--space",
     "space",
-    type=click.Path(exists=True, file_okay=False, resolve_path=True),
-    help="Folder the Task works in. Required unless --session is given.",
+    help="Folder the Task works in. Required unless --session is given. "
+    "With --url, a folder on the machine of that Eigent.",
 )
 @click.option(
     "--session",
@@ -1012,13 +1135,17 @@ def run_task(
                 "Give the folder to work in with --space DIR, or continue "
                 "a Session with --session ID."
             )
-        body["space_root_path"] = str(Path(space))
+        body["space_root_path"] = (
+            space
+            if ctx.by_address()
+            else str(Path(_local_path(space, folder=True, option="--space")))
+        )
         # Always stated: the app and the backend default differently.
         body["session_mode"] = mode or SESSION_MODES[0]
     if model_type:
         body["model_type"] = model_type
     if attachments:
-        body["attachments"] = list(attachments)
+        body["attachments"] = _attachments(ctx, attachments)
     if request_id:
         body["request_id"] = request_id
     with _client_for_start(ctx, start=not no_start) as client:
@@ -1065,7 +1192,7 @@ def send(
         raise click.UsageError("TEXT is empty.")
     body: dict[str, Any] = {"prompt": text, "project_id": session_id}
     if attachments:
-        body["attachments"] = list(attachments)
+        body["attachments"] = _attachments(ctx, attachments)
     if request_id:
         body["request_id"] = request_id
     with _client_for_start(ctx, start=True) as client:
@@ -1154,6 +1281,7 @@ def brain_start(ctx: Context, port: int | None) -> None:
     in the environment or in ~/.eigent/.env first.
     """
 
+    _only_this_computer(ctx, "brain start")
     running = background.find_running(ctx.url)
     if running is not None:
         if ctx.as_json:
@@ -1183,6 +1311,7 @@ def brain_stop(ctx: Context, force: bool) -> None:
     desktop app is not affected: quit the app to stop that one.
     """
 
+    _only_this_computer(ctx, "brain stop")
     connection = background.find_running(ctx.url)
     if connection is None:
         if ctx.as_json:
@@ -1191,6 +1320,7 @@ def brain_stop(ctx: Context, force: bool) -> None:
             click.echo("Eigent is not running.")
         return
     with BrainClient(connection) as client:
+        client.skip_protocol_check()
         background.stop(client, connection, force=force)
     if ctx.as_json:
         ctx.emit({"stopped": True, "running": False})
