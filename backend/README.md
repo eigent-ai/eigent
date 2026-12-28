@@ -79,7 +79,11 @@ curl -H "X-Eigent-Brain-Token: $EIGENT_BRAIN_ACCESS_TOKEN" \
   `--host 0.0.0.0` and no token it starts, and accepts local clients only.
 
 The Brain reads the token once at startup and removes it from its environment,
-so commands and tools that Tasks run do not inherit it. Restart to change it.
+so commands and tools that Tasks run do not inherit it. This only keeps it out
+of inherited environments: programs running as the same user, including a
+Task's shell commands, can still read it from the process that launched the
+Brain (on Windows, the venv's `python.exe` launcher) or, on Linux, from
+`/proc/<pid>/environ`. Restart to change it.
 The desktop app and `eigent brain start` do not use this variable.
 
 ### Command-line client (`eigent`)
