@@ -17,6 +17,7 @@ import { showStorageToast } from '@/components/Toast/storageToast';
 import { createHost } from '@/host/createHost';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { brainAccessHeaders } from '@/lib/brainAccess';
+import { recordBrainHealth } from '@/lib/brainVersion';
 import { reportError } from '@/lib/notifyError';
 import { handleRejectedToken } from '@/lib/rejectedToken';
 import { sanitizeResponseError } from '@/lib/responseError';
@@ -784,6 +785,9 @@ export async function checkBackendHealth(): Promise<boolean> {
     });
 
     clearTimeout(timeoutId);
+    if (res.ok) {
+      recordBrainHealth(baseURL, await res.json().catch(() => null));
+    }
     return res.ok;
   } catch (error) {
     console.log('[Backend Health Check] Not ready:', error);

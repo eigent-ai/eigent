@@ -635,5 +635,7 @@
   "image-open": "Ouvrir {{name}}",
   "image-open-in-preview": "Ouvrir dans l’aperçu",
   "image-viewer-fit": "Ajuster à la fenêtre",
-  "image-zoom-level": "Niveau de zoom"
+  "image-zoom-level": "Niveau de zoom",
+  "eigent-newer-than-app": "❌ Cette application est plus ancienne que l’Eigent auquel elle est connectée et ne peut donc pas y démarrer de tâches. Mettez à jour cette application, puis réessayez.",
+  "eigent-older-than-app": "❌ L’Eigent auquel cette application est connectée est plus ancien qu’elle ; elle ne peut donc pas y démarrer de tâches. Mettez à jour cet Eigent, puis réessayez."
 }

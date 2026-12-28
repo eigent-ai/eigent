@@ -330,7 +330,11 @@ def status(ctx: Context) -> None:
             }
         )
         return
-    click.echo(f"Eigent at {client.base_url}: {health.get('status', '?')}")
+    version = health.get("version")
+    name = (
+        f"Eigent {version}" if version and version != "unknown" else "Eigent"
+    )
+    click.echo(f"{name} at {client.base_url}: {health.get('status', '?')}")
     if not attention:
         click.echo("No Session has a running Task.")
         return
@@ -754,6 +758,8 @@ def stop(ctx: Context, task_id: str, queued: bool) -> None:
     """Stop a running or queued Task."""
 
     with ctx.client() as client:
+        # Stopping must work on an Eigent of any version.
+        client.skip_protocol_check()
         if queued:
             result = client.post(f"/v1/tasks/{task_id}/cancel")
             if ctx.as_json:
@@ -1191,6 +1197,7 @@ def brain_stop(ctx: Context, force: bool) -> None:
             click.echo("Eigent is not running.")
         return
     with BrainClient(connection) as client:
+        client.skip_protocol_check()
         background.stop(client, connection, force=force)
     if ctx.as_json:
         ctx.emit({"stopped": True, "running": False})

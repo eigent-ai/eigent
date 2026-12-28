@@ -53,8 +53,18 @@ the routes marked **CLI** below and no others, and each belongs to one scope:
 `GET /health` needs no credential.
 
 ```json
-{ "status": "ok", "service": "eigent", "capabilities": null }
+{
+  "status": "ok",
+  "service": "eigent",
+  "version": "1.0.13",
+  "protocol_version": 1,
+  "capabilities": null
+}
 ```
+
+`version` is the version of the Brain, or `unknown` when it cannot tell.
+`protocol_version` is the version of this page that it speaks; see
+[Versions](#versions).
 
 `GET /health?detail=true` fills `capabilities` with what this Brain can do
 (terminal, browser, file system, MCP). Unlike the plain check, it needs the
@@ -352,8 +362,19 @@ Codes when starting a Task:
 
 This is protocol version 1.
 
+- `GET /health` states it as `protocol_version`. A Brain that leaves the field
+  out speaks version 1.
 - Every event carries `schema_version: 1`.
 - The Task routes carry the version in their path, `/v1/tasks`.
+
+The number goes up only for a change that a client built for the version
+before cannot use. Adding a route, a field or an event type does not change it.
+
+A channel reads `GET /health` before it starts work and compares
+`protocol_version` with the versions it knows. When they do not match, it says
+which side to update and starts no Task. The command line checks before every
+command except `eigent stop` and `eigent brain stop`, which must reach any
+Brain. The desktop app checks before it starts a Task.
 
 ## Older routes
 

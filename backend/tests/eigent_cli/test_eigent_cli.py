@@ -75,6 +75,8 @@ class FakeBrain:
         self.receipt_override: dict[str, Any] = {}
         self.cancels: list[dict[str, Any]] = []
         self.error: tuple[int, dict[str, Any]] | None = None
+        # None: an Eigent from before the health check stated its versions.
+        self.health: dict[str, Any] | None = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if CHALLENGE_HEADER in request.headers:
@@ -86,14 +88,16 @@ class FakeBrain:
                 os.getpid(),
                 request.url.port,
             )
-            return httpx.Response(200, headers={PROOF_HEADER: proof})
+            return httpx.Response(
+                200, headers={PROOF_HEADER: proof}, json=self.health
+            )
         self.requests.append(request)
         if self.error is not None:
             status, body = self.error
             return httpx.Response(status, json=body)
         path = request.url.path
         if path == "/health":
-            return httpx.Response(200, json={"status": "ok"})
+            return httpx.Response(200, json=self.health or {"status": "ok"})
         if path == "/runs/attention":
             return httpx.Response(
                 200, json=[{"project_id": "proj-1", "state": "waiting"}]
@@ -309,6 +313,52 @@ def test_unreachable_brain_exits_7(capsys):
 
     assert run(["status"], obj=ctx) == 7
     assert "Cannot reach Eigent" in capsys.readouterr().err
+
+
+# -------------------------------------------------------------- versions
+
+
+def test_status_names_the_version_of_a_matching_eigent(brain, capsys):
+    brain.health = {"status": "ok", "version": "1.2.3", "protocol_version": 1}
+
+    code, _ = _run(brain, "status")
+
+    assert code == 0
+    assert "Eigent 1.2.3 at http://127.0.0.1:5001: ok" in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize(
+    ("protocol", "words"),
+    [(2, "newer than this command line"), (0, "older than this command line")],
+)
+def test_an_eigent_of_another_protocol_is_refused_in_plain_words(
+    brain, capsys, protocol, words
+):
+    brain.health = {
+        "status": "ok",
+        "version": "9.0.0",
+        "protocol_version": protocol,
+    }
+
+    code, _ = _run(brain, "status")
+
+    assert code == 7
+    err = capsys.readouterr().err
+    assert "Eigent 9.0.0 at http://127.0.0.1:5001" in err
+    assert words in err
+    # Nothing but the health check reached it.
+    assert brain.requests == []
+
+
+def test_stop_reaches_an_eigent_of_another_protocol(brain):
+    brain.health = {"status": "ok", "protocol_version": 2}
+
+    code, _ = _run(brain, "stop", "run-1")
+
+    assert code == 0
+    assert len(brain.cancels) == 1
 
 
 # -------------------------------------------------------------- listing
