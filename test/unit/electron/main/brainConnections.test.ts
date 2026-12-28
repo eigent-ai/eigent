@@ -32,6 +32,10 @@ import {
   listBrainConnections,
   resetBrainConnections,
 } from '../../../../src/lib/connections/registry';
+import {
+  getSpaceConnectionId,
+  resetSpaceConnections,
+} from '../../../../src/lib/connections/spaceConnections';
 
 const read = (file: string) =>
   fs.readFileSync(path.resolve(process.cwd(), file), 'utf-8');
@@ -100,6 +104,7 @@ describe('connections the user set up', () => {
         url: 'http://192.168.1.20:5001',
         tokenFile: '~/.eigent/lab-token',
         sendAccount: true,
+        spaces: ['space-1', ' space-2 ', 'space-1', 7, ''],
       },
     ]);
 
@@ -111,12 +116,14 @@ describe('connections the user set up', () => {
           url: 'https://eigent.example',
           tokenEnv: 'EIGENT_OFFICE_TOKEN',
           sendAccount: false,
+          spaces: [],
         },
         {
           id: 'lab',
           url: 'http://192.168.1.20:5001',
           tokenFile: '~/.eigent/lab-token',
           sendAccount: true,
+          spaces: ['space-1', 'space-2'],
         },
       ],
       problems: [],
@@ -128,8 +135,14 @@ describe('connections the user set up', () => {
         name: 'Office server',
         url: 'https://eigent.example',
         sendAccount: false,
+        spaces: [],
       },
-      { id: 'lab', url: 'http://192.168.1.20:5001', sendAccount: true },
+      {
+        id: 'lab',
+        url: 'http://192.168.1.20:5001',
+        sendAccount: true,
+        spaces: ['space-1', 'space-2'],
+      },
     ]);
   });
 
@@ -211,15 +224,26 @@ describe('connections the user set up', () => {
 });
 
 describe('the app window', () => {
-  beforeEach(() => resetBrainConnections());
-  afterEach(() => resetBrainConnections());
+  beforeEach(() => {
+    resetBrainConnections();
+    resetSpaceConnections();
+  });
+  afterEach(() => {
+    resetBrainConnections();
+    resetSpaceConnections();
+  });
 
   it('registers the connections and asks for a token only when needed', async () => {
     const getBrainConnectionToken = vi.fn(async (id: string) => `${id}-token`);
     const added = await loadHostBrainConnections({
       electronAPI: {
         listBrainConnections: async () => [
-          { id: 'office', url: 'https://eigent.example', sendAccount: false },
+          {
+            id: 'office',
+            url: 'https://eigent.example',
+            sendAccount: false,
+            spaces: ['space-office'],
+          },
           { id: 'local', url: 'https://taken.example', sendAccount: false },
           { id: 'bad', url: 'not an address', sendAccount: false },
         ],
@@ -229,6 +253,9 @@ describe('the app window', () => {
     });
 
     expect(added).toEqual(['office']);
+    // The Space the user listed for it now uses it; others do not.
+    expect(getSpaceConnectionId('space-office')).toBe('office');
+    expect(getSpaceConnectionId('space-other')).toBe('local');
     expect(getBrainConnectionToken).not.toHaveBeenCalled();
     const office = getBrainConnection('office')!;
     expect(office.endpoint).toBe('https://eigent.example');
