@@ -175,7 +175,8 @@ echo "exit code: $?"
 ```
 
 `--json` prints one JSON object per line: first the Task that was started,
-then its events, unchanged.
+then its events, unchanged. The events and the routes behind each command are
+described in [Channel protocol v1](channel-protocol.md).
 
 | Exit code | Meaning                                        |
 | --------- | ---------------------------------------------- |
