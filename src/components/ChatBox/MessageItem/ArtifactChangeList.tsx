@@ -22,6 +22,24 @@ import { ChevronDown, FileDiff, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+/** A small preview of an image row; it disappears if the file can't load. */
+function RowImageThumbnail({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden
+      draggable={false}
+      data-artifact-thumbnail
+      onError={() => setFailed(true)}
+      // Thumbnail frame: registered `media-frames` exception.
+      className="size-ds-24 shrink-0 rounded-ds-compact-control border border-x border-y border-solid border-ds-hairline-subtle-default bg-ds-neutral-default-default object-cover"
+    />
+  );
+}
+
 export interface ArtifactLineChanges {
   added: number;
   removed: number;
@@ -33,6 +51,8 @@ export interface ArtifactChangeListProps {
   onViewChanges?: () => void;
   canOpenFile?: (file: FileInfo) => boolean;
   lineChangesForFile?: (file: FileInfo) => ArtifactLineChanges | null;
+  /** A URL for an image file's thumbnail, or null for a row without one. */
+  imageSrcForFile?: (file: FileInfo) => string | null;
   totals?: ArtifactLineChanges | null;
   scanStatus?: string;
   truncated?: boolean;
@@ -45,6 +65,7 @@ export function ArtifactChangeList({
   onViewChanges,
   canOpenFile = () => true,
   lineChangesForFile,
+  imageSrcForFile,
   totals,
   scanStatus = 'complete',
   truncated = false,
@@ -126,6 +147,7 @@ export function ArtifactChangeList({
             lastSlash >= 0 ? detail.slice(lastSlash + 1) : detail;
           const canOpen = canOpenFile(file);
           const lineChanges = lineChangesForFile?.(file) ?? null;
+          const imageSrc = imageSrcForFile?.(file) ?? null;
           const changeLabel =
             file.artifactChange === 'generated'
               ? 'Generated'
@@ -134,6 +156,11 @@ export function ArtifactChangeList({
                 : file.type || 'File';
           const contents = (
             <>
+              {imageSrc ? (
+                // Keyed by source: a path that resolves late (the Space
+                // loading after the card) gets a fresh try, not the old error.
+                <RowImageThumbnail key={imageSrc} src={imageSrc} />
+              ) : null}
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate !text-ds-text-base font-normal text-ds-ink-default-default',

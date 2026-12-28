@@ -68,7 +68,6 @@ export const BASE_WORKFLOW_AGENTS: Agent[] = [
       'Excel Toolkit',
       'Note Taking Toolkit',
       'Terminal Toolkit',
-      'Google Drive Mcp Toolkit',
     ],
     type: 'document_agent',
     log: [],

@@ -70,9 +70,13 @@ import {
 } from '../../src/shared/windowClose';
 import { AppShellReadinessGate } from './appShellReadinessGate';
 import {
+  ATTACHMENT_IMAGE_CHANNEL,
   ATTACHMENT_PREVIEW_CHANNEL,
+  attachmentThumbnailEdge,
   describeAttachment,
+  readAttachmentImage,
 } from './attachmentPreview';
+import { renderAuthCallbackPage } from './authCallbackPage';
 import {
   backendFileDownloadUrl,
   DOWNLOAD_BACKEND_FILE_CHANNEL,
@@ -1224,23 +1228,23 @@ async function startAuthCallbackServer() {
 
     if (url.pathname === '/auth/callback') {
       const token = url.searchParams.get('token');
-      log.info('Auth callback URL:', req.url);
       log.info('Auth callback token present:', !!token);
       log.info('Auth callback win available:', !!win && !win.isDestroyed());
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`
-        <!DOCTYPE html>
-        <html><head><title>Login Successful</title>
-        <style>
-          body { font-family: -apple-system, system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f4f4f9; color: #333; }
-          .container { padding: 40px; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); text-align: center; }
-        </style></head>
-        <body><div class="container">
-          <h1>Login Successful</h1>
-          <p>You can close this tab and return to Eigent.</p>
-        </div></body></html>
-      `);
+      res.end(
+        token
+          ? renderAuthCallbackPage({
+              status: 'success',
+              title: "You're signed in",
+              message: 'You can close this tab and go back to Eigent.',
+            })
+          : renderAuthCallbackPage({
+              status: 'error',
+              title: "Sign-in didn't finish",
+              message: 'Go back to Eigent and try signing in again.',
+            })
+      );
 
       if (token && win && !win.isDestroyed()) {
         log.info('Auth callback received token');
@@ -1267,8 +1271,8 @@ const setupSingleInstanceLock = () => {
   // creating a window where a second instance could start. We only need
   // to register the event handlers.
   app.on('second-instance', (event, argv) => {
-    log.info('second-instance', argv);
     const url = argv.find((arg) => arg.startsWith('eigent://'));
+    log.info('second-instance', { hasProtocolUrl: Boolean(url) });
     if (url) handleProtocolUrl(url);
     if (win) win.show();
   });
@@ -1752,89 +1756,9 @@ function registerIpcHandlers() {
     return platform === 'win32' ? process.env.USERPROFILE : process.env.HOME;
   });
 
-  // ==================== command execution handler ====================
   ipcMain.handle('get-email-folder-path', async (event, email: string) => {
     return getEmailFolderPath(email);
   });
-  ipcMain.handle(
-    'execute-command',
-    async (event, command: string, email: string) => {
-      log.info('execute-command', command);
-      const { MCP_REMOTE_CONFIG_DIR } = getEmailFolderPath(email);
-
-      try {
-        const { spawn } = await import('child_process');
-
-        const commandWithHost = command;
-
-        log.info(' start execute command:', commandWithHost);
-
-        // Parse command and arguments
-        const [cmd, ...args] = commandWithHost.split(' ');
-        log.info('start execute command:', commandWithHost.split(' '));
-        console.log(cmd, args);
-        return new Promise((resolve) => {
-          const child = spawn(cmd, args, {
-            cwd: process.cwd(),
-            env: { ...process.env, MCP_REMOTE_CONFIG_DIR },
-            stdio: ['pipe', 'pipe', 'pipe'],
-          });
-
-          let stdout = '';
-          let stderr = '';
-
-          // Realtime listen standard output
-          child.stdout.on('data', (data) => {
-            const output = data.toString();
-            stdout += output;
-            log.info('Real-time output:', output.trim());
-          });
-
-          // Realtime listen error output
-          child.stderr.on('data', (data) => {
-            const output = data.toString();
-            stderr += output;
-            if (output.includes('OAuth callback server running at')) {
-              const url = output
-                .split('OAuth callback server running at')[1]
-                .trim();
-              log.info('detect OAuth callback URL:', url);
-
-              // Notify frontend to callback URL
-              if (win && !win.isDestroyed()) {
-                const match = url.match(/^https?:\/\/[^:\n]+:\d+/);
-                const cleanedUrl = match ? match[0] : null;
-                log.info('cleanedUrl', cleanedUrl);
-                win.webContents.send('oauth-callback-url', {
-                  url: cleanedUrl,
-                  provider: 'notion', // TODO: can be set dynamically according to actual situation
-                });
-              }
-            }
-            if (output.includes('Press Ctrl+C to exit')) {
-              child.kill();
-            }
-            log.info(' real-time error output:', output.trim());
-          });
-
-          // Listen process exit
-          child.on('close', (code) => {
-            log.info(` command execute complete, exit code: ${code}`);
-            resolve({ success: code === null, stdout, stderr });
-          });
-
-          // Listen process error
-          child.on('error', (error) => {
-            log.error(' command execute error:', error);
-            resolve({ success: false, error: error.message });
-          });
-        });
-      } catch (error: any) {
-        log.error(' command execute failed:', error);
-        return { success: false, error: error.message };
-      }
-    }
-  );
 
   ipcMain.handle('read-file-dataurl', async (event, filePath) => {
     try {
@@ -2505,14 +2429,16 @@ function registerIpcHandlers() {
   // the user picked, dropped or pasted.
   ipcMain.handle(
     ATTACHMENT_PREVIEW_CHANNEL,
-    async (event, filePath: unknown) => {
+    async (event, filePath: unknown, options?: unknown) => {
       assertAppRendererSender(event);
       try {
         return await describeAttachment(
           filePath,
           activeLocalFileRoots(),
           userSelectedLocalPaths,
-          nativeImage
+          nativeImage,
+          process.platform,
+          attachmentThumbnailEdge(options)
         );
       } catch (error) {
         log.warn('Attachment preview failed', error);
@@ -2520,6 +2446,22 @@ function registerIpcHandlers() {
       }
     }
   );
+
+  // The full image behind a sent message's thumbnail, for the chat's image
+  // viewer. Same grants as the thumbnail; bounded like an image preview.
+  ipcMain.handle(ATTACHMENT_IMAGE_CHANNEL, async (event, filePath: unknown) => {
+    assertAppRendererSender(event);
+    try {
+      return await readAttachmentImage(
+        filePath,
+        activeLocalFileRoots(),
+        userSelectedLocalPaths
+      );
+    } catch (error) {
+      log.warn('Attachment image read failed', error);
+      return { success: false };
+    }
+  });
 
   ipcMain.handle('reveal-in-folder', async (event, targetPath: string) => {
     assertAppRendererSender(event);

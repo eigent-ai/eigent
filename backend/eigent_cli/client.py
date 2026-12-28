@@ -32,6 +32,8 @@ from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 CLI_TOKEN_HEADER = "X-Eigent-CLI-Token"
 BRAIN_URL_ENV = "EIGENT_BRAIN_URL"
 CLI_TOKEN_ENV = "EIGENT_CLI_TOKEN"
+BRAIN_ACCESS_TOKEN_HEADER = "X-Eigent-Brain-Token"
+BRAIN_ACCESS_TOKEN_ENV = "EIGENT_BRAIN_ACCESS_TOKEN"
 
 # Exit codes. Click uses 2 for usage errors.
 EXIT_COMPLETED = 0
@@ -250,6 +252,10 @@ class _InstanceAuth(httpx.Auth):
         reply = yield self.connection.probe()
         self.connection.verify(reply)
         request.headers[CLI_TOKEN_HEADER] = self.connection.token
+        # Only a standalone Eigent reads this one.
+        access_token = os.environ.get(BRAIN_ACCESS_TOKEN_ENV, "").strip()
+        if access_token:
+            request.headers[BRAIN_ACCESS_TOKEN_HEADER] = access_token
         yield request
 
 

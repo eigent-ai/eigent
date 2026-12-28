@@ -27,7 +27,6 @@ from app.agent.prompt import (
 )
 from app.agent.toolkit.excel_toolkit import ExcelToolkit
 from app.agent.toolkit.file_write_toolkit import FileToolkit
-from app.agent.toolkit.google_drive_mcp_toolkit import GoogleDriveMCPToolkit
 from app.agent.toolkit.human_toolkit import HumanToolkit
 from app.agent.toolkit.markitdown_toolkit import MarkItDownToolkit
 from app.agent.toolkit.memory_toolkit import add_memory_tools
@@ -132,10 +131,6 @@ async def document_agent(
         tools.extend(terminal_toolkit.get_tools())
         tool_names.append(TerminalToolkit.toolkit_name())
 
-    google_drive_tools = await GoogleDriveMCPToolkit.get_can_use_tools(
-        options.project_id, options.get_bun_env()
-    )
-
     skill_toolkit = SkillToolkit(
         options.project_id,
         Agents.document_agent,
@@ -143,9 +138,6 @@ async def document_agent(
         user_id=options.skill_config_user_id(),
     )
     skill_toolkit = message_integration.register_toolkits(skill_toolkit)
-    tools.extend(google_drive_tools)
-    if google_drive_tools:
-        tool_names.append(GoogleDriveMCPToolkit.toolkit_name())
     tools.extend(skill_toolkit.get_tools())
     tool_names.append(SkillToolkit.toolkit_name())
     search_tools = SearchToolkit.get_can_use_tools(

@@ -267,6 +267,10 @@ npm run dev
 
 # In a separate terminal, start the backend server
 cd server
+cp .env.example .env
+# Generate a random value (or: openssl rand -hex 32)
+python -c "import secrets; print(secrets.token_hex(32))"
+# Set the value as secret_key in .env, then start the containers
 docker compose up -d
 # Stream the logs if you needed
 docker compose logs -f
@@ -277,6 +281,7 @@ To run the application locally in developer mode:
 1. Configure `.env.development`:
    - Set `VITE_USE_LOCAL_PROXY=true`
    - Set `VITE_PROXY_URL=http://localhost:3001`
+1. Set `LOCAL_SINGLE_USER_MODE=true` in `server/.env`. Keep it off on any server other people can reach.
 1. Go to the settings to specify your model key and model type.
 
 ## Common Actions 🔄

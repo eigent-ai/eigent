@@ -73,7 +73,7 @@ DANGEROUS_FUNCTIONS = {
     ],
 }
 
-SECRET_PATTERNS = [
+KEY_PATTERNS = [
     (r"AKIA[0-9A-Z]{16}", "AWS Access Key ID"),
     (r"gh[ps]_[A-Za-z0-9_]{36,}", "GitHub Token"),
     (r"glpat-[A-Za-z0-9\-]{20,}", "GitLab Token"),
@@ -116,6 +116,18 @@ def should_skip(path: Path, root: Path) -> bool:
     return any(part in SKIP_DIRS for part in path.relative_to(root).parts)
 
 
+def redact(value: str) -> str:
+    """Return the first 4 characters of value and its length."""
+    return f"{value[:4]}... ({len(value)} characters)"
+
+
+def code_snippet(line: str) -> str:
+    """Return the line for display, or a short note if it holds a credential."""
+    if any(re.search(pattern, line) for pattern, _ in KEY_PATTERNS):
+        return "(line not shown: it contains a credential)"
+    return line.strip()[:120]
+
+
 def scan_file(filepath: Path) -> list:
     """Scan a single file for secrets, dangerous calls, and config issues.
 
@@ -142,15 +154,15 @@ def scan_file(filepath: Path) -> list:
 
     # Check for secrets
     for line_num, line in enumerate(lines, 1):
-        for pattern, label in SECRET_PATTERNS:
-            if re.search(pattern, line):
+        for pattern, label in KEY_PATTERNS:
+            for match in re.finditer(pattern, line):
                 findings.append({
                     "type": "secret",
                     "severity": "critical",
                     "file": str(filepath),
                     "line": line_num,
                     "rule": label,
-                    "snippet": line.strip()[:120],
+                    "snippet": redact(match.group(0)),
                 })
 
     # Check for dangerous functions
@@ -167,7 +179,7 @@ def scan_file(filepath: Path) -> list:
                     "file": str(filepath),
                     "line": line_num,
                     "rule": desc,
-                    "snippet": line.strip()[:120],
+                    "snippet": code_snippet(line),
                 })
 
     # Check for config issues
@@ -180,7 +192,7 @@ def scan_file(filepath: Path) -> list:
                     "file": str(filepath),
                     "line": line_num,
                     "rule": desc,
-                    "snippet": line.strip()[:120],
+                    "snippet": code_snippet(line),
                 })
 
     return findings

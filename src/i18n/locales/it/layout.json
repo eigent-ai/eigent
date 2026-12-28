@@ -1733,5 +1733,6 @@
   "workspace-version-unavailable-nested": "La storia delle versioni non è disponibile per questo Spazio perché la sua cartella si trova all'interno di un altro repository Git.",
   "log-in-to-your-account": "Accedi al tuo account",
   "continue-in-browser": "Continua nel browser",
-  "redirecting-to-login": "Reindirizzamento…"
+  "redirecting-to-login": "Reindirizzamento…",
+  "login-no-longer-valid": "Il tuo accesso non è più valido. Accedi di nuovo per continuare."
 }

@@ -1710,5 +1710,6 @@
   "workspace-version-unavailable-nested": "Version history isn't available for this Space because its folder is inside another Git repository.",
   "log-in-to-your-account": "Log in to your account",
   "continue-in-browser": "Continue in your browser",
-  "redirecting-to-login": "Redirecting…"
+  "redirecting-to-login": "Redirecting…",
+  "login-no-longer-valid": "Your login is no longer valid. Log in again to continue."
 }

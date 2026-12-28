@@ -1687,5 +1687,6 @@
   "workspace-version-unavailable-nested": "此 Space 的資料夾位於另一個 Git 儲存庫中，因此無法使用版本歷史。",
   "log-in-to-your-account": "登入你的帳戶",
   "continue-in-browser": "在瀏覽器中繼續登入",
-  "redirecting-to-login": "正在重新導向…"
+  "redirecting-to-login": "正在重新導向…",
+  "login-no-longer-valid": "登入已失效，請重新登入以繼續。"
 }

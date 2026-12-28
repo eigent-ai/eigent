@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from app.run_runtime import runtime as run_runtime
+
 pytestmark = pytest.mark.unit
 
 
@@ -101,15 +103,23 @@ def _install_stubs(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-@pytest.fixture
-def cleanup_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+def _prepare_cleanup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """``cleanup_resources`` with its dependencies stubbed and PID path moved."""
     import main as main_module
 
+    # The shutdown marks the whole process as quitting. Restore that with the
+    # stubs, or every later test cancels its tools as if the app were quitting
+    # and leaves undispatched calls open for a restart that never comes.
+    monkeypatch.setattr(run_runtime, "_process_shutting_down", False)
     monkeypatch.setattr(main_module, "dir", tmp_path)
     calls = _install_stubs(monkeypatch)
     monkeypatch.setattr(main_module, "set_main_event_loop", lambda _v: None)
     return main_module, calls, tmp_path
+
+
+@pytest.fixture
+def cleanup_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    return _prepare_cleanup(monkeypatch, tmp_path)
 
 
 class TestCleanupOrdering:
@@ -190,3 +200,13 @@ class TestCleanupOrdering:
         main_module, calls, _tmp_path = cleanup_env
         await main_module.cleanup_resources()
         assert "websocket_pool" in calls
+
+    @pytest.mark.asyncio
+    async def test_shutdown_state_does_not_reach_later_tests(self, tmp_path):
+        """Tests that run after this file must not see a quitting process."""
+        with pytest.MonkeyPatch.context() as monkeypatch:
+            main_module, _calls, _ = _prepare_cleanup(monkeypatch, tmp_path)
+            await main_module.cleanup_resources()
+            assert run_runtime.process_shutting_down()
+
+        assert not run_runtime.process_shutting_down()

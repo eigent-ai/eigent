@@ -24,7 +24,6 @@ from app.agent.prompt import (
     append_connected_app_mcp_notice,
 )
 from app.agent.toolkit.google_calendar_toolkit import GoogleCalendarToolkit
-from app.agent.toolkit.google_gmail_mcp_toolkit import GoogleGmailMCPToolkit
 from app.agent.toolkit.human_toolkit import HumanToolkit
 from app.agent.toolkit.linkedin_toolkit import LinkedInToolkit
 from app.agent.toolkit.memory_toolkit import add_memory_tools
@@ -67,9 +66,6 @@ async def social_media_agent(options: Chat):
         *RedditToolkit.get_can_use_tools(options.project_id),
         *await NotionMCPToolkit.get_can_use_tools(options.project_id),
         # *SlackToolkit.get_can_use_tools(options.project_id),
-        *await GoogleGmailMCPToolkit.get_can_use_tools(
-            options.project_id, options.get_bun_env()
-        ),
         *GoogleCalendarToolkit.get_can_use_tools(options.project_id),
         *HumanToolkit.get_can_use_tools(
             options.project_id, Agents.social_media_agent
@@ -103,7 +99,6 @@ async def social_media_agent(options: Chat):
         LinkedInToolkit.toolkit_name(),
         RedditToolkit.toolkit_name(),
         NotionMCPToolkit.toolkit_name(),
-        GoogleGmailMCPToolkit.toolkit_name(),
         GoogleCalendarToolkit.toolkit_name(),
         HumanToolkit.toolkit_name(),
         TerminalToolkit.toolkit_name(),

@@ -1802,5 +1802,6 @@
   "workspace-version-unavailable-nested": "سجل الإصدارات غير متاح لهذه المساحة لأن مجلدها يقع داخل مستودع Git آخر.",
   "log-in-to-your-account": "سجّل الدخول إلى حسابك",
   "continue-in-browser": "متابعة في المتصفح",
-  "redirecting-to-login": "جارٍ إعادة التوجيه…"
+  "redirecting-to-login": "جارٍ إعادة التوجيه…",
+  "login-no-longer-valid": "لم يعد تسجيل دخولك صالحًا. سجّل الدخول مرة أخرى للمتابعة."
 }

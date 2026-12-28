@@ -15,6 +15,7 @@
 import { BrowserWindow, shell, type IpcMain } from 'electron';
 import log from 'electron-log';
 import http from 'node:http';
+import { renderAuthCallbackPage } from '../authCallbackPage';
 import {
   CodexBackendError,
   fetchCodexModels,
@@ -167,37 +168,13 @@ function writeOAuthHtml(
     // promptly instead of lingering on a keep-alive connection.
     connection: 'close',
   });
-  res.end(`<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${title}</title>
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      color-scheme: light dark;
-      background: Canvas;
-      color: CanvasText;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      text-align: center;
-    }
-    main { max-width: 520px; }
-    h1 { margin: 0 0 12px; font-size: 28px; }
-    p { margin: 0; color: GrayText; line-height: 1.6; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>${title}</h1>
-    <p>${body}</p>
-  </main>
-</body>
-</html>`);
+  res.end(
+    renderAuthCallbackPage({
+      status: statusCode < 400 ? 'success' : 'error',
+      title,
+      message: body,
+    })
+  );
 }
 
 async function handleLocalOAuthCallback(

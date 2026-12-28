@@ -110,12 +110,24 @@ interface AuthState {
   // API/auth environment that issued the persisted auth state.
   authEnvironmentKey: string | null;
 
+  /**
+   * The server refused the saved token and no new sign-in has followed. Keeps
+   * the app on the sign-in page, which says why. Not persisted.
+   */
+  signInRejected: boolean;
+
   // worker list data
   workerListData: { [key: string]: Agent[] };
 
   // auth related methods
   setAuth: (auth: AuthInfo) => void;
   logout: () => void;
+  /**
+   * Sign out because the server refused `token`. Does nothing once that token
+   * is no longer the current one, so calls that fail together sign out once
+   * and a late answer cannot end a newer sign-in.
+   */
+  signOutRejectedToken: (token: string) => void;
   setLocalProxyValue: (value: string | null) => void;
 
   // set related methods
@@ -180,6 +192,15 @@ const hydrateSpacesForUser = (userId: number | string | null | undefined) => {
   }
   useSpaceStore.getState().resetForUser(userId);
   void useSpaceStore.getState().hydrateFromServer(userId);
+};
+
+/** The account that signed out last while the app has been running. */
+let signedOutUserId: number | null = null;
+
+/** Leave the Session the previous account had open. */
+const closeActiveSession = async () => {
+  const { useProjectRuntimeStore } = await import('./projectRuntimeStore');
+  useProjectRuntimeStore.getState().setActiveProject(null);
 };
 
 const clearAuthForCurrentEnvironment = (
@@ -252,6 +273,7 @@ const authStore = create<AuthState>()(
       share_token: null,
       localProxyValue: null,
       authEnvironmentKey: getAuthEnvironmentKey(),
+      signInRejected: false,
       workerListData: {},
 
       // auth related methods
@@ -261,6 +283,12 @@ const authStore = create<AuthState>()(
         if (previousUserId != null && previousUserId !== resolvedUserId) {
           void clearAllCachedProjects(previousUserId);
         }
+        // The same account comes back to its open Session; another one must
+        // not see it.
+        if (signedOutUserId != null && signedOutUserId !== resolvedUserId) {
+          void closeActiveSession();
+        }
+        signedOutUserId = null;
         useSpaceStore.getState().resetForUser(resolvedUserId);
         set({
           token,
@@ -268,6 +296,7 @@ const authStore = create<AuthState>()(
           email,
           user_id: resolvedUserId,
           authEnvironmentKey: getAuthEnvironmentKey(),
+          signInRejected: false,
         });
         hydrateSpacesForUser(resolvedUserId);
         recordUserIdentityAvailable({ id: resolvedUserId, email, username });
@@ -280,6 +309,7 @@ const authStore = create<AuthState>()(
           // different user later doesn't see stale conversations. Fire-and-
           // forget — clearAllCachedProjects swallows its own errors.
           void clearAllCachedProjects(previousUserId);
+          signedOutUserId = previousUserId;
         }
         set({
           token: null,
@@ -292,6 +322,14 @@ const authStore = create<AuthState>()(
         });
         recordUserSessionCleared();
         useSpaceStore.getState().resetForUser(null);
+      },
+
+      signOutRejectedToken: (token) => {
+        if (!token || get().token !== token) return;
+        // Set first: once the token is gone, local mode would otherwise sign
+        // in again on its own and could repeat that forever.
+        set({ signInRejected: true });
+        get().logout();
       },
 
       // set related methods

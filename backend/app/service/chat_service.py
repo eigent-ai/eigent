@@ -102,6 +102,7 @@ from app.utils.agent_memory import (
     record_agent_memory_snapshot,
     record_workforce_memory_snapshot,
 )
+from app.utils.attachments import attachment_labels
 from app.utils.event_loop_utils import set_main_event_loop
 from app.utils.file_utils import get_working_directory, list_files
 from app.utils.server.sync_step import sync_step
@@ -1052,10 +1053,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         content=clean_task_content, id=options.task_id
                     )
                     if len(attaches_to_use) > 0:
-                        camel_task.additional_info = {
-                            Path(file_path).name: file_path
-                            for file_path in attaches_to_use
-                        }
+                        # Name -> path, with unique names so a second
+                        # same-named attachment is not dropped. Workers read
+                        # these in place (the user_attachments notice).
+                        camel_task.additional_info = attachment_labels(
+                            attaches_to_use
+                        )
 
                     # Stream decomposition in background
                     stream_state = {
