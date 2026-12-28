@@ -133,6 +133,11 @@ from app.run_policy import (
     ToolSafetyClass,
     automatic_tool_replay_allowed,
 )
+from app.utils.record_owner import (
+    RecordOwner,
+    current_record_owner,
+    record_owners_required,
+)
 from app.workload import (
     DEFAULT_PRODUCTION_WORKLOAD_PROFILE,
     PRODUCT_MODEL_DOCUMENT_RETENTION_SECONDS,
@@ -157,7 +162,7 @@ from app.workspace_runtime.schema import (
     MIGRATION_V40,
 )
 
-SCHEMA_VERSION = 43
+SCHEMA_VERSION = 44
 
 # Pending-only markers; never a terminal execution outcome.
 _WARM_ADMISSION_PREFIX = "warm_admission_preparing:"
@@ -2603,6 +2608,21 @@ PRAGMA foreign_keys = ON;
 """
 
 
+_MIGRATION_V44 = """
+BEGIN IMMEDIATE;
+
+-- Whose Run it is, where the Brain knows its callers. Both stay NULL on a
+-- Brain for one person and on every Run recorded before this version.
+ALTER TABLE runs ADD COLUMN owner_tenant_id TEXT;
+ALTER TABLE runs ADD COLUMN owner_user_id TEXT;
+
+INSERT OR IGNORE INTO run_journal_migrations(version, applied_at)
+VALUES (44, CAST(strftime('%s', 'now') AS REAL));
+PRAGMA user_version = 44;
+COMMIT;
+"""
+
+
 def _sql_run_terminal_cause(event_type: str, payload_json: str) -> str | None:
     # A malformed historical payload leaves the cause unknown rather than
     # failing the migration.
@@ -2622,6 +2642,10 @@ class RunJournalError(RuntimeError):
 
 class RunNotFoundError(RunJournalError):
     pass
+
+
+class RunOwnerRequiredError(RunJournalError):
+    """A Run would be recorded without an owner on a Brain that needs one."""
 
 
 class OptimisticConcurrencyError(RunJournalError):
@@ -8344,12 +8368,14 @@ class SQLiteRunJournal:
         now: float | None = None,
     ) -> RunRecord:
         timestamp = now if now is not None else time.time()
+        owner = self._new_run_owner(connection, run_id, project_id)
         connection.execute(
             """
             INSERT OR IGNORE INTO runs(
                 run_id, project_id, status, version, active_attempt_id,
-                deadline_at, timeout_policy_version, created_at, updated_at
-            ) VALUES (?, ?, ?, 0, NULL, ?, ?, ?, ?)
+                deadline_at, timeout_policy_version, created_at, updated_at,
+                owner_tenant_id, owner_user_id
+            ) VALUES (?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
@@ -8359,6 +8385,8 @@ class SQLiteRunJournal:
                 timeout_policy_version,
                 timestamp,
                 timestamp,
+                owner.tenant_id if owner else None,
+                owner.user_id if owner else None,
             ),
         )
         row = connection.execute(
@@ -8383,6 +8411,59 @@ class SQLiteRunJournal:
                 f"run_id {run_id!r} was reused with a different deadline"
             )
         return self._run_from_row(row)
+
+    @staticmethod
+    def _new_run_owner(
+        connection: sqlite3.Connection, run_id: str, project_id: str
+    ) -> RecordOwner | None:
+        """Who a Run that is about to be recorded belongs to.
+
+        The caller of the request that starts it; for a Run that the Brain
+        starts later by itself (a queued message), whoever started the
+        Session. None on a Brain for one person.
+        """
+
+        owner = current_record_owner()
+        if owner is not None:
+            return owner
+        starter = connection.execute(
+            """
+            SELECT owner_tenant_id, owner_user_id FROM runs
+            WHERE project_id = ? AND owner_user_id IS NOT NULL
+            ORDER BY created_at, rowid LIMIT 1
+            """,
+            (project_id,),
+        ).fetchone()
+        if starter is not None:
+            return RecordOwner(
+                tenant_id=starter["owner_tenant_id"],
+                user_id=starter["owner_user_id"],
+            )
+        if record_owners_required() and (
+            connection.execute(
+                "SELECT 1 FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            is None
+        ):
+            raise RunOwnerRequiredError(
+                f"run_id {run_id!r} has no owner to be recorded for"
+            )
+        return None
+
+    def get_run_owner(self, run_id: str) -> RecordOwner | None:
+        """The owner recorded for a Run, or None when it has none."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT owner_tenant_id, owner_user_id FROM runs "
+                "WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        if row is None or row["owner_user_id"] is None:
+            return None
+        return RecordOwner(
+            tenant_id=row["owner_tenant_id"], user_id=row["owner_user_id"]
+        )
 
     def get_run(self, run_id: str) -> RunRecord | None:
         with self._lock:
@@ -11243,22 +11324,28 @@ class SQLiteRunJournal:
                     "SELECT * FROM runs WHERE run_id = ?", (event.run_id,)
                 ).fetchone()
                 if run is None:
+                    owner = self._new_run_owner(
+                        connection, event.run_id, project_id
+                    )
                     connection.execute(
                         """
                         INSERT INTO runs(
                             run_id, project_id, status, version,
                             active_attempt_id, deadline_at,
                             timeout_policy_version, created_at, updated_at,
-                            origin, resume_blocked_reason
+                            origin, resume_blocked_reason,
+                            owner_tenant_id, owner_user_id
                         ) VALUES (?, ?, 'interrupted', 0, NULL, NULL, 'v1',
                                   ?, ?, 'cloud_restore',
-                                  'cloud_restore_workspace_missing')
+                                  'cloud_restore_workspace_missing', ?, ?)
                         """,
                         (
                             event.run_id,
                             project_id,
                             event.created_at,
                             event.created_at,
+                            owner.tenant_id if owner else None,
+                            owner.user_id if owner else None,
                         ),
                     )
                     run = connection.execute(
@@ -11407,16 +11494,20 @@ class SQLiteRunJournal:
                 if row is None:
                     # A canonical Run without events is not executable either;
                     # retain it so the UI can show that recovery is incomplete.
+                    owner = self._new_run_owner(
+                        connection, replica.run_id, project_id
+                    )
                     connection.execute(
                         """
                         INSERT INTO runs(
                             run_id, project_id, status, version,
                             active_attempt_id, deadline_at,
                             timeout_policy_version, created_at, updated_at,
-                            origin, resume_blocked_reason
+                            origin, resume_blocked_reason,
+                            owner_tenant_id, owner_user_id
                         ) VALUES (?, ?, ?, ?, NULL, NULL, 'v1', ?, ?,
                                   'cloud_restore',
-                                  'cloud_restore_workspace_missing')
+                                  'cloud_restore_workspace_missing', ?, ?)
                         """,
                         (
                             replica.run_id,
@@ -11425,6 +11516,8 @@ class SQLiteRunJournal:
                             max(0, replica.expected_next_run_sequence - 1),
                             replica.updated_at,
                             replica.updated_at,
+                            owner.tenant_id if owner else None,
+                            owner.user_id if owner else None,
                         ),
                     )
                     continue
@@ -14949,8 +15042,9 @@ class SQLiteRunJournal:
                 INSERT INTO runs(
                     run_id, project_id, status, version, active_attempt_id,
                     deadline_at, timeout_policy_version, created_at, updated_at,
-                    parent_run_id, timeout_policy_json
-                ) VALUES (?, ?, 'interrupted', 0, NULL, ?, ?, ?, ?, ?, ?)
+                    parent_run_id, timeout_policy_json,
+                    owner_tenant_id, owner_user_id
+                ) VALUES (?, ?, 'interrupted', 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     new_run_id,
@@ -14966,6 +15060,8 @@ class SQLiteRunJournal:
                         separators=(",", ":"),
                         sort_keys=True,
                     ),
+                    source["owner_tenant_id"],
+                    source["owner_user_id"],
                 ),
             )
             connection.execute(
@@ -21816,6 +21912,20 @@ ADD COLUMN source TEXT NOT NULL DEFAULT 'local'
             self._connection.executescript(migration)
         if version < 43:
             self._connection.executescript(_MIGRATION_V43)
+        if version < 44:
+            run_columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(runs)"
+                ).fetchall()
+            }
+            migration = _MIGRATION_V44
+            for column in ("owner_tenant_id", "owner_user_id"):
+                if column in run_columns:
+                    migration = migration.replace(
+                        f"ALTER TABLE runs ADD COLUMN {column} TEXT;\n", ""
+                    )
+            self._connection.executescript(migration)
 
     @contextmanager
     def _write_transaction(self) -> Iterator[sqlite3.Connection]:
