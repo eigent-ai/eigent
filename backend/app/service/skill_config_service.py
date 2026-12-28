@@ -22,6 +22,8 @@ from pathlib import Path
 
 from app.file_access.path_resolver import (
     SKILL_CONFIG_FILENAME,
+    PathScope,
+    current_path_scope,
     get_path_resolver,
     sanitize_identity,
 )
@@ -32,7 +34,11 @@ from app.service.skill_service import (
 
 logger = logging.getLogger("skill_config")
 
-EIGENT_ROOT = get_path_resolver().skill_config_root()
+
+def skill_config_root(scope: PathScope | None = None) -> Path:
+    """Folder that holds one Skills settings folder for each account."""
+
+    return get_path_resolver().skill_config_root(scope or current_path_scope())
 
 
 def canonical_skill_config_user_id(user_id: str | int) -> str:
@@ -56,7 +62,7 @@ def legacy_skill_config_user_id(value: str | int | None) -> str | None:
 
 
 def _config_path_for_key(user_key: str) -> Path:
-    return EIGENT_ROOT / user_key / SKILL_CONFIG_FILENAME
+    return skill_config_root() / user_key / SKILL_CONFIG_FILENAME
 
 
 def _config_path(user_id: str | int) -> Path:

@@ -333,8 +333,14 @@ def configured_global_skill(tmp_path, monkeypatch):
     account = root / "user_7" / "skills-config.json"
     account.parent.mkdir()
     account.write_text(json.dumps({"skills": {"Research": {"enabled": True}}}))
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", root / "skills")
-    monkeypatch.setattr(skill_config_service, "EIGENT_ROOT", root)
+    monkeypatch.setattr(
+        skill_service, "skills_root", lambda scope=None: root / "skills"
+    )
+    monkeypatch.setattr(
+        skill_config_service,
+        "skill_config_root",
+        lambda scope=None: root,
+    )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     return skill, account

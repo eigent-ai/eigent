@@ -54,7 +54,9 @@ def test_skills_scan_seeds_and_marks_example_skills(tmp_path, monkeypatch):
     write_skill(skills_root, "custom", "Custom")
 
     monkeypatch.setenv(skill_service.EXAMPLE_SKILLS_ENV, str(example_root))
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", skills_root)
+    monkeypatch.setattr(
+        skill_service, "skills_root", lambda scope=None: skills_root
+    )
 
     skills = skill_service.skills_scan()
 
@@ -74,7 +76,9 @@ def test_skills_scan_updates_existing_example_skills(tmp_path, monkeypatch):
     (existing_dir / "stale.txt").write_text("remove me", encoding="utf-8")
 
     monkeypatch.setenv(skill_service.EXAMPLE_SKILLS_ENV, str(example_root))
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", skills_root)
+    monkeypatch.setattr(
+        skill_service, "skills_root", lambda scope=None: skills_root
+    )
 
     skill_service.skills_scan()
 
@@ -99,7 +103,11 @@ def test_skill_config_init_registers_bundled_example_skills(
 
     eigent_root = tmp_path / "home" / ".eigent"
     monkeypatch.setenv(skill_service.EXAMPLE_SKILLS_ENV, str(example_root))
-    monkeypatch.setattr(skill_config_service, "EIGENT_ROOT", eigent_root)
+    monkeypatch.setattr(
+        skill_config_service,
+        "skill_config_root",
+        lambda scope=None: eigent_root,
+    )
 
     config = skill_config_service.skill_config_init("new_user")
 
@@ -136,7 +144,11 @@ def test_skill_config_load_migrates_legacy_email_config(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(skill_config_service, "EIGENT_ROOT", eigent_root)
+    monkeypatch.setattr(
+        skill_config_service,
+        "skill_config_root",
+        lambda scope=None: eigent_root,
+    )
 
     config = skill_config_service.skill_config_load(
         "user_42", legacy_user_id="alice@example.com"
@@ -178,7 +190,11 @@ def test_skill_config_migration_merges_without_overwriting_new_config(
         ),
         encoding="utf-8",
     )
-    monkeypatch.setattr(skill_config_service, "EIGENT_ROOT", eigent_root)
+    monkeypatch.setattr(
+        skill_config_service,
+        "skill_config_root",
+        lambda scope=None: eigent_root,
+    )
 
     config = skill_config_service.skill_config_load(42, legacy_user_id="alice")
 

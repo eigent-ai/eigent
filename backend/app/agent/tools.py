@@ -42,7 +42,10 @@ from app.agent.toolkit.whatsapp_toolkit import WhatsAppToolkit
 from app.agent.toolkit.workspace_git_toolkit import WorkspaceGitToolkit
 from app.component.device_settings import fill_tool_server_values
 from app.component.environment import env
-from app.file_access.path_resolver import get_path_resolver
+from app.file_access.path_resolver import (
+    current_path_scope,
+    get_path_resolver,
+)
 from app.hands.interface import IHands
 from app.model.chat import McpServers
 
@@ -168,7 +171,7 @@ async def get_mcp_tools(
         if "MCP_REMOTE_CONFIG_DIR" not in server_config["env"]:
             server_config["env"]["MCP_REMOTE_CONFIG_DIR"] = env(
                 "MCP_REMOTE_CONFIG_DIR",
-                str(get_path_resolver().mcp_auth_root()),
+                str(get_path_resolver().mcp_auth_root(current_path_scope())),
             )
 
     mcp_toolkit = None

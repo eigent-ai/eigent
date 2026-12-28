@@ -78,7 +78,7 @@ def _skill_configuration(user_id: str | int | None, email: str) -> dict:
     )
     if not canonical:
         raise GlobalResourceUnavailable("global_skill_identity_required")
-    root = skill_config_service.EIGENT_ROOT
+    root = skill_config_service.skill_config_root()
     filename = skill_config_service.SKILL_CONFIG_FILENAME
     primary = _json_file(root / canonical / filename)
     previous = (
@@ -95,7 +95,7 @@ def _skill_configuration(user_id: str | int | None, email: str) -> dict:
 
 def _skill_entries(user_id: str | int | None, email: str):
     config = _skill_configuration(user_id, email)
-    root = skill_service.SKILLS_ROOT
+    root = skill_service.skills_root()
     try:
         if not root.exists():
             return

@@ -233,7 +233,16 @@ def test_every_folder_of_the_resolver_has_an_expected_path():
         if callable(value) and not name.startswith("_")
     }
     # These take other arguments and have their own tests below.
-    public -= {"owner_key", "skill_search_roots", "skill_config_path"}
+    public -= {
+        "owner_key",
+        "skill_search_roots",
+        "skill_config_path",
+        "personal_skill_roots",
+        "system_skill_roots",
+        "space_settings_root",
+        "space_skill_roots",
+        "space_skill_config_path",
+    }
 
     assert public == set(EXPECTED)
 
