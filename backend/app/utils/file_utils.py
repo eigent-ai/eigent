@@ -24,6 +24,10 @@ from pathlib import Path
 
 from app.component.environment import env
 from app.exception.exception import PathEscapesBaseError
+from app.file_access.path_resolver import (
+    current_path_scope,
+    get_path_resolver,
+)
 from app.model.chat import Chat
 from app.run_context import get_current_run_context
 
@@ -181,13 +185,13 @@ def normalize_working_path(path: str | Path | None) -> str:
         if not p.exists():
             if p.parent.exists() and p.parent.is_dir():
                 return str(p.parent)
-            return str(Path.home())
+            return str(get_path_resolver().home())
         if p.is_dir():
             return str(p)
         return str(p.parent)
     except (OSError, RuntimeError) as e:
         logger.warning("Invalid working path %r: %s", path, e)
-        return str(Path.home())
+        return str(get_path_resolver().home())
 
 
 def list_files(
@@ -428,8 +432,12 @@ def sync_eigent_skills_to_project(working_directory: str) -> None:
     Copy skills from ~/.eigent/skills into the project's .eigent/skills
     so the agent can load and execute them from the project working directory.
     """
-    src = Path.home() / ".eigent" / "skills"
-    dst = Path(working_directory) / ".eigent" / "skills"
+    resolver = get_path_resolver()
+    scope = current_path_scope()
+    src = resolver.skills_root(scope)
+    dst = (
+        resolver.space_settings_root(Path(working_directory), scope) / "skills"
+    )
     if not src.is_dir():
         return
     try:

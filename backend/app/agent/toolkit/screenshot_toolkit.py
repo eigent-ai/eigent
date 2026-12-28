@@ -23,6 +23,7 @@ from PIL import Image
 from app.agent.listen_chat_agent import default_step_timeout
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.run_policy import ToolSafetyClass
 from app.run_runtime.tool_checkpoint import (
     ToolInvocationNotDispatchedError,
@@ -48,7 +49,7 @@ class ScreenshotToolkit(BaseScreenshotToolkit, AbstractToolkit):
         self.enable_desktop_capture = enable_desktop_capture
         if working_directory is None:
             working_directory = env(
-                "file_save_path", os.path.expanduser("~/Downloads")
+                "file_save_path", str(get_path_resolver().downloads_root())
             )
         super().__init__(working_directory, timeout)
 

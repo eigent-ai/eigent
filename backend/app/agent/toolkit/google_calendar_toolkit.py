@@ -20,6 +20,7 @@ from camel.toolkits import GoogleCalendarToolkit as BaseGoogleCalendarToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit
 from app.utils.oauth_state_manager import oauth_state_manager
@@ -37,23 +38,14 @@ class GoogleCalendarToolkit(BaseGoogleCalendarToolkit, AbstractToolkit):
         self.api_task_id = api_task_id
         # Use a stable token file (no per-task suffix).
         # Can be overridden by env.
-        self._token_path = env("GOOGLE_CALENDAR_TOKEN_PATH") or os.path.join(
-            os.path.expanduser("~"),
-            ".eigent",
-            "tokens",
-            "google_calendar",
-            "google_calendar_token.json",
-        )
+        self._token_path = self._build_canonical_token_path()
         super().__init__(timeout)
 
     @classmethod
     def _build_canonical_token_path(cls) -> str:
-        return env("GOOGLE_CALENDAR_TOKEN_PATH") or os.path.join(
-            os.path.expanduser("~"),
-            ".eigent",
-            "tokens",
-            "google_calendar",
-            "google_calendar_token.json",
+        return env("GOOGLE_CALENDAR_TOKEN_PATH") or str(
+            get_path_resolver().tool_token_root("google_calendar")
+            / "google_calendar_token.json"
         )
 
     @classmethod
@@ -295,12 +287,8 @@ class GoogleCalendarToolkit(BaseGoogleCalendarToolkit, AbstractToolkit):
                     return
 
                 # Save credentials to token file
-                token_path = env("GOOGLE_CALENDAR_TOKEN_PATH") or os.path.join(
-                    os.path.expanduser("~"),
-                    ".eigent",
-                    "tokens",
-                    "google_calendar",
-                    "google_calendar_token.json",
+                token_path = (
+                    GoogleCalendarToolkit._build_canonical_token_path()
                 )
 
                 try:

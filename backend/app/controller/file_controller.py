@@ -48,10 +48,14 @@ from app.auth import (
     require_local_control_if_configured,
     require_local_control_principal,
 )
-from app.component.environment import env
 from app.run_journal import get_default_run_journal
 from app.utils.file_utils import list_files, resolve_under_base
-from app.utils.workspace_paths import runtime_owner_key, task_dir_name
+from app.utils.workspace_paths import (
+    get_eigent_root,
+    get_workspace_root,
+    runtime_owner_key,
+    task_dir_name,
+)
 from app.utils.workspace_resolver import get_workspace_resolver
 
 router = APIRouter()
@@ -60,7 +64,6 @@ file_logger = logging.getLogger("file_controller")
 # Config
 MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50MB
 MAX_FILES_PER_SESSION = 20
-WORKSPACE_ROOT = env("EIGENT_WORKSPACE", "~/.eigent/workspace")
 SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 FILE_LIST_SEMAPHORE = asyncio.Semaphore(4)
 SLOW_FILE_LIST_LOG_MS = 300
@@ -69,17 +72,11 @@ SLOW_FILE_LIST_LOG_MS = 300
 def _get_eigent_root() -> Path:
     """Base root for eigent storage (~/eigent). Do NOT use env file_save_path
     here: chat overwrites it to task path, which would break list/stream."""
-    eigent = Path.home() / "eigent"
-    if eigent.exists():
-        return eigent
-    dot_eigent = Path.home() / ".eigent"
-    if dot_eigent.exists():
-        return dot_eigent
-    return eigent  # default to ~/eigent
+    return get_eigent_root()
 
 
 def _get_workspace_root() -> Path:
-    return Path(WORKSPACE_ROOT).expanduser()
+    return get_workspace_root()
 
 
 def _validate_session_id(session_id: str) -> str:

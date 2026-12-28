@@ -15,13 +15,18 @@
 from pathlib import Path
 
 from app.file_access.interface import IFileAccess
+from app.file_access.path_resolver import get_path_resolver
 
 
 class UploadFileAccess(IFileAccess):
     """Only handle uploaded files, path restricted to workspace/{session_id}/ (Web/Channel)"""
 
-    def __init__(self, workspace_root: str = "~/.eigent/workspace") -> None:
-        self.workspace_root = Path(workspace_root).expanduser()
+    def __init__(self, workspace_root: str | None = None) -> None:
+        self.workspace_root = (
+            Path(workspace_root).expanduser()
+            if workspace_root
+            else get_path_resolver().upload_root()
+        )
 
     def read_file(self, path: str) -> str:
         resolved = self._ensure_in_workspace(path)

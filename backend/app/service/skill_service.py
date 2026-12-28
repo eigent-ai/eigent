@@ -21,7 +21,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-SKILLS_ROOT = Path.home() / ".eigent" / "skills"
+from app.file_access.path_resolver import (
+    PathScope,
+    current_path_scope,
+    get_path_resolver,
+)
+
 SKILL_FILE = "SKILL.md"
 EXAMPLE_SKILLS_ENV = "EIGENT_EXAMPLE_SKILLS_DIR"
 EXAMPLE_SKILL_MARKER = ".eigent-example-skill"
@@ -50,9 +55,15 @@ def _parse_skill_frontmatter(content: str) -> dict | None:
     return None
 
 
+def skills_root(scope: PathScope | None = None) -> Path:
+    """The Skills folder of the person the running code works for."""
+
+    return get_path_resolver().skills_root(scope or current_path_scope())
+
+
 def _assert_under_skills_root(target: Path) -> Path:
-    """Ensure path is under SKILLS_ROOT (security)."""
-    root = SKILLS_ROOT.resolve()
+    """Ensure path is under the Skills folder (security)."""
+    root = skills_root().resolve()
     resolved = target.resolve()
     try:
         resolved.relative_to(root)
@@ -175,13 +186,13 @@ def sync_example_skills() -> dict[str, int]:
         )
         return stats
 
-    SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+    skills_root().mkdir(parents=True, exist_ok=True)
     for entry in example_root.iterdir():
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         if not (entry / SKILL_FILE).exists():
             continue
-        dest = SKILLS_ROOT / entry.name
+        dest = skills_root() / entry.name
         if not dest.exists():
             _copy_dir_without_symlinks(entry, dest)
             _write_example_marker(dest, entry.name)
@@ -209,7 +220,7 @@ def sync_example_skills() -> dict[str, int]:
     if stats["copied"] or stats["updated"]:
         logger.info(
             "Synced example skills to %s from %s: copied=%s updated=%s",
-            SKILLS_ROOT,
+            skills_root(),
             example_root,
             stats["copied"],
             stats["updated"],
@@ -229,7 +240,7 @@ def is_example_skill_dir(skill_dir_name: str) -> bool:
     if example_root is None:
         return False
     src = example_root / skill_dir_name
-    dst = SKILLS_ROOT / skill_dir_name
+    dst = skills_root() / skill_dir_name
     return (
         (src / SKILL_FILE).exists()
         and dst.exists()
@@ -270,10 +281,10 @@ def example_skills_metadata() -> list[dict]:
 def skills_scan() -> list[dict]:
     """Scan skills directory and return list of skills with metadata."""
     sync_example_skills()
-    if not SKILLS_ROOT.exists():
+    if not skills_root().exists():
         return []
     skills = []
-    for entry in SKILLS_ROOT.iterdir():
+    for entry in skills_root().iterdir():
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         skill_path = entry / SKILL_FILE
@@ -298,12 +309,12 @@ def skills_scan() -> list[dict]:
 
 def skill_get_path_by_name(skill_name: str) -> str | None:
     """Return the absolute directory path for a skill by its display name, or None if not found."""
-    if not SKILLS_ROOT.exists():
+    if not skills_root().exists():
         return None
     name_lower = (skill_name or "").strip().lower()
     if not name_lower:
         return None
-    for entry in SKILLS_ROOT.iterdir():
+    for entry in skills_root().iterdir():
         if not entry.is_dir() or entry.name.startswith("."):
             continue
         skill_path = entry / SKILL_FILE
@@ -325,7 +336,7 @@ def skill_write(skill_dir_name: str, content: str) -> None:
     name = (skill_dir_name or "").strip()
     if not name:
         raise ValueError("Skill folder name is required")
-    dir_path = _assert_under_skills_root(SKILLS_ROOT / name)
+    dir_path = _assert_under_skills_root(skills_root() / name)
     dir_path.mkdir(parents=True, exist_ok=True)
     (dir_path / SKILL_FILE).write_text(content, encoding="utf-8")
 
@@ -335,7 +346,7 @@ def skill_read(skill_dir_name: str) -> str:
     name = (skill_dir_name or "").strip()
     if not name:
         raise ValueError("Skill folder name is required")
-    skill_path = _assert_under_skills_root(SKILLS_ROOT / name / SKILL_FILE)
+    skill_path = _assert_under_skills_root(skills_root() / name / SKILL_FILE)
     return skill_path.read_text(encoding="utf-8")
 
 
@@ -344,7 +355,7 @@ def skill_delete(skill_dir_name: str) -> None:
     name = (skill_dir_name or "").strip()
     if not name:
         raise ValueError("Skill folder name is required")
-    dir_path = _assert_under_skills_root(SKILLS_ROOT / name)
+    dir_path = _assert_under_skills_root(skills_root() / name)
     if dir_path.exists():
         import shutil
 
@@ -360,7 +371,7 @@ def _skill_package_root(skill_dir_name: str) -> Path:
         or "/" in normalized_name
     ):
         raise ValueError("A single skill folder name is required")
-    dir_path = _assert_under_skills_root(SKILLS_ROOT / name)
+    dir_path = _assert_under_skills_root(skills_root() / name)
     if not dir_path.exists() or not dir_path.is_dir():
         raise FileNotFoundError(f"Skill not found: {name}")
     return dir_path
@@ -476,7 +487,7 @@ def skill_import_zip(
     replacements_set = set(replacements or [])
     temp_dir = Path(tempfile.mkdtemp(prefix="eigent-skill-extract-"))
     try:
-        SKILLS_ROOT.mkdir(parents=True, exist_ok=True)
+        skills_root().mkdir(parents=True, exist_ok=True)
 
         # Step 1: Extract zip into temp directory
         with zipfile.ZipFile(__import__("io").BytesIO(zip_bytes), "r") as zf:
@@ -515,8 +526,8 @@ def skill_import_zip(
 
         # Step 3: Build existing skill names map
         existing_names: dict[str, str] = {}
-        if SKILLS_ROOT.exists():
-            for entry in SKILLS_ROOT.iterdir():
+        if skills_root().exists():
+            for entry in skills_root().iterdir():
                 if not entry.is_dir() or entry.name.startswith("."):
                     continue
                 skill_file = entry / SKILL_FILE
@@ -542,7 +553,7 @@ def skill_import_zip(
                 "imported-skill" if skill_dir == temp_dir else skill_dir.name
             )
             dest_folder = _folder_name_from_skill_name(incoming_name, fallback)
-            dest_path = SKILLS_ROOT / dest_folder
+            dest_path = skills_root() / dest_folder
 
             existing_folder = existing_names.get(incoming_lower)
             if existing_folder:
@@ -556,7 +567,7 @@ def skill_import_zip(
                     continue
                 if existing_folder in replacements_set:
                     shutil.rmtree(
-                        SKILLS_ROOT / existing_folder, ignore_errors=True
+                        skills_root() / existing_folder, ignore_errors=True
                     )
                 else:
                     continue

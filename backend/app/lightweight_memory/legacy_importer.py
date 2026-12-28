@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.file_access.path_resolver import get_path_resolver
 from app.lightweight_memory.service import (
     LightweightMemoryService,
     get_lightweight_memory_service,
@@ -206,5 +207,5 @@ def migrate_legacy_memory_v1_on_startup(
 ) -> LegacyMemoryImportResult:
     return LegacyMemoryV1Importer(
         get_lightweight_memory_service(),
-        root=root or Path.home() / ".eigent" / "memory",
+        root=root or get_path_resolver().memory_root(),
     ).run()

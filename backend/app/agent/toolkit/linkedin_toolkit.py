@@ -22,6 +22,7 @@ from camel.toolkits.function_tool import FunctionTool
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit
 
@@ -57,12 +58,9 @@ class LinkedInToolkit(BaseLinkedInToolkit, AbstractToolkit):
     @classmethod
     def _build_canonical_token_path(cls) -> str:
         r"""Build the canonical path for storing LinkedIn tokens."""
-        return env("LINKEDIN_TOKEN_PATH") or os.path.join(
-            os.path.expanduser("~"),
-            ".eigent",
-            "tokens",
-            "linkedin",
-            "linkedin_token.json",
+        return env("LINKEDIN_TOKEN_PATH") or str(
+            get_path_resolver().tool_token_root("linkedin")
+            / "linkedin_token.json"
         )
 
     @classmethod

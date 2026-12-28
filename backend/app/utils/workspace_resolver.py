@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
+from app.file_access.storage import get_storage_provider, session_folders
 from app.model.chat import Chat
 from app.router_layer.hands_resolver import get_environment_hands
 from app.utils.workspace_paths import (
@@ -36,6 +37,7 @@ from app.utils.workspace_paths import (
     run_output_root,
     runtime_owner_key,
     sanitize_identity,
+    scratch_space_root,
     space_folder_conflict,
     workspace_state_root,
 )
@@ -106,6 +108,28 @@ def _binding_enabled_for_current_environment() -> bool:
     if not isinstance(manifest, dict):
         return False
     return manifest.get("deployment") == "local"
+
+
+def space_folders_enabled(local: bool | None = None) -> bool:
+    """Whether a Space keeps one folder from Task to Task.
+
+    Always on a person's own computer (``local``). On a server it depends on
+    the storage: a folder that is gone with the machine cannot be a Space's
+    folder, so the storage provider says whether it keeps one.
+    """
+
+    if local is None:
+        local = _binding_enabled_for_current_environment()
+    if local:
+        return True
+    try:
+        return bool(get_storage_provider().keeps_space_folders())
+    except Exception:
+        logger.warning(
+            "Failed to ask the storage provider about Space folders",
+            exc_info=True,
+        )
+        return False
 
 
 def _same_workspace_path(left: str, right: str) -> bool:
@@ -626,12 +650,23 @@ class WorkspaceResolver:
         root_path: str,
         user_id: str | int | None = None,
     ) -> WorkspaceBinding:
-        if not _binding_enabled_for_current_environment():
+        local = _binding_enabled_for_current_environment()
+        if not space_folders_enabled(local):
             raise ValueError(
                 "Workspace folder binding is disabled in this deployment"
             )
 
         resolved = Path(root_path).expanduser().resolve()
+        if (
+            not local
+            and resolved
+            != scratch_space_root(email, space_id, user_id).resolve()
+        ):
+            # On a server a person cannot point a Space at a folder they
+            # chose: the only folder a Space uses is the one made for it.
+            raise ValueError(
+                "Workspace folder binding is disabled in this deployment"
+            )
         if not resolved.exists() or not resolved.is_dir():
             raise ValueError("Space root_path is not a readable directory")
 
@@ -765,8 +800,10 @@ class WorkspaceResolver:
         user_id: str | int | None = None,
     ) -> FrozenTaskDirectories:
         binding = self.store.get_binding(email, space_id, user_id)
+        space_folder: Path | None = None
         if binding and Path(binding.workspace_root).expanduser().is_dir():
             source_root = Path(binding.workspace_root).expanduser().resolve()
+            space_folder = source_root
             task_output = run_output_root(
                 email, space_id, project_id, task_id, user_id
             )
@@ -810,6 +847,30 @@ class WorkspaceResolver:
         conflict = space_folder_conflict(working_directory, email, user_id)
         if conflict is not None:
             raise SpaceFolderNotUsableError(conflict)
+
+        # The storage provider makes the folders ready and answers with the
+        # folders to work in. Local storage returns them as they are.
+        provider = get_storage_provider()
+        requested = session_folders(
+            email=email,
+            user_id=user_id,
+            space_id=space_id,
+            project_id=project_id,
+            task_id=task_id,
+            working_directory=working_directory,
+            task_output_root=task_output,
+            space_root=space_folder,
+        )
+        opened = provider.open_session(requested)
+        if opened.working_directory != working_directory:
+            conflict = space_folder_conflict(
+                opened.working_directory, email, user_id
+            )
+            if conflict is not None:
+                provider.close_session(opened)
+                raise SpaceFolderNotUsableError(conflict)
+        working_directory = opened.working_directory
+        task_output = opened.task_output_root
 
         working_directory.mkdir(parents=True, exist_ok=True)
         task_output.mkdir(parents=True, exist_ok=True)

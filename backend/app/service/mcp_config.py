@@ -16,10 +16,13 @@ import json
 import logging
 from pathlib import Path
 
-logger = logging.getLogger("mcp_config")
+from app.file_access.path_resolver import (
+    PathScope,
+    current_path_scope,
+    get_path_resolver,
+)
 
-MCP_CONFIG_DIR = Path.home() / ".eigent"
-MCP_CONFIG_PATH = MCP_CONFIG_DIR / "mcp.json"
+logger = logging.getLogger("mcp_config")
 
 
 def _normalize_args(args) -> list[str]:
@@ -49,18 +52,21 @@ def _normalize_mcp(mcp: dict) -> dict:
     return out
 
 
-def get_mcp_config_path() -> Path:
-    return MCP_CONFIG_PATH
+def get_mcp_config_path(scope: PathScope | None = None) -> Path:
+    """The tool servers of the person the running code works for."""
+
+    return get_path_resolver().mcp_config_path(scope or current_path_scope())
 
 
 def read_mcp_config() -> dict:
     """Read MCP config from ~/.eigent/mcp.json."""
-    if not MCP_CONFIG_PATH.exists():
+    path = get_mcp_config_path()
+    if not path.exists():
         default = {"mcpServers": {}}
         write_mcp_config(default)
         return default
     try:
-        data = MCP_CONFIG_PATH.read_text(encoding="utf-8")
+        data = path.read_text(encoding="utf-8")
         parsed = json.loads(data)
         if not isinstance(parsed.get("mcpServers"), dict):
             return {"mcpServers": {}}
@@ -75,8 +81,9 @@ def read_mcp_config() -> dict:
 
 def write_mcp_config(config: dict) -> None:
     """Write MCP config to ~/.eigent/mcp.json."""
-    MCP_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    MCP_CONFIG_PATH.write_text(
+    path = get_mcp_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
         json.dumps(config, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )

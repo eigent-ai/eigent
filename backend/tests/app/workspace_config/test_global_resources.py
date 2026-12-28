@@ -82,9 +82,17 @@ def global_configuration(tmp_path, monkeypatch):
             }
         )
     )
-    monkeypatch.setattr(skill_service, "SKILLS_ROOT", skills)
-    monkeypatch.setattr(skill_config_service, "EIGENT_ROOT", root)
-    monkeypatch.setattr(mcp_config, "MCP_CONFIG_PATH", mcp)
+    monkeypatch.setattr(
+        skill_service, "skills_root", lambda scope=None: skills
+    )
+    monkeypatch.setattr(
+        skill_config_service,
+        "skill_config_root",
+        lambda scope=None: root,
+    )
+    monkeypatch.setattr(
+        mcp_config, "get_mcp_config_path", lambda scope=None: mcp
+    )
     # Discovery must not call existing write-on-read / migration helpers.
     monkeypatch.setattr(
         skill_service,
