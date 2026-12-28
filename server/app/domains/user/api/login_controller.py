@@ -26,6 +26,7 @@ from app.core import code
 from app.core.database import session
 from app.core.encrypt import password_verify
 from app.core.environment import env
+from app.core.local_mode import require_local_single_user_mode
 from app.model.user.user import LoginByPasswordIn, LoginResponse, Status, User
 from app.shared.auth import create_access_token, create_refresh_token
 from app.shared.auth.token_blacklist import blacklist_token
@@ -35,16 +36,19 @@ from app.shared.middleware.rate_limit import login_rate_limiter
 
 router = APIRouter(prefix="/user", tags=["V1 Login"])
 
+# Routes with this dependency exist only in local single-user mode and answer 404 otherwise.
+local_mode_only = Depends(require_local_single_user_mode)
 
-@router.post("/dev_login", name="dev login (Swagger only)", include_in_schema=True)
+
+@router.post("/dev_login", name="dev login (Swagger only)", include_in_schema=True, dependencies=[local_mode_only])
 async def dev_login(username: str | None = Form(default=None), password: str | None = Form(default=None)):
-    """Debug-only login for Swagger Authorize. Accepts OAuth2 password form."""
+    """Debug-only login for Swagger Authorize in local single-user mode. Accepts OAuth2 password form."""
     if env("debug", "") != "on":
         raise HTTPException(status_code=404)
     return {"access_token": create_access_token(1), "token_type": "bearer"}
 
 
-@router.post("/auto-login", name="auto login for local mode")
+@router.post("/auto-login", name="auto login for local mode", dependencies=[local_mode_only])
 async def auto_login(db_session: Session = Depends(session)) -> LoginResponse:
     """Auto login for fully local mode. Returns most recently active user or creates default."""
     user = User.by(

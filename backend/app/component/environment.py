@@ -220,6 +220,11 @@ def set_user_env_path(env_path: str | None = None):
         _thread_local.env_path = safe_env_path
         # Load user-specific environment variables
         load_dotenv(dotenv_path=safe_env_path, override=True)
+        # Read once at startup (app/auth/brain_access.py) and kept out of the
+        # environment that tools inherit. Blank rather than absent, so a later
+        # load_dotenv() of the same file leaves it alone.
+        if os.environ.get("EIGENT_BRAIN_ACCESS_TOKEN"):
+            os.environ["EIGENT_BRAIN_ACCESS_TOKEN"] = ""
         logger.info(f"User-specific environment loaded: {safe_env_path}")
     else:
         # Clear thread-local env_path to fall back to global

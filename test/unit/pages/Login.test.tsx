@@ -17,7 +17,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { host, getUser } = vi.hoisted(() => ({
+const { auth, host, getUser } = vi.hoisted(() => ({
+  auth: { signInRejected: false },
   host: {
     electronAPI: { getPlatform: () => 'darwin' },
     ipcRenderer: {
@@ -36,6 +37,7 @@ vi.mock('@/api/http', () => ({ proxyFetchGet: getUser }));
 vi.mock('@/lib/events/appEvents', () => ({ recordSignInFailed: vi.fn() }));
 vi.mock('@/store/authStore', () => ({
   useAuthStore: () => ({
+    ...auth,
     setAuth: vi.fn(),
     setLocalProxyValue: vi.fn(),
     setModelType: vi.fn(),
@@ -59,6 +61,7 @@ async function openLogin() {
 describe('Login', () => {
   beforeEach(() => {
     useHost.mockReturnValue(host);
+    auth.signInRejected = false;
   });
 
   afterEach(() => {
@@ -92,6 +95,23 @@ describe('Login', () => {
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(2);
     expect(button).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('says why the app signed out until a new sign-in starts', async () => {
+    auth.signInRejected = true;
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Login />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your login is no longer valid. Log in again to continue.'
+    );
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Log in to your account' })
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('allows retry if the external browser never opens', async () => {

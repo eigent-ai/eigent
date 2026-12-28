@@ -15,7 +15,7 @@
 import asyncio
 import threading
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -52,7 +52,6 @@ async def test_document_agent_creation(sample_chat_data):
         patch(f"{_mod}.NoteTakingToolkit") as mock_note_toolkit,
         patch(f"{_mod}.ScreenshotToolkit") as mock_screenshot_toolkit,
         patch(f"{_mod}.TerminalToolkit") as mock_terminal_toolkit,
-        patch(f"{_mod}.GoogleDriveMCPToolkit") as mock_gdrive_toolkit,
         patch(f"{_mod}.ToolkitMessageIntegration"),
     ):
         # Mock all toolkit instances
@@ -64,7 +63,6 @@ async def test_document_agent_creation(sample_chat_data):
         mock_note_toolkit.return_value.get_tools.return_value = []
         mock_screenshot_toolkit.return_value.get_tools.return_value = []
         mock_terminal_toolkit.return_value.get_tools.return_value = []
-        mock_gdrive_toolkit.get_can_use_tools = AsyncMock(return_value=[])
 
         mock_agent = MagicMock()
         mock_agent_model.return_value = mock_agent
@@ -127,11 +125,9 @@ async def test_document_agent_builds_terminal_toolkit_off_the_event_loop(
         patch(f"{_mod}.ScreenshotToolkit"),
         patch(f"{_mod}.SkillToolkit"),
         patch(f"{_mod}.TerminalToolkit", side_effect=slow_terminal_toolkit),
-        patch(f"{_mod}.GoogleDriveMCPToolkit") as mock_gdrive_toolkit,
         patch(f"{_mod}.ToolkitMessageIntegration"),
     ):
         mock_human_toolkit.get_can_use_tools.return_value = []
-        mock_gdrive_toolkit.get_can_use_tools = AsyncMock(return_value=[])
         stop = asyncio.Event()
         ticker = asyncio.ensure_future(heartbeat(stop))
         try:

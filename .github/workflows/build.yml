@@ -94,8 +94,9 @@ jobs:
         with:
           version: '0.9.26'
 
+      # Keep in sync with BUN_VERSION in scripts/preinstall-deps.js
       - name: Install bun
-        run: npm install -g bun
+        run: npm install -g bun@1.4.5
 
       - name: Install Dependencies
         run: npm ci

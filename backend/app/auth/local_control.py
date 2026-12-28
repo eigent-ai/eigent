@@ -1,3 +1,17 @@
+# ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
+
 """Authentication boundary for Desktop-local Run and Command control APIs."""
 
 from __future__ import annotations
@@ -62,6 +76,14 @@ def _is_loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def desktop_brain() -> bool:
+    """Whether the desktop app runs this Brain."""
+
+    return bool(_expected_local_control_capability()) or (
+        os.environ.get("EIGENT_RUNTIME", "").lower() == "electron"
+    )
 
 
 def desktop_control_configured(request: Request) -> bool:
@@ -158,7 +180,7 @@ async def require_local_control_principal(
             },
         )
     brain_auth = await get_brain_auth_context(request)
-    if not brain_auth.authorization_present:
+    if not brain_auth.credential_present:
         raise HTTPException(
             status_code=401,
             detail={
@@ -237,8 +259,8 @@ async def require_local_control_if_configured(request: Request) -> None:
     """Guard Brain routes that Web and standalone clients still call.
 
     Desktop always configures the capability, and then these routes accept only
-    the trusted renderer, like the control APIs. A Brain started without one
-    (Web dev, standalone) keeps the router-level Brain auth alone.
+    the trusted renderer, like the control APIs. For a Brain started without
+    one (Web dev, standalone), brain_access.py admits clients instead.
     """
 
     _authorize_desktop_renderer(request)
