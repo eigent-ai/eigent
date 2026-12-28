@@ -1710,5 +1710,6 @@
   "workspace-version-unavailable-nested": "Die Versionsgeschichte ist für diesen Space nicht verfügbar, weil sein Ordner in einem anderen Git-Repository liegt.",
   "log-in-to-your-account": "Melde dich bei deinem Konto an",
   "continue-in-browser": "Im Browser fortfahren",
-  "redirecting-to-login": "Weiterleitung…"
+  "redirecting-to-login": "Weiterleitung…",
+  "login-no-longer-valid": "Deine Anmeldung ist nicht mehr gültig. Melde dich erneut an, um fortzufahren."
 }

@@ -17,6 +17,7 @@ import { showStorageToast } from '@/components/Toast/storageToast';
 import { createHost } from '@/host/createHost';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { reportError } from '@/lib/notifyError';
+import { handleRejectedToken } from '@/lib/rejectedToken';
 import { sanitizeResponseError } from '@/lib/responseError';
 import { getAuthStore } from '@/store/authStore';
 import {
@@ -246,10 +247,26 @@ async function fetchRequest(
   );
 }
 
+/**
+ * Codes the server answers when it no longer accepts the saved access token:
+ * 12 is an expired token, 13 an invalid one.
+ *
+ * Nothing else ends the sign-in. 11 means the request carried no token. 14
+ * (revoked) is also the answer while the server cannot reach its list of
+ * revoked tokens, so it can be a brief outage. HTTP 401 and 403 can come from
+ * Brain or concern a single resource.
+ */
+const REJECTED_TOKEN_CODES = new Set<unknown>([12, 13]);
+
+/**
+ * `sentToken` is the saved access token a request carried to the server. Leave
+ * it out for Brain requests: Brain does not decide whether the sign-in is valid.
+ */
 async function handleResponse(
   responsePromise: Promise<Response>,
   requestData?: Record<string, any>,
-  requestOptions: FetchRequestOptions = {}
+  requestOptions: FetchRequestOptions = {},
+  sentToken: string | null = null
 ): Promise<any> {
   const auth = getAuthStore();
   const requestAccount =
@@ -308,10 +325,9 @@ async function handleResponse(
       return resData;
     }
 
-    if (code === 13) {
-      // const { logout } = getAuthStore()
-      // logout()
-      // window.location.href = '#/login'
+    const tokenRejected = sentToken !== null && REJECTED_TOKEN_CODES.has(code);
+    if (tokenRejected) handleRejectedToken(sentToken);
+    if (tokenRejected || code === 13) {
       throw new Error(text);
     }
 
@@ -359,12 +375,6 @@ async function handleResponse(
     err = sanitizeResponseError(err, reason);
 
     console.error('[fetch error]:', err);
-
-    if (err?.response?.status === 401) {
-      // const { logout } = getAuthStore()
-      // logout()
-      // window.location.href = '#/login'
-    }
 
     throw err;
   }
@@ -594,6 +604,20 @@ export async function getProxyBaseURL() {
   }
 }
 
+/** Sign-in calls report the credentials in their own body with these codes. */
+const SIGN_IN_REQUEST = /^\/api\/v1\/(login|register|user\/auto-login)/;
+
+/** The saved access token, when a server request to `url` should carry it. */
+function savedTokenFor(url: string): string | null {
+  const { token } = getAuthStore();
+  return token && shouldAttachAuthHeader(url) ? token : null;
+}
+
+/** The token a refusal is about; none for a call that is itself a sign-in. */
+function rejectableToken(url: string, token: string | null): string | null {
+  return SIGN_IN_REQUEST.test(url) ? null : token;
+}
+
 async function proxyFetchRequest(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
@@ -604,14 +628,14 @@ async function proxyFetchRequest(
   const baseURL = await getProxyBaseURL();
   const fullUrl = `${baseURL}${url}`;
   assertRequestAccount(requestOptions);
-  const { token } = getAuthStore();
+  const token = savedTokenFor(url);
 
   const headers: Record<string, string> = {
     ...defaultHeaders,
     ...customHeaders,
   };
 
-  if (!url.includes('http://') && !url.includes('https://') && token) {
+  if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
@@ -643,7 +667,8 @@ async function proxyFetchRequest(
       handleResponse(
         fetch(fullUrl + query, options),
         undefined,
-        requestOptions
+        requestOptions,
+        rejectableToken(url, token)
       ),
       requestOptions
     );
@@ -654,7 +679,12 @@ async function proxyFetchRequest(
   }
 
   return accountResponse(
-    handleResponse(fetch(fullUrl, options), undefined, requestOptions),
+    handleResponse(
+      fetch(fullUrl, options),
+      undefined,
+      requestOptions,
+      rejectableToken(url, token)
+    ),
     requestOptions
   );
 }
@@ -698,7 +728,7 @@ export async function uploadFile(
 ): Promise<any> {
   const baseURL = await getProxyBaseURL();
   const fullUrl = `${baseURL}${url}`;
-  const { token } = getAuthStore();
+  const token = savedTokenFor(url);
 
   const requestHeaders: Record<string, string> = {
     ...headers,
@@ -709,7 +739,7 @@ export async function uploadFile(
     delete requestHeaders['Content-Type'];
   }
 
-  if (!url.includes('http://') && !url.includes('https://') && token) {
+  if (token) {
     requestHeaders['Authorization'] = `Bearer ${token}`;
   }
 
@@ -726,7 +756,12 @@ export async function uploadFile(
     body: formData,
   };
 
-  return handleResponse(fetch(fullUrl, options));
+  return handleResponse(
+    fetch(fullUrl, options),
+    undefined,
+    undefined,
+    rejectableToken(url, token)
+  );
 }
 
 // =============== Backend Health Check ===============
