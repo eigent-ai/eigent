@@ -328,6 +328,23 @@ jobs:
             find temp-linux-x64 \( -name "*.AppImage" -o -name "latest*.yml" \) -exec mv {} release/linux-x64/ \; || true
           fi
 
+      # Electron 44 and later need macOS 13 (Darwin 22); keep in step with
+      # mac.minimumSystemVersion in electron-builder.json. The app's updater
+      # compares minimumSystemVersion with os.release(), which is the Darwin
+      # version, so Macs on macOS 11 or 12 keep their working version instead
+      # of installing one that will not open.
+      - name: Set the minimum macOS version in the update manifests
+        shell: bash
+        run: |
+          for manifest in release/mac-arm64/latest*.yml release/mac-intel/latest*.yml; do
+            [ -f "$manifest" ] || continue
+            sed -i '/^minimumSystemVersion:/d' "$manifest"
+            [ -z "$(tail -c1 "$manifest")" ] || echo >> "$manifest"
+            echo 'minimumSystemVersion: 22.0.0' >> "$manifest"
+            echo "== $manifest"
+            cat "$manifest"
+          done
+
       # Create GitHub Release
       - name: Prepare GitHub Release assets
         if: startsWith(github.ref, 'refs/tags/')

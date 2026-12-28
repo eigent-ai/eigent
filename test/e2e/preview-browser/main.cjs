@@ -32,6 +32,15 @@ app.whenReady().then(async () => {
       sandbox: true,
     },
   });
+  // Mirrors forwardPreviewGuestPresses (electron/main/previewGuestPointer.ts),
+  // which the app installs on every attached preview guest.
+  win.webContents.on('did-attach-webview', (_event, guest) => {
+    guest.on('input-event', (_inputEvent, input) => {
+      if (input.type !== 'mouseDown' && input.type !== 'touchStart') return;
+      if (!win.webContents.isDestroyed())
+        win.webContents.send('preview-guest-pointer-down', guest.id);
+    });
+  });
   await win.loadURL(process.env.PREVIEW_TEST_URL);
 });
 app.on('window-all-closed', () => app.quit());

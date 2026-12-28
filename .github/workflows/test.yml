@@ -156,8 +156,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --ignore-scripts
 
+      # Electron 42+ has no postinstall download; fetch the binary up front so a
+      # download failure shows here instead of inside the first test.
       - name: Install Electron runtime
-        run: npm rebuild electron
+        run: npx install-electron --no
 
       # The test bounds each phase itself; this only backs up a stall that
       # blocks the Node event loop. A passing run takes under a minute.

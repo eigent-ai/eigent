@@ -39,6 +39,10 @@ export interface AppShellElectronAPI {
   onSubframeLoadFailed?: (
     callback: (failure: SubframeLoadFailure) => void
   ) => () => void;
+  /** A press inside a preview `<webview>` guest, by guest webContents id. */
+  onPreviewGuestPointerDown?: (
+    callback: (guestWebContentsId: number) => void
+  ) => () => void;
   setWindowChromeTheme?: (theme: WindowChromeTheme) => void;
   openWindowAppMenu?: (anchor: WindowAppMenuAnchor) => void;
 }
