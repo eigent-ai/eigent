@@ -37,6 +37,8 @@ export type SessionWindowMessage =
   | { type: 'who-is-open' }
   /** Run now was requested in a window that does not start runs. */
   | { type: 'trigger-executions-requested' }
+  /** The server refused a Session window's token; the main window checks its own. */
+  | { type: 'sign-in-rejected' }
   | ({ type: 'opened' } & SessionWindowTarget)
   | ({ type: 'closed' } & SessionWindowTarget)
   /** Show the Session in the main window again. */
@@ -121,6 +123,7 @@ function isSessionWindowMessage(value: unknown): value is SessionWindowMessage {
   switch (message.type) {
     case 'who-is-open':
     case 'trigger-executions-requested':
+    case 'sign-in-rejected':
       return true;
     case 'opened':
     case 'closed':

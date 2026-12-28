@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { proxyFetchGet } from '@/api/http';
 import { ensureProjectRuntimeLoaded } from '@/lib/projectRuntimeHydration';
 import { presentationForKind } from '@/lib/sessionNavLead';
 import {
@@ -55,6 +56,12 @@ export function useMainWindowSessionWindows() {
           useSessionControlsStore
             .getState()
             .requestAction(message.action, message.projectId);
+          return;
+        case 'sign-in-rejected':
+          // Any signed-in call will do: if the server refuses this window's
+          // token too, the call signs out here and the windows close with it.
+          if (useAuthStore.getState().token)
+            void proxyFetchGet('/api/v1/user').catch(() => undefined);
           return;
         case 'nav-lead':
           useProjectRuntimeStore

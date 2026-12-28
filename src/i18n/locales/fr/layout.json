@@ -1733,5 +1733,6 @@
   "workspace-version-unavailable-nested": "L’historique des versions n’est pas disponible pour cet Espace, car son dossier se trouve dans un autre dépôt Git.",
   "log-in-to-your-account": "Connectez-vous à votre compte",
   "continue-in-browser": "Continuer dans le navigateur",
-  "redirecting-to-login": "Redirection…"
+  "redirecting-to-login": "Redirection…",
+  "login-no-longer-valid": "Votre connexion n'est plus valide. Reconnectez-vous pour continuer."
 }
