@@ -73,3 +73,14 @@ docs
 # Other working dirs in this repo that bloat the build context.
 projects
 benchmark
+
+# The Brain image (backend/Dockerfile) copies backend/. Keep local env files,
+# run-time files, caches and tests out of it.
+backend/.env
+backend/.env.*
+backend/runtime
+backend/tests
+backend/benchmark
+backend/**/__pycache__
+backend/uv_installed.lock
+backend/uv_installing.lock
