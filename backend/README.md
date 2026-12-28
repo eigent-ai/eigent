@@ -128,6 +128,16 @@ uv run python main.py
   its token names. The `email` and `user_id` that a request carries, in the
   query or in a JSON body, and the `X-User-ID` header are replaced with that
   person. A `channel` in the token replaces `X-Channel`.
+- **Host names.** The Brain answers requests addressed to `localhost`,
+  `127.0.0.1` and `::1`. List every other name that clients or a reverse proxy
+  use for it in `EIGENT_BRAIN_ALLOWED_HOSTS`, separated by commas
+  (`brain.example.com`, `*.example.com`, or `*` for any). Other requests get
+  `400` with `brain_host_not_allowed`.
+- **Web pages.** A web page may call the Brain only when its origin is in
+  `EIGENT_CORS_ORIGINS`, or when the Brain served the page itself. Other pages
+  get `403` with `brain_origin_not_allowed`, and with no origin listed the
+  Brain sends no CORS headers. Clients that are not web pages are not
+  affected.
 - **Shared token.** `EIGENT_BRAIN_ACCESS_TOKEN` is not used while a provider
   is set, and file links need the signed token too.
 - **Starting.** With a setting that cannot be used, the Brain does not start.

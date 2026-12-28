@@ -91,6 +91,7 @@ def knows_callers(monkeypatch):
     module.build = _BadgeAuth
     monkeypatch.setitem(sys.modules, "badge_auth", module)
     monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge_auth:build")
+    monkeypatch.setenv("EIGENT_BRAIN_ALLOWED_HOSTS", "testserver")
 
 
 class _Body(BaseModel):

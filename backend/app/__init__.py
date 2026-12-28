@@ -80,6 +80,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 
 # Imported here, after ``api`` exists: app.auth imports modules that use it.
+from app.auth.brain_access import auth_provider_selected  # noqa: E402
 from app.auth.cli_background import (  # noqa: E402
     CliBackgroundGuardMiddleware,
     cli_background_brain,
@@ -91,7 +92,8 @@ from app.auth.cli_background import (  # noqa: E402
 # routes rely on the Desktop capability (app/auth/local_control.py) instead.
 # An Eigent started by ``eigent brain start`` has no web page at all, only the
 # CLI, so it sends no CORS headers at all unless EIGENT_CORS_ORIGINS names an
-# origin.
+# origin. Neither does an Eigent with an auth provider: it names the web pages
+# that may call it.
 cors_options = (
     {
         "allow_origins": _allowed_origins or ["*"],
@@ -107,7 +109,8 @@ cors_options = (
             "Last-Modified",
         ],
     }
-    if _allowed_origins or not cli_background_brain()
+    if _allowed_origins
+    or not (cli_background_brain() or auth_provider_selected())
     else None
 )
 if cors_options:
