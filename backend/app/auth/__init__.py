@@ -34,6 +34,7 @@ from app.auth.local_control import (
     require_local_control_if_configured,
     require_local_control_principal,
 )
+from app.auth.request_owner import owner_key, owner_of
 
 __all__ = [
     "BrainAuthContext",
@@ -41,6 +42,8 @@ __all__ = [
     "IAuthProvider",
     "NoneAuth",
     "get_brain_auth_context",
+    "owner_key",
+    "owner_of",
     "get_brain_auth_provider",
     "set_brain_auth_provider",
     "with_brain_auth_provider",

@@ -18,6 +18,7 @@ from typing import Any
 
 from fastapi import Request
 
+from app.auth import get_brain_auth_provider, owner_key
 from app.component.environment import env
 from app.utils.browser_launcher import (
     _is_cdp_available,
@@ -33,12 +34,13 @@ _web_cdp_browser_meta_by_owner: dict[str, dict[str, Any]] = {}
 
 def browser_owner_key(request: Request | None) -> str:
     auth = getattr(getattr(request, "state", None), "brain_auth", None)
+    if auth is not None and get_brain_auth_provider().identifies_callers:
+        return owner_key(auth)
     user_id = getattr(auth, "user_id", None)
     if user_id and user_id != "local":
         return str(user_id)
 
-    # Bridge release fallback: NoneAuth still emits "local", while the
-    # frontend already sends X-User-ID. Phase B auth will make this token-only.
+    # NoneAuth emits "local", while the frontend already sends X-User-ID.
     if request is not None:
         header_user_id = request.headers.get("x-user-id")
         if header_user_id:

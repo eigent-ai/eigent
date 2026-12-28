@@ -38,12 +38,16 @@ class IAuthProvider(ABC):
     call sites.
     """
 
+    # Whether the identity it returns is the caller's own. A request then
+    # works on that caller's data, whatever owner it names (request_owner.py).
+    identifies_callers = True
+
     def credential_present(self, headers: Mapping[str, str]) -> bool:
         """Whether the request carries the credential this provider reads."""
         return bool(headers.get("authorization"))
 
     @abstractmethod
-    async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
+    async def authenticate(self, scope: dict[str, Any]) -> dict[str, Any]:
         """
         Authenticate request context.
 
@@ -59,6 +63,8 @@ class NoneAuth(IAuthProvider):
     Local deployment default auth provider.
     Trusts inbound requests and emits a fixed local identity.
     """
+
+    identifies_callers = False
 
     async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
         _ = scope

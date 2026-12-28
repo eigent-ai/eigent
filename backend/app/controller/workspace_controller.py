@@ -20,7 +20,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from app.auth import require_local_control_if_configured
+from app.auth import owner_of, require_local_control_if_configured
 from app.model.enums import Status
 from app.router_layer.hands_resolver import get_environment_hands
 from app.run_journal import (
@@ -341,9 +341,10 @@ async def workspace_current(
     space_id: str = Query(..., description="Space ID"),
     email: str = Query(..., description="User email"),
     user_id: str | None = Query(None, description="Canonical user ID"),
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B should derive canonical user_id from
-    # request.state.brain_auth and treat this email only as a legacy/display key.
+    email, user_id = owner_of(request, email, user_id)
     resolver = get_workspace_resolver()
     binding = resolver.store.get_binding(email, space_id, user_id)
     binding_active = (
@@ -437,8 +438,7 @@ async def workspace_scratch(
 async def workspace_bind(
     payload: WorkspaceBindRequest, request: Request
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must cross-check payload.email against
-    # request.state.brain_auth.user_id before writing any binding mirror.
+    email, user_id = owner_of(request, payload.email, payload.user_id)
     manifest = _manifest_from_request(request)
     if not (_binding_enabled(manifest) or under_space_root(payload.path)):
         raise HTTPException(
@@ -451,9 +451,7 @@ async def workspace_bind(
 
     space_id = _effective_space_id(payload)
     resolver = get_workspace_resolver()
-    existing = resolver.store.get_binding(
-        payload.email, space_id, payload.user_id
-    )
+    existing = resolver.store.get_binding(email, space_id, user_id)
     if existing is not None:
         if _same_workspace_path(existing.workspace_root, payload.path):
             existing_root = (
@@ -466,8 +464,8 @@ async def workspace_bind(
             )
             return {
                 "space_id": space_id,
-                "email": payload.email,
-                "user_id": payload.user_id,
+                "email": email,
+                "user_id": user_id,
                 "bound": Path(existing.workspace_root).expanduser().is_dir(),
                 "workspace_root": existing.workspace_root,
                 "binding": existing.__dict__.copy(),
@@ -489,9 +487,7 @@ async def workspace_bind(
     conflict = next(
         (
             b
-            for b in resolver.store.list_bindings(
-                payload.email, payload.user_id
-            )
+            for b in resolver.store.list_bindings(email, user_id)
             if b.space_id != space_id
             and _same_workspace_path(b.workspace_root, str(resolved))
         ),
@@ -512,10 +508,10 @@ async def workspace_bind(
         )
 
     binding = resolver.ensure_space_binding(
-        payload.email,
+        email,
         space_id,
         str(resolved),
-        user_id=payload.user_id,
+        user_id=user_id,
     )
     try:
         version_history = _default_version_history(
@@ -524,12 +520,12 @@ async def workspace_bind(
             eigent_owned_space=False,
         )
     except Exception:
-        resolver.store.delete_binding(payload.email, space_id, payload.user_id)
+        resolver.store.delete_binding(email, space_id, user_id)
         raise
     return {
         "space_id": space_id,
-        "email": payload.email,
-        "user_id": payload.user_id,
+        "email": email,
+        "user_id": user_id,
         "bound": True,
         "workspace_root": binding.workspace_root,
         "binding": binding.__dict__.copy(),
@@ -542,9 +538,10 @@ async def workspace_unbind(
     space_id: str,
     email: str = Query(..., description="User email"),
     user_id: str | None = Query(None, description="Canonical user ID"),
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must derive the binding owner from
-    # request.state.brain_auth.user_id instead of trusting the email query.
+    email, user_id = owner_of(request, email, user_id)
     resolver = get_workspace_resolver()
     resolver.store.delete_binding(email, space_id, user_id)
     return {
@@ -560,18 +557,19 @@ async def workspace_unbind(
 @router.post("/workspace/reconcile")
 async def workspace_reconcile(
     payload: WorkspaceReconcileRequest,
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B should enforce auth-context ownership here
-    # first; reconcile is destructive and must not trust payload.email.
+    email, user_id = owner_of(request, payload.email, payload.user_id)
     resolver = get_workspace_resolver()
     removed = resolver.store.reconcile_bindings(
-        payload.email,
+        email,
         set(payload.active_space_ids),
-        payload.user_id,
+        user_id,
     )
     return {
-        "email": payload.email,
-        "user_id": payload.user_id,
+        "email": email,
+        "user_id": user_id,
         "active_space_ids": payload.active_space_ids,
         "removed_space_ids": [binding.space_id for binding in removed],
         "removed_count": len(removed),
@@ -632,9 +630,10 @@ async def workspace_project_refresh(
     space_id: str,
     project_id: str,
     payload: WorkspaceProjectRefreshRequest,
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must derive the binding owner from
-    # request.state.brain_auth.user_id instead of trusting payload.email.
+    email, user_id = owner_of(request, payload.email, payload.user_id)
     # TODO(cloud-brain): replace the client-provided boolean with a short-lived
     # server-signed refresh token that Brain verifies before deleting workdirs.
     if not payload.server_refresh_confirmed:
@@ -661,8 +660,8 @@ async def workspace_project_refresh(
         base_snapshot_id = resolver.refresh_project_workdir(
             space_id=space_id,
             project_id=project_id,
-            email=payload.email,
-            user_id=payload.user_id,
+            email=email,
+            user_id=user_id,
         )
     except ValueError as exc:
         raise HTTPException(
@@ -685,9 +684,10 @@ async def workspace_project_workdir(
     project_id: str,
     email: str = Query(..., description="User email"),
     user_id: str | None = Query(None, description="Canonical user ID"),
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must derive the owner from
-    # request.state.brain_auth.user_id instead of trusting the email query.
+    email, user_id = owner_of(request, email, user_id)
     try:
         workdir = get_workspace_resolver().owned_project_workdir(
             space_id=space_id,
@@ -713,9 +713,10 @@ async def workspace_project_workdir_delete(
     project_id: str,
     email: str = Query(..., description="User email"),
     user_id: str | None = Query(None, description="Canonical user ID"),
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must derive the owner from
-    # request.state.brain_auth.user_id instead of trusting the email query.
+    email, user_id = owner_of(request, email, user_id)
     if _project_has_active_run(project_id):
         raise HTTPException(
             status_code=409,
@@ -748,9 +749,10 @@ async def project_runtime_delete(
     project_id: str,
     email: str = Query(...),
     user_id: str | None = Query(None),
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
 ) -> dict[str, Any]:
-    # TODO(brain-auth): Phase B must derive the owner from
-    # request.state.brain_auth.user_id instead of trusting the email query.
+    email, user_id = owner_of(request, email, user_id)
     if _project_has_active_run(project_id):
         raise HTTPException(
             status_code=409, detail={"code": "project_running"}

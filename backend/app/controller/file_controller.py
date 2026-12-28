@@ -29,6 +29,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     UploadFile,
 )
 from fastapi.responses import FileResponse
@@ -43,6 +44,7 @@ from app.artifacts import (
 from app.auth import (
     FileAccessScope,
     issue_file_access_grant,
+    owner_of,
     require_file_preview_access,
     require_file_stream_access,
     require_local_control_if_configured,
@@ -434,18 +436,19 @@ class FileAccessRequest(BaseModel):
     "/files/access",
     dependencies=[Depends(require_local_control_if_configured)],
 )
-async def create_file_access(body: FileAccessRequest) -> dict:
+async def create_file_access(
+    body: FileAccessRequest,
+    # FastAPI supplies it; a direct call may leave it out.
+    request: Request = None,
+) -> dict:
     """Issue a grant that file URLs for one project root can carry.
 
     Elements such as <img> and <iframe> cannot send the Desktop capability
     header, so /files/stream and /files/preview accept this grant instead.
     """
-    # TODO(brain-auth): Phase B must derive the grant owner from
-    # request.state.brain_auth instead of trusting body.email/user_id.
+    email, user_id = owner_of(request, body.email, body.user_id)
     access, expires_at = issue_file_access_grant(
-        FileAccessScope.of(
-            body.email, body.project_id, body.space_id, body.user_id
-        )
+        FileAccessScope.of(email, body.project_id, body.space_id, user_id)
     )
     return {"access": access, "expires_at": expires_at}
 
