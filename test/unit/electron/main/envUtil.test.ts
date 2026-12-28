@@ -19,6 +19,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  getEmailFolderPath,
   getEnvPath,
   writeEnvFile,
 } from '../../../../electron/main/utils/envUtil';
@@ -257,5 +258,61 @@ describe('envUtil file permissions', () => {
 
     expect(getEnvPath('user@example.com')).toBe(envPath);
     expect(fs.readFileSync(envPath, 'utf-8')).toBe('API_KEY=secret\n');
+  });
+});
+
+describe('getEmailFolderPath saved sign-in', () => {
+  let homeDir: string;
+  let configDir: string;
+
+  beforeEach(() => {
+    homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eigent-mcp-token-'));
+    configDir = path.join(homeDir, '.eigent', 'user');
+    vi.spyOn(os, 'homedir').mockReturnValue(homeDir);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  function addFile(folder: string, name: string) {
+    fs.mkdirSync(path.join(configDir, folder), { recursive: true });
+    fs.writeFileSync(path.join(configDir, folder, name), '{}');
+  }
+
+  it.each(['mcp-remote-0.1.22', 'mcp-remote-0.1.38', 'mcp-remote-v1'])(
+    'finds a token in %s',
+    (folder) => {
+      addFile(folder, 'abc_tokens.json');
+
+      expect(getEmailFolderPath('user@example.com')).toEqual({
+        MCP_REMOTE_CONFIG_DIR: configDir,
+        MCP_CONFIG_DIR: path.join(homeDir, '.eigent'),
+        tempEmail: 'user',
+        hasToken: true,
+      });
+    }
+  );
+
+  it('finds a token when another store has none', () => {
+    addFile('mcp-remote-0.1.22', 'abc_client_info.json');
+    addFile('mcp-remote-v1', 'abc_tokens.json');
+
+    expect(getEmailFolderPath('user@example.com').hasToken).toBe(true);
+  });
+
+  it('reports no token for a new profile', () => {
+    expect(getEmailFolderPath('user@example.com').hasToken).toBe(false);
+    expect(fs.existsSync(configDir)).toBe(true);
+  });
+
+  it('ignores stores without a token and tokens in other folders', () => {
+    addFile('mcp-remote-v1', 'abc_client_info.json');
+    addFile('mcp-remote-v1', 'abc_tokens.json.42.discard');
+    addFile('other', 'abc_tokens.json');
+    fs.writeFileSync(path.join(configDir, 'mcp-remote-notes'), '');
+
+    expect(getEmailFolderPath('user@example.com').hasToken).toBe(false);
   });
 });
