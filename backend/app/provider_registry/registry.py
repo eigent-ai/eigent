@@ -43,7 +43,10 @@ logger = logging.getLogger("provider_registry")
 
 PROVIDER_MODULES_SETTING = "EIGENT_PROVIDER_MODULES"
 
-BUILTIN_PROVIDER_MODULES: tuple[str, ...] = ("app.provider_registry.builtin",)
+BUILTIN_PROVIDER_MODULES: tuple[str, ...] = (
+    "app.provider_registry.builtin",
+    "app.hands.sandbox",
+)
 
 ProviderFactory = Callable[..., Any]
 
@@ -87,9 +90,10 @@ STORAGE = ProviderKind(
 )
 SANDBOX = ProviderKind(
     name="sandbox",
-    interface="app.hands.cluster_interface:IHandsCluster",
+    interface="app.hands.sandbox_interface:ISandboxProvider",
     setting="EIGENT_SANDBOX_PROVIDER",
     settings_prefix="EIGENT_SANDBOX_",
+    default="local",
 )
 CHANNEL_ADAPTER = ProviderKind(
     name="channel_adapter",

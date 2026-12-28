@@ -33,20 +33,11 @@ from app.provider_registry import (
 )
 
 SANDBOX_MODULE = """
-    from app.hands.cluster_interface import IHandsCluster
+    from app.hands.local_sandbox import LocalSandboxProvider
 
 
-    class NewFileSandbox(IHandsCluster):
-        async def acquire(
-            self, resource_type, session_id, tenant_id="default", **kwargs
-        ):
-            return {"endpoint": "new-file"}
-
-        async def release(self, session_id):
-            return None
-
-        async def health(self):
-            return {"ok": True}
+    class NewFileSandbox(LocalSandboxProvider):
+        name = "from-new-file"
 
 
     def register_providers(registry):
@@ -116,13 +107,13 @@ def test_defaults_keep_the_built_in_providers():
     assert registry.check() == {
         "auth": ("none",),
         "storage": ("local",),
-        "sandbox": (),
+        "sandbox": ("local",),
         "channel_adapter": (),
     }
     assert registry.names(AUTH) == ("access_token", "none")
     assert registry.names(STORAGE) == ("local", "upload")
     assert not registry.is_configured(AUTH)
-    assert registry.get(SANDBOX) is None
+    assert registry.names(SANDBOX) == ("container", "local")
     assert registry.get_all(CHANNEL_ADAPTER) == ()
 
 
@@ -237,7 +228,7 @@ def test_a_provider_must_implement_the_interface_of_its_kind():
     registry = _registry(EIGENT_SANDBOX_PROVIDER="wrong")
     registry.register(SANDBOX, "wrong", dict)
 
-    with pytest.raises(ProviderConfigError, match="IHandsCluster"):
+    with pytest.raises(ProviderConfigError, match="ISandboxProvider"):
         registry.get(SANDBOX)
 
 
@@ -268,7 +259,7 @@ def test_settings_are_read_once_at_load():
     environment["EIGENT_SANDBOX_PROVIDER"] = "anything"
 
     assert registry.selected(STORAGE) == ("upload",)
-    assert registry.selected(SANDBOX) == ()
+    assert registry.selected(SANDBOX) == ("local",)
 
 
 def test_settings_are_handed_out_by_kind():
@@ -292,7 +283,7 @@ def test_start_up_loads_and_reports_the_selection(monkeypatch):
     assert load_providers() == {
         "auth": ("none",),
         "storage": ("local",),
-        "sandbox": (),
+        "sandbox": ("local",),
         "channel_adapter": (),
     }
 
