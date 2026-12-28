@@ -179,7 +179,10 @@ def test_an_address_and_a_token_from_the_environment_reach_it(remote, capsys):
     ]
     assert remote.sent_with_token() == ["/health", "/runs/attention"]
     assert remote.requests[1].headers["X-Channel"] == "cli"
-    assert all(str(r.url).startswith(URL) for r in remote.requests)
+    assert all(
+        (r.url.scheme, r.url.host) == ("https", "eigent.example")
+        for r in remote.requests
+    )
 
 
 def test_the_address_can_come_from_the_environment(remote, monkeypatch):

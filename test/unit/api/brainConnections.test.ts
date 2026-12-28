@@ -185,9 +185,10 @@ describe('Brain connections', () => {
         async (url: string) =>
           new Response('{}', {
             headers: {
-              'x-session-id': String(url).startsWith(OFFICE)
-                ? 'sess_office'
-                : 'sess_local',
+              'x-session-id':
+                new URL(String(url)).origin === OFFICE
+                  ? 'sess_office'
+                  : 'sess_local',
             },
           })
       );
