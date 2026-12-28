@@ -143,6 +143,28 @@ def under_space_root(folder: str) -> bool:
     return root.resolve() in chosen.parents
 
 
+def space_folders_enabled(local: bool | None = None) -> bool:
+    """Whether a Space keeps one folder from Task to Task.
+
+    Always on a person's own computer (``local``). On a server it depends on
+    the storage: a folder that is gone with the machine cannot be a Space's
+    folder, so the storage provider says whether it keeps one.
+    """
+
+    if local is None:
+        local = _binding_enabled_for_current_environment()
+    if local:
+        return True
+    try:
+        return bool(get_storage_provider().keeps_space_folders())
+    except Exception:
+        logger.warning(
+            "Failed to ask the storage provider about Space folders",
+            exc_info=True,
+        )
+        return False
+
+
 def _same_workspace_path(left: str, right: str) -> bool:
     try:
         return (
@@ -679,10 +701,9 @@ class WorkspaceResolver:
         root_path: str,
         user_id: str | int | None = None,
     ) -> WorkspaceBinding:
-        if not (
-            _binding_enabled_for_current_environment()
-            or under_space_root(root_path)
-        ):
+        local = _binding_enabled_for_current_environment()
+        chosen = local or under_space_root(root_path)
+        if not (chosen or space_folders_enabled(local)):
             raise ValueError(
                 "Workspace folder binding is disabled in this deployment"
             )
@@ -694,6 +715,17 @@ class WorkspaceResolver:
         if not candidate.is_absolute():
             raise SpaceFolderMissingError
         resolved = candidate.resolve()
+        if (
+            not chosen
+            and resolved
+            != scratch_space_root(email, space_id, user_id).resolve()
+        ):
+            # On a server a person cannot point a Space at any other folder
+            # they chose: apart from the folders the person who runs the
+            # Brain offers, a Space uses the one made for it.
+            raise ValueError(
+                "Workspace folder binding is disabled in this deployment"
+            )
         if not resolved.exists() or not resolved.is_dir():
             raise SpaceFolderMissingError
 
