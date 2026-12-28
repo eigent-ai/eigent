@@ -109,6 +109,7 @@ def test_defaults_keep_the_built_in_providers():
         "storage": ("local",),
         "sandbox": ("local",),
         "channel_adapter": (),
+        "run_record_backup": ("none",),
     }
     assert registry.names(AUTH) == ("access_token", "none")
     assert registry.names(STORAGE) == ("local", "upload")
@@ -285,6 +286,7 @@ def test_start_up_loads_and_reports_the_selection(monkeypatch):
         "storage": ("local",),
         "sandbox": ("local",),
         "channel_adapter": (),
+        "run_record_backup": ("none",),
     }
 
 
