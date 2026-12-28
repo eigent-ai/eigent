@@ -18,7 +18,11 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
 
-from app.auth.interface import IAuthProvider, NoneAuth
+from app.auth.interface import AuthRefused, IAuthProvider, NoneAuth
+
+# Where the access guard (brain_access.py) leaves the identity it resolved,
+# so a request is checked once. Only server code writes request state.
+VERIFIED_IDENTITY_STATE = "brain_verified_identity"
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,9 @@ class BrainAuthContext:
     authorization_present: bool
     credential_present: bool
     token_scheme: str | None = None
+    # Set by providers that learn them from the credential.
+    role: str | None = None
+    channel: str | None = None
 
 
 _auth_provider: IAuthProvider = NoneAuth()
@@ -67,13 +74,22 @@ async def get_brain_auth_context(request: Request) -> BrainAuthContext:
         token_scheme = authorization.split(" ", 1)[0].lower()
 
     provider = get_brain_auth_provider()
-    identity = await provider.authenticate(
-        {
-            "headers": dict(request.headers),
-            "state": getattr(request, "state", None),
-            "authorization_present": bool(authorization),
-        }
-    )
+    state = getattr(request, "state", None)
+    identity = getattr(state, VERIFIED_IDENTITY_STATE, None)
+    if not isinstance(identity, dict):
+        try:
+            identity = await provider.authenticate(
+                {
+                    "headers": dict(request.headers),
+                    "state": state,
+                    "authorization_present": bool(authorization),
+                }
+            )
+        except AuthRefused as refused:
+            raise HTTPException(
+                status_code=refused.status_code,
+                detail={"code": refused.code, "message": refused.message},
+            ) from None
     if not identity.get("user_id") and not isinstance(provider, NoneAuth):
         raise HTTPException(
             status_code=401,
@@ -88,6 +104,8 @@ async def get_brain_auth_context(request: Request) -> BrainAuthContext:
         authorization_present=bool(authorization),
         credential_present=provider.credential_present(request.headers),
         token_scheme=token_scheme,
+        role=identity.get("role") or None,
+        channel=identity.get("channel") or None,
     )
     request.state.brain_auth = context
     return context
