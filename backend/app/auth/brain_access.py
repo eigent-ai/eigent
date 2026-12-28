@@ -62,6 +62,7 @@ from app.auth.local_control import (
 )
 from app.auth.providers import BRAIN_AUTH_PROVIDER_ENV, create_auth_provider
 from app.auth.request_owner import act_for_caller
+from app.utils.record_owner import RecordOwner, record_owner
 
 logger = logging.getLogger("brain_access")
 
@@ -296,9 +297,17 @@ class BrainAccessGuardMiddleware:
             refusal = None
         if refusal is None:
             identity = (scope.get("state") or {}).get(VERIFIED_IDENTITY_STATE)
-            if identity and access.provider.identifies_callers:
-                scope, receive = await act_for_caller(scope, receive, identity)
-            await self.app(scope, receive, send)
+            if not (identity and access.provider.identifies_callers):
+                await self.app(scope, receive, send)
+                return
+            scope, receive = await act_for_caller(scope, receive, identity)
+            # The Tasks that this request starts are recorded as the caller's.
+            owner = RecordOwner(
+                tenant_id=str(identity.get("tenant_id") or "default"),
+                user_id=str(identity["user_id"]),
+            )
+            with record_owner(owner):
+                await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":
             await send(

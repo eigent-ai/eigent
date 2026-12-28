@@ -33,7 +33,10 @@ from app.workspace_runtime.finalizer import WorkspaceFinalizer
 from app.workspace_runtime.service import ExecutionService
 from tests.app.workspace_runtime.test_admission import envelope
 from tests.app.workspace_runtime.test_service import Op, World, eventually
-from tests.app.workspace_runtime.test_store import PRE_V42_TERMINAL_COLUMNS
+from tests.app.workspace_runtime.test_store import (
+    PRE_V42_TERMINAL_COLUMNS,
+    PRE_V44_OWNER_COLUMNS,
+)
 
 
 @pytest_asyncio.fixture
@@ -536,6 +539,7 @@ def test_v38_upgrade_preserves_v37_rows_and_delivery_receipt_across_reopen(
         patch("app.run_journal.store.MIGRATION_V40", ""),
         patch("app.run_journal.store._MIGRATION_V41", ""),
         patch("app.run_journal.store._MIGRATION_V43", ""),
+        patch("app.run_journal.store._MIGRATION_V44", PRE_V44_OWNER_COLUMNS),
         patch(
             "app.run_journal.store._MIGRATION_V42",
             PRE_V42_TERMINAL_COLUMNS,
