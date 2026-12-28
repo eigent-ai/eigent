@@ -115,6 +115,9 @@ interface ElectronAPI {
       failure: import('@/shared/subframeLoadFailure').SubframeLoadFailure
     ) => void
   ) => () => void;
+  onPreviewGuestPointerDown: (
+    callback: (guestWebContentsId: number) => void
+  ) => () => void;
   getPlatform: () => string;
   getHomeDir: () => Promise<string>;
   createWebView: (id: string, url: string) => Promise<any>;

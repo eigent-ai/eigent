@@ -136,6 +136,7 @@ import {
 } from './modelConfigurations';
 import { setRoundedCorners } from './native/macos-window';
 import { confirmNativeQuit } from './nativeQuitGuard';
+import { forwardPreviewGuestPresses } from './previewGuestPointer';
 import { RendererAppCommandCoordinator } from './rendererAppCommandCoordinator';
 import { registerReviewChangesIpcHandlers } from './reviewChanges';
 import {
@@ -4018,6 +4019,8 @@ function installPreviewGuestGuards(appWindow: BrowserWindow): void {
       'preview-guest'
     );
     contents.once('destroyed', disposeGuestContextMenu);
+    // A click in a guest must make its Session active; the page can't see it.
+    forwardPreviewGuestPresses(contents, appWindow.webContents);
 
     const preventUnsafeNavigation = (
       event: Electron.Event,
