@@ -12,8 +12,20 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-from app.file_access.interface import IFileAccess
+from app.file_access.interface import (
+    IFileAccess,
+    IStorageProvider,
+    SavePoint,
+    SessionFolders,
+)
 from app.file_access.local_file_access import LocalFileAccess
 from app.file_access.upload_file_access import UploadFileAccess
 
-__all__ = ["IFileAccess", "LocalFileAccess", "UploadFileAccess"]
+__all__ = [
+    "IFileAccess",
+    "IStorageProvider",
+    "LocalFileAccess",
+    "SavePoint",
+    "SessionFolders",
+    "UploadFileAccess",
+]

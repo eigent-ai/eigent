@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import time
 import uuid
@@ -1080,10 +1081,33 @@ def finish_tool_checkpoint(
             f"failed to persist outcome for tool {checkpoint.tool_name!r}"
         ) from persistence_error
     _notify_cloud_sync()
+    _notify_storage_save_point(checkpoint)
     if error is not None and status == "outcome_unknown":
         raise UnsafeToolOutcomeError(
             f"tool {checkpoint.tool_name!r} may have produced an external side effect"
         ) from error
+
+
+def _notify_storage_save_point(checkpoint: ToolCheckpointContext) -> None:
+    """A tool that may have changed files finished: a save point."""
+
+    if checkpoint.safety_class is ToolSafetyClass.SAFE_READ:
+        return
+    try:
+        from app.file_access.storage import save_run_folders
+
+        run_context = get_current_run_context()
+        if run_context is None or run_context.run_id != checkpoint.run_id:
+            return
+        save_run_folders(run_context, reason="tool")
+    except Exception:
+        # The tool's outcome is already recorded. A storage provider that
+        # cannot save now saves again at the next save point or at the end.
+        logging.getLogger("tool_checkpoint").warning(
+            "Storage save point failed",
+            extra={"run_id": checkpoint.run_id},
+            exc_info=True,
+        )
 
 
 def _notify_cloud_sync() -> None:

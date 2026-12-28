@@ -22,10 +22,11 @@ folder; ``tests/app/file_access/test_no_fixed_roots.py`` fails when one does.
 :class:`PathResolver` holds the layout of a single-user installation. It
 moves nothing: every folder is where earlier versions put it, so an existing
 installation finds its data without a migration. A different layout is a
-subclass that overrides the folders it keeps somewhere else.
+subclass that overrides the folders it keeps somewhere else; the storage
+provider in use supplies it (see ``app.file_access.storage``).
 
-This module imports only the standard library, so the earliest modules of
-the Brain can use it.
+This module imports only the standard library when it is loaded, so the
+earliest modules of the Brain can use it.
 """
 
 from __future__ import annotations
@@ -432,16 +433,17 @@ _resolver: PathResolver | None = None
 
 
 def get_path_resolver() -> PathResolver:
-    """The resolver every module asks."""
+    """The resolver every module asks: the storage provider's folders."""
 
-    global _resolver
-    if _resolver is None:
-        _resolver = PathResolver()
-    return _resolver
+    if _resolver is not None:
+        return _resolver
+    from app.file_access.storage import get_storage_provider
+
+    return get_storage_provider().paths
 
 
 def set_path_resolver(resolver: PathResolver | None) -> None:
-    """Use ``resolver`` from now on; ``None`` goes back to the default."""
+    """Use ``resolver`` from now on; ``None`` goes back to the provider's."""
 
     global _resolver
     _resolver = resolver
