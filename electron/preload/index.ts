@@ -334,6 +334,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getBackendPort: () => ipcRenderer.invoke('get-backend-port'),
   getLocalControlCapability: () =>
     ipcRenderer.invoke('get-local-control-capability'),
+  // Other Brains the user set up; see electron/main/brainConnections.ts.
+  listBrainConnections: () => ipcRenderer.invoke('brain-connections:list'),
+  getBrainConnectionToken: (id: string) =>
+    ipcRenderer.invoke('brain-connections:token', id),
   // Brain event streams relayed by the main process (see brainStreamRelay).
   brainStreamRelayTarget: () =>
     ipcRenderer.invoke(BRAIN_STREAM_RELAY_TARGET_CHANNEL),

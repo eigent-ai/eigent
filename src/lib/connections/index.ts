@@ -21,6 +21,7 @@ import { runEventIngressRegistry } from '@/lib/runEvents/registry';
 import { useSpaceStore } from '@/store/spaceStore';
 import { followActiveSpace } from './spaceConnections';
 
+export * from './hostConnections';
 export * from './registry';
 export * from './spaceConnections';
 
