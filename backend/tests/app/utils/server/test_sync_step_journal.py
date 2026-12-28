@@ -22,7 +22,20 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.run_sync import runtime as run_sync_runtime
+
 sync_step_module = importlib.import_module("app.utils.server.sync_step")
+
+
+@pytest.fixture(autouse=True)
+def named_run_sync_server(monkeypatch):
+    # The one server that may receive Task records in these tests.
+    monkeypatch.setenv(
+        run_sync_runtime.RUN_SYNC_SERVER_ENV, "https://dev.eigent.ai"
+    )
+    run_sync_runtime._run_sync_server.cache_clear()
+    yield
+    run_sync_runtime._run_sync_server.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +65,7 @@ def test_self_hosted_server_does_not_enable_cloud_step_projection(
     assert sync_step_module._get_config((chat,)) is None
 
 
-def test_eigent_hosted_server_enables_cloud_step_projection(monkeypatch):
+def test_the_named_sync_server_enables_cloud_step_projection(monkeypatch):
     monkeypatch.setattr(sync_step_module, "env", lambda *_args: "")
 
     chat = SimpleNamespace(server_url="https://dev.eigent.ai")
