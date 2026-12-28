@@ -16,11 +16,13 @@
 
 from pathlib import Path
 
+from app.file_access.path_resolver import get_path_resolver
+
 
 def default_run_journal_path() -> Path:
     """Return the default database path without touching the filesystem."""
 
-    return Path.home() / ".eigent" / "run-journal.sqlite3"
+    return get_path_resolver().run_journal_path()
 
 
 def older_build_run_journal_path(path: Path, schema_version: int) -> Path:

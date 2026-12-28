@@ -12,8 +12,8 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import os
+from app.file_access.path_resolver import get_path_resolver
 
 
 def uv():
-    return os.path.expanduser("~/.local/bin/uv")
+    return str(get_path_resolver().user_bin_root() / "uv")

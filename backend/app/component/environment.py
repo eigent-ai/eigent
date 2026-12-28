@@ -25,6 +25,7 @@ from dotenv import dotenv_values, load_dotenv
 from fastapi import APIRouter, FastAPI
 
 from app.component.device_settings import connector_value
+from app.file_access.path_resolver import settings_root
 
 logger = logging.getLogger("env")
 
@@ -36,7 +37,7 @@ _thread_local = threading.local()
 _process_env_keys = set(os.environ.keys())
 
 # Safe base directory for user environment files
-env_base_dir = os.path.join(os.path.expanduser("~"), ".eigent")
+env_base_dir = str(settings_root())
 
 # Default global environment path
 default_env_path = os.path.join(env_base_dir, ".env")

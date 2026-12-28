@@ -24,6 +24,7 @@ from pathlib import Path
 
 from app.component.environment import env
 from app.exception.exception import PathEscapesBaseError
+from app.file_access.path_resolver import get_path_resolver
 from app.model.chat import Chat
 from app.run_context import get_current_run_context
 
@@ -181,13 +182,13 @@ def normalize_working_path(path: str | Path | None) -> str:
         if not p.exists():
             if p.parent.exists() and p.parent.is_dir():
                 return str(p.parent)
-            return str(Path.home())
+            return str(get_path_resolver().home())
         if p.is_dir():
             return str(p)
         return str(p.parent)
     except (OSError, RuntimeError) as e:
         logger.warning("Invalid working path %r: %s", path, e)
-        return str(Path.home())
+        return str(get_path_resolver().home())
 
 
 def list_files(
