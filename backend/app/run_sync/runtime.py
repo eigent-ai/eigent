@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
+import os
 from urllib.parse import urlparse
 
 from app.component.environment import env
@@ -55,12 +57,54 @@ def _sync_endpoint(server_url: str | None) -> str:
     return f"{base}/sync/events:ingest"
 
 
-def _uses_eigent_hosted_control_plane(server_url: str | None) -> bool:
-    """Identify Eigent-operated services without exposing a product switch."""
+RUN_SYNC_SERVER_ENV = "EIGENT_RUN_SYNC_SERVER"
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 
-    value = str(server_url or env("SERVER_URL", "")).strip()
-    hostname = (urlparse(value).hostname or "").lower()
-    return hostname == "eigent.ai" or hostname.endswith(".eigent.ai")
+
+def _server_origin(value: object) -> tuple[str, str, int] | None:
+    """Scheme, host and port of a server address, or None if it has none."""
+
+    try:
+        parsed = urlparse(str(value or "").strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    hostname = (parsed.hostname or "").lower()
+    if scheme not in _DEFAULT_PORTS or not hostname:
+        return None
+    return scheme, hostname, port or _DEFAULT_PORTS[scheme]
+
+
+@functools.cache
+def _run_sync_server() -> tuple[str, str, int] | None:
+    """The one server that may receive Task records, settled once.
+
+    Read from the process environment only. ``env()`` also answers with
+    values a single request supplies, and a request must not be able to name
+    the server its own records go to.
+    """
+
+    return _server_origin(os.environ.get(RUN_SYNC_SERVER_ENV))
+
+
+def run_records_may_sync_to(server_url: str | None) -> bool:
+    """Whether Task records may be sent to this server.
+
+    They leave this computer for one server only: the one that
+    ``EIGENT_RUN_SYNC_SERVER`` names. The desktop app sets it to the server
+    it was built for. With the setting empty, or naming another server than
+    ``SERVER_URL``, nothing is sent, so pointing ``SERVER_URL`` somewhere else
+    never starts sending records there.
+    """
+
+    allowed = _run_sync_server()
+    target = _server_origin(server_url or env("SERVER_URL", ""))
+    return allowed is not None and allowed == target
+
+
+# The name app/utils/server/sync_step.py imports.
+_uses_eigent_hosted_control_plane = run_records_may_sync_to
 
 
 def configure_default_cloud_sync_worker(
@@ -84,7 +128,7 @@ def configure_default_cloud_sync_worker(
             "Background service configuration requires a running event loop"
         )
         return False
-    uses_hosted_control_plane = _uses_eigent_hosted_control_plane(server_url)
+    sync_run_records = run_records_may_sync_to(server_url)
     if (
         _default_worker is not None or _default_command_worker is not None
     ) and _worker_loop is not loop:
@@ -100,7 +144,7 @@ def configure_default_cloud_sync_worker(
             HttpCommandSyncTransport(),
         )
         _default_command_worker.start()
-    if uses_hosted_control_plane and _default_worker is None:
+    if sync_run_records and _default_worker is None:
         from app.run_journal.runtime import get_default_run_journal
 
         _default_worker = CloudSyncWorker(
@@ -114,7 +158,7 @@ def configure_default_cloud_sync_worker(
         authorization=auth,
         desktop_instance_id=instance_id,
     )
-    if uses_hosted_control_plane and _default_worker is not None:
+    if sync_run_records and _default_worker is not None:
         _default_worker.configure(configuration)
     if _default_command_worker is not None:
         _default_command_worker.configure(configuration)
