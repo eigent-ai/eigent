@@ -76,6 +76,7 @@ import {
   describeAttachment,
   readAttachmentImage,
 } from './attachmentPreview';
+import { renderAuthCallbackPage } from './authCallbackPage';
 import {
   backendFileDownloadUrl,
   DOWNLOAD_BACKEND_FILE_CHANNEL,
@@ -1232,18 +1233,19 @@ async function startAuthCallbackServer() {
       log.info('Auth callback win available:', !!win && !win.isDestroyed());
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`
-        <!DOCTYPE html>
-        <html><head><title>Login Successful</title>
-        <style>
-          body { font-family: -apple-system, system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f4f4f9; color: #333; }
-          .container { padding: 40px; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); text-align: center; }
-        </style></head>
-        <body><div class="container">
-          <h1>Login Successful</h1>
-          <p>You can close this tab and return to Eigent.</p>
-        </div></body></html>
-      `);
+      res.end(
+        token
+          ? renderAuthCallbackPage({
+              status: 'success',
+              title: "You're signed in",
+              message: 'You can close this tab and go back to Eigent.',
+            })
+          : renderAuthCallbackPage({
+              status: 'error',
+              title: "Sign-in didn't finish",
+              message: 'Go back to Eigent and try signing in again.',
+            })
+      );
 
       if (token && win && !win.isDestroyed()) {
         log.info('Auth callback received token');
