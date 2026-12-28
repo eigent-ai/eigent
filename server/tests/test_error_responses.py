@@ -100,7 +100,7 @@ def test_google_search_connection_failure(monkeypatch, search, log_text, error, 
     assert "Traceback" in log
     assert logged_type in log
     assert "/customsearch/v1?*** (Caused by" in log
-    for value in (FAKE_KEY, FAKE_ENGINE, "weather%20in%20Leeds"):
+    for value in (FAKE_KEY, FAKE_ENGINE, "q=weather"):
         assert value not in log
 
 

@@ -14,6 +14,7 @@
 
 import re
 import traceback
+from urllib.parse import quote_plus
 
 from fastapi import APIRouter, Depends
 from exa_py import Exa
@@ -94,7 +95,7 @@ def google_search(query: str, search_type: str = "web", key: Key = Depends(key_m
     num_result_pages = 10
     base_url = (
         f"https://www.googleapis.com/customsearch/v1?"
-        f"key={GOOGLE_API_KEY}&cx={SEARCH_ENGINE_ID}&q={query}&start="
+        f"key={GOOGLE_API_KEY}&cx={SEARCH_ENGINE_ID}&q={quote_plus(query)}&start="
         f"{start_page_idx}&lr={search_language}&num={num_result_pages}"
     )
 
