@@ -42,7 +42,10 @@ from app.auth import signed_token
 from app.auth.brain_access import (
     BRAIN_ACCESS_TOKEN_ENV,
     BRAIN_ACCESS_TOKEN_HEADER,
+    BRAIN_ALLOWED_HOSTS_ENV,
+    CORS_ORIGINS_ENV,
     BrainAccess,
+    auth_provider_selected,
     capture_brain_access,
     install_brain_access,
     listen_host_error,
@@ -86,7 +89,11 @@ SETTINGS = (
     TOKEN_KEYS_URL_ENV,
     TOKEN_ALGORITHMS_ENV,
     TOKEN_CLAIMS_ENV,
+    BRAIN_ALLOWED_HOSTS_ENV,
+    CORS_ORIGINS_ENV,
 )
+# The host name that the test client calls.
+TEST_HOST = "testserver"
 
 
 def _b64(data: bytes) -> str:
@@ -185,6 +192,7 @@ def configured(monkeypatch, keys_file) -> None:
     monkeypatch.setenv(TOKEN_ISSUER_ENV, ISSUER)
     monkeypatch.setenv(TOKEN_AUDIENCE_ENV, AUDIENCE)
     monkeypatch.setenv(TOKEN_KEYS_FILE_ENV, str(keys_file))
+    monkeypatch.setenv(BRAIN_ALLOWED_HOSTS_ENV, TEST_HOST)
 
 
 def _with(token: str) -> dict:
@@ -515,6 +523,7 @@ def test_without_the_setting_nothing_changes(monkeypatch, value):
     assert capture_brain_access() == BrainAccess(standalone=True)
     assert isinstance(get_brain_auth_provider(), NoneAuth)
     assert "0.0.0.0" in listen_host_error("0.0.0.0")
+    assert not auth_provider_selected()
 
 
 def _desktop(monkeypatch):
@@ -544,6 +553,7 @@ def test_the_desktop_and_the_cli_ignore_the_setting(
     guarded = _app()
     assert capture_brain_access() == BrainAccess(standalone=False)
     assert isinstance(get_brain_auth_provider(), NoneAuth)
+    assert not auth_provider_selected()
 
     plain = FastAPI()
     register_routers(plain)
@@ -727,7 +737,10 @@ def test_a_file_link_does_not_stand_in_for_a_signed_token(configured, signer):
         )
 
 
-def test_a_browser_can_read_why_it_was_refused(configured, signer):
+def test_a_browser_can_read_why_it_was_refused(
+    monkeypatch, configured, signer
+):
+    monkeypatch.setenv(CORS_ORIGINS_ENV, "https://web.example")
     reached = []
     app = FastAPI()
 
@@ -751,6 +764,16 @@ def test_a_browser_can_read_why_it_was_refused(configured, signer):
     assert refused.status_code == 401
     assert refused.headers["access-control-allow-origin"] == "*"
     assert reached == []
+    # A page that is not listed gets no answer it can read.
+    other = caller.options(
+        "/chat",
+        headers={
+            "Origin": "https://other.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert other.status_code == 403
+    assert reached == []
 
 
 def test_a_refused_token_is_not_written_to_the_log(configured, signer, caplog):
@@ -772,6 +795,178 @@ def test_a_refused_token_is_not_written_to_the_log(configured, signer, caplog):
 def test_a_network_address_is_allowed_with_a_provider(configured):
     assert listen_host_error("0.0.0.0") is None
     assert listen_host_error("127.0.0.1") is None
+    assert auth_provider_selected()
+
+
+# --- Host names and web pages -----------------------------------------------
+
+
+def _code(response) -> tuple[int, str]:
+    return response.status_code, response.json()["detail"]["code"]
+
+
+def _get(app, host: str | None, headers: dict | None = None, path="/whoami"):
+    caller = TestClient(app, client=REMOTE)
+    request = caller.build_request("GET", path, headers=headers)
+    if host is None:
+        del request.headers["host"]
+    else:
+        request.headers["host"] = host
+    return caller.send(request)
+
+
+@pytest.mark.parametrize(
+    "listed", [None, "Brain.Example.com, *.internal.example"]
+)
+def test_the_brain_answers_only_to_its_own_host_names(
+    monkeypatch, configured, signer, listed
+):
+    if listed is None:
+        monkeypatch.delenv(BRAIN_ALLOWED_HOSTS_ENV)
+    else:
+        monkeypatch.setenv(BRAIN_ALLOWED_HOSTS_ENV, listed)
+    app = _app()
+    token = _with(signer.token())
+    accepted = ["localhost", "LOCALHOST:5001", "127.0.0.1:5001", "[::1]:5001"]
+    refused = [
+        TEST_HOST,
+        "brain.example.com.attacker.example",
+        "attacker.example",
+        "notbrain.example.com",
+        "internal.example",
+        "203.0.113.8:5001",
+        "",
+        None,
+    ]
+    if listed:
+        accepted += [
+            "brain.example.com",
+            "BRAIN.example.com:8443",
+            "a.internal.example",
+            "a.b.internal.example:443",
+        ]
+    else:
+        refused += ["brain.example.com", "a.internal.example"]
+    for host in accepted:
+        assert _get(app, host, token).status_code == 200, host
+        # The host name alone opens nothing.
+        assert _code(_get(app, host)) == (401, "brain_access_token_required")
+    for host in refused:
+        for headers in (token, None):
+            assert _code(_get(app, host, headers)) == (
+                400,
+                "brain_host_not_allowed",
+            ), host
+        assert _get(app, host, path="/health").status_code == 200
+    with pytest.raises(WebSocketDisconnect) as closed:
+        with TestClient(app, client=REMOTE).websocket_connect(
+            "/ws", headers={**token, "Host": "attacker.example"}
+        ):
+            pass
+    assert closed.value.code == 1008
+
+
+def test_any_host_name_can_be_allowed_on_purpose(
+    monkeypatch, configured, signer
+):
+    monkeypatch.setenv(BRAIN_ALLOWED_HOSTS_ENV, "*")
+    app = _app()
+    token = _with(signer.token())
+    assert _get(app, "anything.example", token).status_code == 200
+    assert _code(_get(app, "", token)) == (400, "brain_host_not_allowed")
+
+
+@pytest.mark.parametrize(
+    "listed", [None, "https://app.example, http://localhost:5173"]
+)
+def test_only_listed_web_pages_may_call(
+    monkeypatch, configured, signer, listed
+):
+    if listed:
+        monkeypatch.setenv(CORS_ORIGINS_ENV, listed)
+    app = _app()
+    token = _with(signer.token())
+
+    def call(origin, headers=token):
+        with_origin = {
+            **(headers or {}),
+            **({"Origin": origin} if origin else {}),
+        }
+        return _get(app, TEST_HOST, with_origin)
+
+    accepted = [
+        None,
+        # Not a web page: a desktop window or a file. The token decides.
+        "null",
+        "file://",
+        # A page that this Brain served itself.
+        f"http://{TEST_HOST}",
+        f"https://{TEST_HOST}",
+    ]
+    refused = [
+        "https://other.example",
+        "https://app.example.attacker.example",
+        "http://app.example",
+        "HTTPS://OTHER.EXAMPLE",
+        f"http://{TEST_HOST}:9999",
+    ]
+    if listed:
+        accepted += ["https://app.example", "http://localhost:5173"]
+    else:
+        refused += ["https://app.example", "http://localhost:5173"]
+    for origin in accepted:
+        assert call(origin).status_code == 200, origin
+        assert _code(call(origin, None)) == (
+            401,
+            "brain_access_token_required",
+        ), origin
+    for origin in refused:
+        for headers in (token, None):
+            assert _code(call(origin, headers)) == (
+                403,
+                "brain_origin_not_allowed",
+            ), origin
+
+
+def test_a_web_page_reads_answers_only_when_it_is_listed(
+    monkeypatch, configured, signer
+):
+    monkeypatch.setenv(CORS_ORIGINS_ENV, "https://app.example")
+    app = FastAPI()
+    # What the Brain passes when origins are listed: see app/__init__.py.
+    install_brain_access(
+        app,
+        {
+            "allow_origins": ["https://app.example"],
+            "allow_methods": ["*"],
+            "allow_headers": ["*"],
+        },
+    )
+    caller = TestClient(app, client=REMOTE)
+    listed = caller.get("/skills", headers={"Origin": "https://app.example"})
+    assert _code(listed) == (401, "brain_access_token_required")
+    assert (
+        listed.headers["access-control-allow-origin"] == "https://app.example"
+    )
+    other = caller.get("/skills", headers={"Origin": "https://other.example"})
+    assert _code(other) == (403, "brain_origin_not_allowed")
+    assert "access-control-allow-origin" not in other.headers
+
+
+@pytest.mark.parametrize("shared_token", [None, SHARED_TOKEN])
+def test_without_a_provider_host_names_and_pages_are_not_checked(
+    monkeypatch, shared_token
+):
+    headers = {"Origin": "https://other.example"}
+    if shared_token:
+        monkeypatch.setenv(BRAIN_ACCESS_TOKEN_ENV, shared_token)
+        headers[BRAIN_ACCESS_TOKEN_HEADER] = shared_token
+    app = _app()
+    assert capture_brain_access().allowed_hosts == ()
+    caller = TestClient(app, client=LOCAL)
+    request = caller.build_request("GET", "/whoami", headers=headers)
+    request.headers["host"] = "anything.example"
+    assert caller.send(request).status_code == 200
 
 
 # --- A provider of your own -------------------------------------------------
@@ -799,6 +994,7 @@ def test_another_provider_is_chosen_by_the_same_setting(monkeypatch):
         create_auth_provider("my_brain_auth:wrong")
 
     monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "my_brain_auth:build")
+    monkeypatch.setenv(BRAIN_ALLOWED_HOSTS_ENV, TEST_HOST)
     app = _app()
     assert isinstance(get_brain_auth_provider(), _HeaderNameAuth)
     caller = TestClient(app, client=REMOTE)
@@ -974,6 +1170,7 @@ async def test_keys_are_read_from_the_address(monkeypatch, signer):
 _IMPORT_MAIN = """
 import main
 print("STARTED " + main.api.user_middleware[0].cls.__name__)
+print("CORS " + str(main.cors_options is not None))
 """
 
 
@@ -1007,6 +1204,8 @@ def test_the_process_starts_only_with_usable_settings(
     )
     started = "STARTED BrainAccessGuardMiddleware" in result.stdout
     assert started is usable, result.stdout + result.stderr
+    # No web page is listed, so none is told that it may call.
+    assert ("CORS False" in result.stdout) is usable
     if not usable:
         assert result.returncode != 0
         assert TOKEN_AUDIENCE_ENV in result.stderr

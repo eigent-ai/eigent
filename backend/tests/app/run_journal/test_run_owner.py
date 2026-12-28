@@ -224,6 +224,7 @@ def test_a_request_records_its_runs_for_its_caller(
     monkeypatch, tmp_path, standalone, in_a_thread
 ):
     monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "knows_callers:build")
+    monkeypatch.setenv("EIGENT_BRAIN_ALLOWED_HOSTS", "testserver")
     app = FastAPI()
     with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
 

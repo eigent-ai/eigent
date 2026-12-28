@@ -30,6 +30,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -68,6 +69,11 @@ logger = logging.getLogger("brain_access")
 
 BRAIN_ACCESS_TOKEN_ENV = "EIGENT_BRAIN_ACCESS_TOKEN"
 BRAIN_ACCESS_TOKEN_HEADER = "X-Eigent-Brain-Token"
+BRAIN_ALLOWED_HOSTS_ENV = "EIGENT_BRAIN_ALLOWED_HOSTS"
+CORS_ORIGINS_ENV = "EIGENT_CORS_ORIGINS"
+_ORIGIN_NOT_ALLOWED = "brain_origin_not_allowed"
+# Names for this computer itself, which a request may always use.
+_OWN_HOSTS = ("localhost", "127.0.0.1", "::1")
 _FILE_GRANT_STATE = "brain_file_grant"
 _FILE_READ_HEADERS = {b"host", b"origin", b"range", b"if-range", b"user-agent"}
 
@@ -80,9 +86,32 @@ class BrainAccess:
     token: str = field(default="", repr=False)
     # Checks each caller in place of the shared token.
     provider: IAuthProvider | None = field(default=None, repr=False)
+    # With a provider: the host names this Brain answers to, and the web
+    # pages that may call it.
+    allowed_hosts: tuple[str, ...] = ()
+    allowed_origins: tuple[str, ...] = ()
 
 
 _process_brain_access: BrainAccess | None = None
+
+
+def _listed(name: str) -> tuple[str, ...]:
+    raw = os.environ.get(name, "")
+    return tuple(item.strip() for item in raw.split(",") if item.strip())
+
+
+def auth_provider_selected() -> bool:
+    """Whether a setting names an auth provider for this Brain.
+
+    Reads the setting only, so it can be asked before the provider is built.
+    """
+
+    name = os.environ.get(BRAIN_AUTH_PROVIDER_ENV, "").strip().lower()
+    return (
+        name not in {"", "none"}
+        and not desktop_brain()
+        and not cli_background_brain()
+    )
 
 
 def capture_brain_access() -> BrainAccess:
@@ -112,6 +141,20 @@ def capture_brain_access() -> BrainAccess:
             standalone=standalone,
             token=token if standalone and provider is None else "",
             provider=provider,
+            allowed_hosts=(
+                (
+                    *_OWN_HOSTS,
+                    *(
+                        host.lower()
+                        for host in _listed(BRAIN_ALLOWED_HOSTS_ENV)
+                    ),
+                )
+                if provider is not None
+                else ()
+            ),
+            allowed_origins=(
+                _listed(CORS_ORIGINS_ENV) if provider is not None else ()
+            ),
         )
     return _process_brain_access
 
@@ -222,14 +265,60 @@ def brain_access_refusal(
     return None
 
 
+def _host_name(host: str) -> str:
+    """The name in a Host header, without its port."""
+
+    host = host.strip().lower()
+    if host.startswith("["):
+        return host[1:].partition("]")[0]
+    return host.rpartition(":")[0] if host.count(":") == 1 else host
+
+
+def _host_allowed(host: str, allowed: tuple[str, ...]) -> bool:
+    name = _host_name(host)
+    return bool(name) and any(
+        pattern in ("*", name)
+        or (pattern.startswith("*.") and name.endswith(pattern[1:]))
+        for pattern in allowed
+    )
+
+
+def _origin_allowed(origin: str, host: str, allowed: tuple[str, ...]) -> bool:
+    # Only a web page names an http(s) origin. Other clients are judged by
+    # their token alone.
+    if not origin.lower().startswith(("http://", "https://")):
+        return True
+    if "*" in allowed or origin in allowed:
+        return True
+    return urlsplit(origin).netloc.lower() == host.strip().lower()
+
+
 async def _provider_refusal(
-    scope: Scope, provider: IAuthProvider
+    scope: Scope, access: BrainAccess
 ) -> tuple[tuple[int, str, str] | None, Scope]:
     """Ask the provider who is calling, and keep its answer on the request."""
 
+    provider = access.provider
     if _is_open_probe(scope):
         return None, scope
     headers = Headers(scope=scope)
+    host = headers.get("host", "")
+    if not _host_allowed(host, access.allowed_hosts):
+        return (
+            400,
+            "brain_host_not_allowed",
+            "This Eigent does not answer to this host name. Add it to "
+            f"{BRAIN_ALLOWED_HOSTS_ENV} and restart.",
+        ), scope
+    if not _origin_allowed(
+        headers.get("origin", ""), host, access.allowed_origins
+    ):
+        return (
+            403,
+            _ORIGIN_NOT_ALLOWED,
+            "This Eigent does not accept requests from this web page. Add "
+            f"its origin to {CORS_ORIGINS_ENV} and restart.",
+        ), scope
     if not provider.credential_present(headers):
         return (
             401,
@@ -271,7 +360,7 @@ class BrainAccessGuardMiddleware:
             return
         access = capture_brain_access()
         if access.provider is not None:
-            refusal, scope = await _provider_refusal(scope, access.provider)
+            refusal, scope = await _provider_refusal(scope, access)
         else:
             refusal = brain_access_refusal(scope, access)
         if (
@@ -319,7 +408,7 @@ class BrainAccessGuardMiddleware:
             {"detail": {"code": code, "message": message}},
             status_code=status_code,
         )
-        if self.cors_options:
+        if self.cors_options and code != _ORIGIN_NOT_ALLOWED:
             # Lets a web page read the refusal, and answers the preflight
             # requests that browsers always send without the token.
             response = CORSMiddleware(response, **self.cors_options)
