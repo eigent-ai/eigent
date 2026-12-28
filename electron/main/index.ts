@@ -104,6 +104,7 @@ import {
   getDefaultDeviceSettingsStore,
   registerDeviceSettingsIpcHandlers,
 } from './deviceSettings';
+import { registerMainExtensions } from './extensions';
 import { inlineContentDisposition, resolveFileByteRange } from './fileRange';
 import { FileReader } from './fileReader';
 import {
@@ -4386,6 +4387,13 @@ app.whenReady().then(async () => {
   // ==================== initialize app ====================
   initializeApp();
   registerIpcHandlers();
+  // Parts a build adds from its own files; none ship in this repository.
+  await registerMainExtensions({
+    app,
+    ipcMain,
+    getMainWindow: () => win,
+    log,
+  });
   installNativeApplicationMenu();
   createWindow();
 });

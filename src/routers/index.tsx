@@ -19,6 +19,7 @@ import { lazy, useEffect, useReducer } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
 import Layout from '@/components/Layout';
+import { getAppExtensionRoutes } from '@/extensions';
 import { warnAuthClearedForEnvironment } from '@/lib/authEnvironment';
 import { SESSION_WINDOW_ROUTE } from '@/lib/sessionWindows';
 import {
@@ -208,6 +209,10 @@ const AppRoutes = () => {
             <Route path="/home" element={<Home />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
+          {/* Pages a build adds from its own files; none ship here. */}
+          {getAppExtensionRoutes().map((route) => (
+            <Route key={route.path} path={route.path} element={route.element} />
+          ))}
           <Route
             path="/history"
             element={<LegacyRouteRedirect kind="history" />}
