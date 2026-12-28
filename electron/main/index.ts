@@ -82,6 +82,15 @@ import {
   DOWNLOAD_BACKEND_FILE_CHANNEL,
 } from './backendFileDownload';
 import {
+  BRAIN_CONNECTIONS_LIST_CHANNEL,
+  BRAIN_CONNECTIONS_TOKEN_CHANNEL,
+  defaultBrainConnectionSources,
+  listBrainConnectionInfo,
+  loadBrainConnectionSettings,
+  localBrainUrl,
+  readBrainConnectionToken,
+} from './brainConnections';
+import {
   isBrainStreamRelayDisabled,
   registerBrainStreamRelay,
   type BrainStreamRelay,
@@ -272,7 +281,7 @@ const closeCoordinator = new CloseCoordinator({
       lookup: async () => {
         if (!isPythonProcessRunning()) throw new Error('Brain unavailable');
         const response = await axios.get(
-          `http://127.0.0.1:${backendPort}/runs/active`,
+          localBrainUrl(backendPort, '/runs/active'),
           {
             timeout: 2500,
             headers: { 'X-Eigent-Local-Capability': localControlCapability },
@@ -759,7 +768,7 @@ function checkBackendHealth(port: number): Promise<boolean> {
 
   return new Promise((resolve) => {
     const req = http.get(
-      `http://127.0.0.1:${port}/health`,
+      localBrainUrl(port, '/health'),
       { timeout: 1000 },
       (res) => {
         res.resume();
@@ -1672,6 +1681,25 @@ function registerIpcHandlers() {
       );
     }
     return localControlCapability;
+  });
+  // Other Brains the user set up in ~/.eigent/connections.json. The list
+  // carries no token; a token is read when a request needs it, and only for
+  // the app's own window, like the capability above.
+  ipcMain.handle(BRAIN_CONNECTIONS_LIST_CHANNEL, (event) => {
+    if (!isAppRendererFrame(event)) {
+      throw new Error('Connections are restricted to the app renderer');
+    }
+    const sources = defaultBrainConnectionSources();
+    for (const problem of loadBrainConnectionSettings(sources).problems) {
+      log.warn(`[CONNECTIONS] ${problem}`);
+    }
+    return listBrainConnectionInfo(sources);
+  });
+  ipcMain.handle(BRAIN_CONNECTIONS_TOKEN_CHANNEL, (event, id: unknown) => {
+    if (!isAppRendererFrame(event)) {
+      throw new Error('Connections are restricted to the app renderer');
+    }
+    return readBrainConnectionToken(id, defaultBrainConnectionSources());
   });
   ipcMain.handle('get-desktop-instance-id', (event, legacyRendererId) => {
     if (!isAppRendererFrame(event)) {
