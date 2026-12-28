@@ -47,11 +47,7 @@ NOT_YET_MOVED: dict[str, int] = {
     "agent/toolkit/audio_analysis_toolkit.py": 1,
     "agent/toolkit/excel_toolkit.py": 1,
     "agent/toolkit/file_write_toolkit.py": 1,
-    "agent/toolkit/google_calendar_toolkit.py": 3,
     "agent/toolkit/hybrid_browser_python_toolkit.py": 1,
-    "agent/toolkit/hybrid_browser_toolkit.py": 1,
-    "agent/toolkit/linkedin_toolkit.py": 1,
-    "agent/toolkit/notion_mcp_toolkit.py": 1,
     "agent/toolkit/pptx_toolkit.py": 1,
     "agent/toolkit/pyautogui_toolkit.py": 1,
     "agent/toolkit/rag_toolkit.py": 1,
@@ -59,15 +55,12 @@ NOT_YET_MOVED: dict[str, int] = {
     "agent/toolkit/terminal_toolkit.py": 3,
     "agent/toolkit/video_analysis_toolkit.py": 1,
     "agent/toolkit/video_download_toolkit.py": 1,
-    "agent/tools.py": 1,
     "auth/cli_access.py": 2,
-    "controller/tool_controller.py": 9,
     "hands/capabilities.py": 6,
     "hands/environment_hands.py": 2,
     "hands/full_hands.py": 2,
     "hands/remote_hands.py": 1,
     "hands/sandbox_hands.py": 1,
-    "utils/browser_launcher.py": 1,
 }
 
 _HOME_TEXT = re.compile(r"^~[/\\].")

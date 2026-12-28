@@ -28,6 +28,7 @@ from app.agent.toolkit.google_calendar_toolkit import GoogleCalendarToolkit
 from app.agent.toolkit.linkedin_toolkit import LinkedInToolkit
 from app.agent.toolkit.notion_mcp_toolkit import NotionMCPToolkit
 from app.auth import require_local_control_if_configured
+from app.file_access.path_resolver import get_path_resolver
 from app.utils.browser_launcher import (
     DEFAULT_CDP_PORT,
     _is_cdp_available,
@@ -63,6 +64,13 @@ DEFAULT_LOGIN_BROWSER_CDP_PORT = 9323
 class CdpBrowserConnectRequest(BaseModel):
     port: int
     name: str | None = None
+
+
+def _login_browser_profile_dir() -> str:
+    """Profile of the browser a person signs in to sites with."""
+    return str(
+        get_path_resolver().browser_profiles_root() / "profile_user_login"
+    )
 
 
 def _get_login_browser_cdp_port() -> int:
@@ -641,7 +649,7 @@ async def uninstall_tool(tool: str):
             ).hexdigest()
 
             # Find and remove Notion-specific auth files
-            mcp_auth_dir = os.path.join(os.path.expanduser("~"), ".mcp-auth")
+            mcp_auth_dir = str(get_path_resolver().mcp_auth_root())
             deleted_files = []
 
             if os.path.exists(mcp_auth_dir):
@@ -703,12 +711,7 @@ async def uninstall_tool(tool: str):
                 )
 
             token_dirs.add(
-                os.path.join(
-                    os.path.expanduser("~"),
-                    ".eigent",
-                    "tokens",
-                    "google_calendar",
-                )
+                str(get_path_resolver().tool_token_root("google_calendar"))
             )
 
             for token_dir in token_dirs:
@@ -918,12 +921,7 @@ async def open_browser_login():
         # This is the SOURCE OF TRUTH for login data
         # On Eigent startup, this data will be copied
         # to WebView partition (one-way sync)
-        browser_profiles_base = os.path.expanduser(
-            "~/.eigent/browser_profiles"
-        )
-        user_data_dir = os.path.join(
-            browser_profiles_base, "profile_user_login"
-        )
+        user_data_dir = _login_browser_profile_dir()
 
         os.makedirs(user_data_dir, exist_ok=True)
 
@@ -961,7 +959,7 @@ async def open_browser_login():
         # invoke via cmd.exe.
         npx_cmd = None
         if os.name == "nt":
-            eigent_npx = os.path.expanduser("~/.eigent/bin/npx.cmd")
+            eigent_npx = str(get_path_resolver().bin_root() / "npx.cmd")
             if os.path.exists(eigent_npx):
                 npx_cmd = eigent_npx
         if not npx_cmd:
@@ -1004,7 +1002,7 @@ async def open_browser_login():
 
         # Ensure ~/.eigent/bin is on PATH for the spawned process
         env = os.environ.copy()
-        eigent_bin = os.path.expanduser("~/.eigent/bin")
+        eigent_bin = str(get_path_resolver().bin_root())
         if os.path.isdir(eigent_bin):
             env["PATH"] = eigent_bin + os.pathsep + env.get("PATH", "")
 
@@ -1084,8 +1082,7 @@ async def list_cookie_domains(search: str = None):
     """
     try:
         # Use tool_controller browser's user data directory (source of truth)
-        user_data_base = os.path.expanduser("~/.eigent/browser_profiles")
-        user_data_dir = os.path.join(user_data_base, "profile_user_login")
+        user_data_dir = _login_browser_profile_dir()
 
         logger.info(
             f"[COOKIES CHECK] Tool controller user_data_dir: {user_data_dir}"
@@ -1179,8 +1176,7 @@ async def get_domain_cookies(domain: str):
         cookies
     """
     try:
-        user_data_base = os.path.expanduser("~/.eigent/browser_profiles")
-        user_data_dir = os.path.join(user_data_base, "profile_user_login")
+        user_data_dir = _login_browser_profile_dir()
 
         if not os.path.exists(user_data_dir):
             raise HTTPException(
@@ -1226,8 +1222,7 @@ async def delete_domain_cookies(domain: str):
         deleted cookies
     """
     try:
-        user_data_base = os.path.expanduser("~/.eigent/browser_profiles")
-        user_data_dir = os.path.join(user_data_base, "profile_user_login")
+        user_data_dir = _login_browser_profile_dir()
 
         if not os.path.exists(user_data_dir):
             raise HTTPException(
@@ -1274,8 +1269,7 @@ async def delete_all_cookies():
         deleted cookies
     """
     try:
-        user_data_base = os.path.expanduser("~/.eigent/browser_profiles")
-        user_data_dir = os.path.join(user_data_base, "profile_user_login")
+        user_data_dir = _login_browser_profile_dir()
 
         if not os.path.exists(user_data_dir):
             raise HTTPException(
