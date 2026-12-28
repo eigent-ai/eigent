@@ -40,6 +40,7 @@ def published(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
     monkeypatch.delenv("EIGENT_CLI_TOKEN", raising=False)
+    monkeypatch.delenv("EIGENT_BRAIN_ACCESS_TOKEN", raising=False)
     folder = tmp_path / ".eigent" / "cli"
     folder.mkdir(parents=True)
     (folder / "token").write_text(TOKEN)
@@ -60,20 +61,21 @@ def published(tmp_path, monkeypatch):
         URL + "?port=5008",
     ],
 )
-def test_explicit_address_must_match_before_token_is_read(
-    published, monkeypatch, url
-):
+def test_another_address_never_gets_the_cli_token(published, monkeypatch, url):
+    # Any address but the published one is another Eigent. It is opened with
+    # its own access token, and the CLI token of this computer is not read.
     monkeypatch.setattr(
         "eigent_cli.client._read_token_file", lambda: pytest.fail("read token")
     )
-    with pytest.raises(CliError, match="must match"):
+    with pytest.raises(CliError, match="access token|not a usable address"):
         resolve_connection(url)
 
     monkeypatch.setenv("EIGENT_BRAIN_URL", url)
     monkeypatch.setattr(
         brain, "start_background", lambda *args: pytest.fail("start")
     )
-    assert run(["brain", "start"]) == 7
+    # "brain start" only manages the Eigent on this computer.
+    assert run(["brain", "start"]) == 2
 
 
 def test_token_environment_can_only_pin_the_published_credential(
@@ -90,8 +92,13 @@ def test_token_environment_can_only_pin_the_published_credential(
 
 
 def test_address_cannot_replace_missing_metadata(published, monkeypatch):
+    # With nothing published, the address is not the Eigent this computer
+    # vouches for, so the CLI token stays unread and an access token is needed.
     published.unlink()
-    with pytest.raises(CliError, match="No local Eigent"):
+    monkeypatch.setattr(
+        "eigent_cli.client._read_token_file", lambda: pytest.fail("read token")
+    )
+    with pytest.raises(CliError, match="needs its access token"):
         brain.find_running(URL)
 
 

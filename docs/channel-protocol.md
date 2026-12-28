@@ -48,6 +48,10 @@ when Command line access is on; see [the command line guide](cli.md). It opens
 the routes marked **CLI** below and no others, and each belongs to one scope:
 `read`, `dispatch`, `decide`, `cancel` or `shutdown`.
 
+The command line uses the CLI token for the Brain on its own computer. For a
+Brain it reaches by address (`eigent --url`), it sends `X-Eigent-Brain-Token`
+and nothing else.
+
 ### Health
 
 `GET /health` needs no credential.

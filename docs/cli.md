@@ -1,12 +1,13 @@
 # The `eigent` command line
 
-`eigent` starts, follows and steers Tasks from a terminal. It works in two
+`eigent` starts, follows and steers Tasks from a terminal. It works in three
 ways:
 
 | You want to                                   | Use                             | Needs                                  |
 | --------------------------------------------- | ------------------------------- | -------------------------------------- |
 | Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on |
 | Run Tasks with no app open (scripts, servers) | `eigent run`                    | A model key in Eigent's settings       |
+| Use Eigent that runs on another machine       | `eigent --url ADDRESS ...`      | Its address and its access token       |
 
 Words used here match the app: a **Space** is a folder you work in, a
 **Session** is one conversation in a Space, and a **Task** is one request and
@@ -167,6 +168,42 @@ eigent brain stop                                    # Stop the background Eigen
 - Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
   uses it (with CLI access on) instead of starting a second one.
 
+## With Eigent on another machine
+
+Eigent can run on a server or on a second computer, started on its own with an
+access token; see [Network access](../backend/README.md#network-access). Give
+`eigent` its address and that token, and every command works there:
+
+```bash
+export EIGENT_BRAIN_ACCESS_TOKEN="..."      # or: --token-file PATH
+eigent --url https://eigent.example status
+eigent --url https://eigent.example run "Summarise the open TODOs" --space /srv/work/repo
+eigent --url https://eigent.example follow TASK_ID
+eigent --url https://eigent.example approve TASK_ID
+eigent --url https://eigent.example stop TASK_ID
+```
+
+Set `EIGENT_BRAIN_URL` to use the same address for every command.
+
+- **The token.** `eigent` reads it from `EIGENT_BRAIN_ACCESS_TOKEN` or from the
+  file that `--token-file` names. No option takes the token itself, so it does
+  not end up in your shell history, and `eigent` never prints it. It is sent
+  only to the address you gave, and only after an Eigent has answered there.
+- **Folders and files.** `--space` and `--attach` name a folder and files on
+  that machine, not on this one.
+- **Encryption.** Use an `https` address. With a plain `http` address on
+  another machine, `eigent` warns that the token and your Tasks can be read on
+  the network.
+- **Approvals.** Whoever holds the access token can approve or deny any action
+  there, for that action only. The limit that applies next to the app (one
+  routine file write) does not apply.
+- **Queued Tasks.** To send a second Task while one is running
+  (`eigent send`), that Eigent also needs `EIGENT_CLI_ACCESS=1`.
+- **Versions.** `eigent` checks that it and that Eigent can work together and
+  says which one to update when they cannot.
+- `eigent brain start` and `eigent brain stop` only manage Eigent on this
+  computer.
+
 ### Scripts
 
 ```bash
@@ -229,3 +266,6 @@ current Task before retrying.
 | A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |
 | "... is older than this command line"                | Update that Eigent. A background one: `eigent brain stop`, then start again |
 | "... is newer than this command line"                | Update Eigent on this computer                                              |
+| "... needs its access token"                         | Set `EIGENT_BRAIN_ACCESS_TOKEN` or pass `--token-file`                      |
+| "The access token does not match this Eigent"        | Use the token that Eigent was started with                                  |
+| "... did not answer like an Eigent"                  | Check the address after `--url`                                             |
