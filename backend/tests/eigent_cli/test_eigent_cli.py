@@ -267,6 +267,20 @@ def test_requests_identify_the_cli(brain):
     request = brain.requests[0]
     assert request.headers[CLI_TOKEN_HEADER] == TOKEN
     assert request.headers["X-Channel"] == "cli"
+    assert "X-Eigent-Brain-Token" not in request.headers
+
+
+def test_requests_carry_the_access_token_of_a_standalone_brain(
+    brain, monkeypatch
+):
+    monkeypatch.setenv("EIGENT_BRAIN_ACCESS_TOKEN", " brain-token\n")
+
+    code, _ = _run(brain, "status")
+
+    assert code == 0
+    request = brain.requests[0]
+    assert request.headers["X-Eigent-Brain-Token"] == "brain-token"
+    assert request.headers[CLI_TOKEN_HEADER] == TOKEN
 
 
 def test_refused_cli_access_exits_7_with_a_hint(brain, capsys):

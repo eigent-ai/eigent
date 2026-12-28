@@ -16,6 +16,7 @@ import { resolveEventStreamFetch } from '@/api/brainStreamRelay';
 import { showStorageToast } from '@/components/Toast/storageToast';
 import { createHost } from '@/host/createHost';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import { brainAccessHeaders } from '@/lib/brainAccess';
 import { reportError } from '@/lib/notifyError';
 import { handleRejectedToken } from '@/lib/rejectedToken';
 import { sanitizeResponseError } from '@/lib/responseError';
@@ -113,6 +114,7 @@ async function buildBrainHeaders(
     if (localControlCapability) {
       headers[LOCAL_CONTROL_CAPABILITY_HEADER] = localControlCapability;
     }
+    Object.assign(headers, brainAccessHeaders());
   }
   if (user_id != null) {
     headers['X-User-ID'] = String(user_id);
