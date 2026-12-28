@@ -1227,7 +1227,6 @@ async function startAuthCallbackServer() {
 
     if (url.pathname === '/auth/callback') {
       const token = url.searchParams.get('token');
-      log.info('Auth callback URL:', req.url);
       log.info('Auth callback token present:', !!token);
       log.info('Auth callback win available:', !!win && !win.isDestroyed());
 
@@ -1270,8 +1269,8 @@ const setupSingleInstanceLock = () => {
   // creating a window where a second instance could start. We only need
   // to register the event handlers.
   app.on('second-instance', (event, argv) => {
-    log.info('second-instance', argv);
     const url = argv.find((arg) => arg.startsWith('eigent://'));
+    log.info('second-instance', { hasProtocolUrl: Boolean(url) });
     if (url) handleProtocolUrl(url);
     if (win) win.show();
   });
