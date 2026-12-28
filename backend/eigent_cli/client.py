@@ -35,6 +35,10 @@ CLI_TOKEN_ENV = "EIGENT_CLI_TOKEN"
 BRAIN_ACCESS_TOKEN_HEADER = "X-Eigent-Brain-Token"
 BRAIN_ACCESS_TOKEN_ENV = "EIGENT_BRAIN_ACCESS_TOKEN"
 
+# Versions of docs/channel-protocol.md this command line can work with.
+MIN_PROTOCOL_VERSION = 1
+MAX_PROTOCOL_VERSION = 1
+
 # Exit codes. Click uses 2 for usage errors.
 EXIT_COMPLETED = 0
 EXIT_FAILED = 1
@@ -235,11 +239,50 @@ def resolve_connection(url: str | None = None) -> Connection:
     return Connection(base_url=base_url, pid=info["pid"], token=token)
 
 
+def check_protocol(health: Any, base_url: str) -> None:
+    """Refuse an Eigent this command line is too old or too new for."""
+
+    health = health if isinstance(health, dict) else {}
+    protocol = health.get("protocol_version")
+    if type(protocol) is not int:
+        # An Eigent from before the health check stated it speaks version 1.
+        protocol = 1
+    if MIN_PROTOCOL_VERSION <= protocol <= MAX_PROTOCOL_VERSION:
+        return
+    version = health.get("version")
+    named = (
+        f"Eigent {version} at {base_url}"
+        if isinstance(version, str) and version and version != "unknown"
+        else f"The Eigent at {base_url}"
+    )
+    if protocol > MAX_PROTOCOL_VERSION:
+        raise CliError(
+            f"{named} is newer than this command line, and they cannot "
+            "work together. Update Eigent on this computer, then try again.",
+            EXIT_UNREACHABLE,
+        )
+    raise CliError(
+        f"{named} is older than this command line, and they cannot work "
+        "together. Update that Eigent. If it runs on this computer in the "
+        "background, restart it: eigent brain stop, then eigent brain start.",
+        EXIT_UNREACHABLE,
+    )
+
+
+def _health_body(reply: httpx.Response) -> Any:
+    try:
+        reply.read()
+        return reply.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
 class _InstanceAuth(httpx.Auth):
     """Verify the process before each request, including reconnects."""
 
     def __init__(self, connection: Connection):
         self.connection = connection
+        self.check_protocol = True
 
     def auth_flow(
         self, request: httpx.Request
@@ -251,6 +294,8 @@ class _InstanceAuth(httpx.Auth):
             raise CliError("Unexpected Eigent address.", EXIT_UNREACHABLE)
         reply = yield self.connection.probe()
         self.connection.verify(reply)
+        if self.check_protocol:
+            check_protocol(_health_body(reply), self.connection.base_url)
         request.headers[CLI_TOKEN_HEADER] = self.connection.token
         # Only a standalone Eigent reads this one.
         access_token = os.environ.get(BRAIN_ACCESS_TOKEN_ENV, "").strip()
@@ -281,14 +326,20 @@ class BrainClient:
         timeout: float = 30.0,
     ):
         self.base_url = connection.base_url
+        self._auth = _InstanceAuth(connection)
         self._http = httpx.Client(
             base_url=connection.base_url,
             headers={"X-Channel": "cli"},
-            auth=_InstanceAuth(connection),
+            auth=self._auth,
             trust_env=False,
             timeout=timeout,
             transport=transport,
         )
+
+    def skip_protocol_check(self) -> None:
+        """For the commands that stop work: they must reach any Eigent."""
+
+        self._auth.check_protocol = False
 
     def close(self) -> None:
         self._http.close()

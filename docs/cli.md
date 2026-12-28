@@ -232,3 +232,5 @@ Run `eigent show TASK_ID`: a request still listed there was not decided.
 | "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it     |
 | "This Session was not started from the command line" | Continue that Session in the app                                            |
 | A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |
+| "... is older than this command line"                | Update that Eigent. A background one: `eigent brain stop`, then start again |
+| "... is newer than this command line"                | Update Eigent on this computer                                              |

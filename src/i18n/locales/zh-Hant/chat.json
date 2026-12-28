@@ -630,5 +630,7 @@
   "image-open": "開啟 {{name}}",
   "image-open-in-preview": "在預覽中開啟",
   "image-viewer-fit": "符合視窗大小",
-  "image-zoom-level": "縮放比例"
+  "image-zoom-level": "縮放比例",
+  "eigent-newer-than-app": "❌ 此應用的版本低於它所連線的 Eigent，因此無法在那裡啟動任務。請更新此應用後重試。",
+  "eigent-older-than-app": "❌ 此應用所連線的 Eigent 版本低於此應用，因此無法在那裡啟動任務。請更新該 Eigent 後重試。"
 }

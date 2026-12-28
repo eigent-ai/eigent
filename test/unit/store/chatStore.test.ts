@@ -161,6 +161,12 @@ import {
   waitForBackendReady,
 } from '@/api/http';
 import { presentChatSemanticEntities } from '@/components/ChatBox/EventTimeline/presentationPolicy';
+import {
+  MAX_PROTOCOL_VERSION,
+  MIN_PROTOCOL_VERSION,
+  recordBrainHealth,
+  resetBrainVersionChecks,
+} from '@/lib/brainVersion';
 import { RUN_STREAM_REOPENED_EVENT } from '@/lib/events/durableRunEvents';
 import { selectRenderableChatNodes } from '@/lib/projector/chat';
 import {
@@ -1669,6 +1675,38 @@ describe('ChatStore - Core Functionality', () => {
         // Readiness prevented this one-shot Resume response from being used.
         vi.mocked(fetchPost).mockReset().mockImplementation(originalResumePost);
       });
+
+      it.each([
+        [MAX_PROTOCOL_VERSION + 1, 'Update this app'],
+        [MIN_PROTOCOL_VERSION - 1, 'Update that Eigent'],
+      ])(
+        'does not start a Task on a backend that speaks protocol %s',
+        async (protocolVersion, words) => {
+          const startup = beginStartup();
+          const rejected = startup.admission.catch((error) => error);
+          // The health check that found the backend ready also read this.
+          recordBrainHealth('http://localhost:5001', {
+            status: 'ok',
+            protocol_version: protocolVersion,
+          });
+          try {
+            startup.releaseReady(true);
+            const error = await rejected;
+            expect(error).toBeInstanceOf(Error);
+            expect((error as Error).message).toContain(words);
+            expect(fetchEventSource).not.toHaveBeenCalled();
+            expect(
+              startup.owner
+                .getState()
+                .tasks[startup.runId].messages.some((message) =>
+                  message.content.includes(words)
+                )
+            ).toBe(true);
+          } finally {
+            resetBrainVersionChecks();
+          }
+        }
+      );
 
       it('keeps a submitted Trigger association when admission fails ambiguously', async () => {
         const executionId = 'ambiguous-admission-trigger';
