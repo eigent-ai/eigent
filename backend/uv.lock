@@ -10,6 +10,12 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+constraints = [
+    { name = "cryptography", specifier = "<49" },
+    { name = "fastapi", specifier = "<0.137" },
+]
+
 [[package]]
 name = "aiofiles"
 version = "25.1.0"
