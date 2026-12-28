@@ -154,8 +154,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('process-dropped-files', fileData),
   savePastedFile: (fileName: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('save-pasted-file', fileName, data),
-  getAttachmentPreview: (filePath: string) =>
-    ipcRenderer.invoke('get-attachment-preview', filePath),
+  getAttachmentPreview: (
+    filePath: string,
+    options?: { size?: 'chip' | 'message' }
+  ) => ipcRenderer.invoke('get-attachment-preview', filePath, options),
+  getAttachmentImage: (filePath: string) =>
+    ipcRenderer.invoke('get-attachment-image', filePath),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   onAppCommand: (callback: (command: AppCommandId) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, request: unknown) => {
@@ -299,9 +303,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('device-settings:sub-agent-save', request),
   subAgentProviderRemove: (request: SubAgentProviderLookup) =>
     ipcRenderer.invoke('device-settings:sub-agent-remove', request),
-  // command execution
-  executeCommand: (command: string, email: string) =>
-    ipcRenderer.invoke('execute-command', command, email),
   // file operations
   readFile: (filePath: string) => ipcRenderer.invoke('read-file', filePath),
   readFileAsDataUrl: (path: string) =>

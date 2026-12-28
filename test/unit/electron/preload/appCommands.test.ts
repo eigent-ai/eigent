@@ -77,6 +77,11 @@ beforeAll(async () => {
 });
 
 describe('preload app shell bridge', () => {
+  it('does not expose executeCommand', () => {
+    expect(electronAPI).toHaveProperty('getEmailFolderPath');
+    expect(electronAPI).not.toHaveProperty('executeCommand');
+  });
+
   it('forwards the resolved app theme to the native window chrome', () => {
     mocks.send.mockClear();
 
