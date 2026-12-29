@@ -112,13 +112,13 @@ export default function AppShellLayout({
       <div
         data-app-shell-columns
         className={cn(
-          'flex h-full min-h-0 min-w-0 flex-1 flex-row overflow-hidden bg-ds-neutral-default-default',
+          'flex h-full min-h-0 min-w-0 flex-1 flex-row overflow-hidden bg-ds-neutral-subtle-default',
           besideAppRail && 'rounded-tl-ds-panel'
         )}
       >
         <motion.div
           ref={sidebarRailRef}
-          className="h-full min-h-0 shrink-0 overflow-hidden"
+          className="relative h-full min-h-0 shrink-0 overflow-hidden"
           initial={false}
           animate={{
             width: sidebarHidden
@@ -132,14 +132,26 @@ export default function AppShellLayout({
         >
           {/* Fixed inner width so rail content doesn't reflow mid-animation. */}
           <div
+            data-ds-enter-step="2"
             className="h-full min-h-0"
             style={{ width: APP_SHELL_SIDEBAR_WIDTH_PX }}
           >
             {sidebar}
           </div>
+          {/* Use the last pixel of the column gap, aligned with the top bar. */}
+          {sidebar != null && (
+            <span
+              data-sidebar-divider
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-0 w-px bg-ds-border-neutral-subtle-default"
+            />
+          )}
         </motion.div>
 
-        <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div
+          data-ds-enter-step="3"
+          className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
           {contentSurface ? (
             <div
               className={cn(APP_SHELL_CONTENT_SURFACE_CLASS, contentClassName)}

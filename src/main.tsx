@@ -13,11 +13,6 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { isWeb } from '@/client/platform';
-import '@fontsource/inter/400.css';
-import '@fontsource/inter/500.css';
-import '@fontsource/inter/600.css';
-import '@fontsource/inter/700.css';
-import '@fontsource/inter/800.css';
 import { Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, HashRouter } from 'react-router-dom';
@@ -34,6 +29,7 @@ import {
 import { applySessionWindowStoragePolicy } from './lib/sessionWindowStorage';
 import { injectHost } from './store/chatStore';
 import './style/index.css';
+import './style/interfaceFonts.css';
 
 // If you want use Node.js, the`nodeIntegration` needs to be enabled in the Main process.
 // import './demos/node'

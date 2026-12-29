@@ -26,6 +26,7 @@ import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from stat import S_ISREG
 
 from app.workspace_git.path_policy import WorkspacePathPolicy
 
@@ -123,6 +124,12 @@ def _worktree_metadata_guard(
     if _reads_every_worktree(args):
         return _worktree_metadata_lock(cwd)
     return contextlib.nullcontext()
+
+
+def _ceiling_above(root: Path) -> Path | None:
+    """The directory Git must not search past to find ``root``'s repository."""
+
+    return root.parent if root.parent != root else None
 
 
 class GitBackendError(RuntimeError):
@@ -560,6 +567,82 @@ class GitBackend:
             check=False,
         )
         return result.stdout.strip() if result.returncode == 0 else None
+
+    def repository_gone(self, root: Path) -> bool:
+        """Whether ``root`` certainly no longer holds a repository of its own.
+
+        True when ``root`` is gone, has no ``.git``, or has a ``.git`` link
+        whose Git directory is gone (a worktree whose main repository
+        moved). It reads the folder and never runs Git, so a repository
+        around ``root`` does not count. False means a ``.git`` is there;
+        Git reports whether it is readable. An entry that cannot be read
+        raises GitBackendError.
+        """
+
+        root = root.expanduser()
+        try:
+            if not root.is_dir():
+                return True
+        except OSError as exc:
+            raise GitBackendError(f"cannot read {root}") from exc
+        dot_git = root / ".git"
+        try:
+            dot_git_mode = dot_git.stat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            # No .git, or a .git link whose target is gone.
+            return True
+        except OSError as exc:
+            raise GitBackendError(f"cannot read {dot_git}") from exc
+        if not S_ISREG(dot_git_mode):
+            return False
+        # A worktree's (or submodule's) .git file names its Git directory.
+        try:
+            gitfile = dot_git.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return True
+        except (OSError, UnicodeError) as exc:
+            raise GitBackendError(f"cannot read {dot_git}") from exc
+        if not gitfile.startswith("gitdir: "):
+            return False
+        git_dir = Path(gitfile[len("gitdir: ") :].rstrip("\r\n"))
+        if not git_dir.is_absolute():
+            git_dir = root / git_dir
+        try:
+            git_dir.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+        except OSError as exc:
+            raise GitBackendError(f"cannot read {git_dir}") from exc
+        return False
+
+    def has_commit(self, repository_root: Path, commit_oid: str) -> bool:
+        """Whether the repository at ``repository_root`` holds this commit.
+
+        False only when Git read the repository and found no such commit.
+        Git does not look above ``repository_root`` for a repository, and a
+        repository it cannot read raises GitCommandError.
+        """
+
+        self._validate_object_name(commit_oid)
+        root = repository_root.expanduser().resolve()
+        args = ("rev-parse", "--verify", "--quiet", f"{commit_oid}^{{commit}}")
+        result = self._run(
+            root,
+            args,
+            check=False,
+            ceiling=_ceiling_above(root),
+        )
+        if result.returncode == 0:
+            return True
+        # --quiet exits 1, silently, only for a name that resolves to no
+        # commit; Git's fatal errors exit 128 with a message.
+        if result.returncode == 1 and not result.stderr.strip():
+            return False
+        raise GitCommandError(
+            args=args,
+            returncode=result.returncode,
+            stderr=result.stderr.strip(),
+        )
 
     def object_metadata(
         self,
@@ -1036,14 +1119,27 @@ class GitBackend:
         commit_oid: str,
         *,
         expected_oid: str | None = None,
+        own_repository_only: bool = False,
     ) -> str:
+        """Point an Eigent ref at ``commit_oid``.
+
+        With ``own_repository_only``, Git does not look above
+        ``repository_root`` for a repository, so a folder that lost its own
+        never has the ref written into a repository around it.
+        """
+
         self._validate_eigent_ref(ref_name)
         self._validate_object_name(commit_oid)
         args = ["update-ref", ref_name, commit_oid]
         if expected_oid is not None:
             self._validate_object_name(expected_oid)
             args.append(expected_oid)
-        self._run(repository_root, tuple(args))
+        root = repository_root.expanduser().resolve()
+        self._run(
+            root,
+            tuple(args),
+            ceiling=_ceiling_above(root) if own_repository_only else None,
+        )
         return commit_oid
 
     def archive_eigent_branch_ref(
@@ -1843,8 +1939,12 @@ class GitBackend:
         input_text: str | None = None,
         encoding: str | None = None,
         preserve_newlines: bool = False,
+        ceiling: Path | None = None,
     ) -> GitCommandResult:
         environment = self._environment(identity=identity)
+        if ceiling is not None:
+            # Git looks for the repository in cwd and never above ceiling.
+            environment["GIT_CEILING_DIRECTORIES"] = str(ceiling)
         if args[0] == "check-ignore":
             # check-ignore takes literal filenames on stdin, not pathspecs;
             # Git rejects even implicit :(literal) magic for this command.

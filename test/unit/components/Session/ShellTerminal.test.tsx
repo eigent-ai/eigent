@@ -15,9 +15,14 @@
 import { ShellTerminal } from '@/components/Session/PreviewPanel/tabs/terminal/ShellTerminal';
 import { HostProvider } from '@/host';
 import { disposeShellSession } from '@/lib/shellSessions';
+import { useAuthStore } from '@/store/authStore';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.mock('@/components/Toast/storageToast', () => ({
+  showStorageToast: vi.fn(),
+}));
 
 const xterm = vi.hoisted(() => ({ instances: [] as any[], fit: vi.fn() }));
 vi.mock('@xterm/xterm', () => ({
@@ -30,7 +35,7 @@ vi.mock('@xterm/xterm', () => ({
     input = { dispose: vi.fn() };
     onData = vi.fn(() => this.input);
     open = vi.fn();
-    constructor() {
+    constructor(public options: { fontFamily: string }) {
       xterm.instances.push(this);
     }
     loadAddon() {}
@@ -212,4 +217,24 @@ it('cancels pending work when a Session is switched away before its first frame'
   ]);
   expect(xterm.instances[0].focus).not.toHaveBeenCalled();
   expect(observers.size).toBe(1);
+});
+
+it('refits a running shell in place and picks up changes while detached', async () => {
+  const view = render(surface('session-a'));
+  await frame();
+  const terminal = xterm.instances[0];
+  const original = terminal.options.fontFamily;
+  xterm.fit.mockClear();
+  act(() => useAuthStore.getState().setCodeFont('JetBrains Mono'));
+  expect(terminal.options.fontFamily).toContain('"JetBrains Mono Variable"');
+  expect(xterm.fit).toHaveBeenCalledOnce();
+  expect(api.terminalCreate).toHaveBeenCalledOnce();
+  view.unmount();
+  act(() => useAuthStore.getState().setCodeFont('default'));
+  expect(terminal.options.fontFamily).toContain('"JetBrains Mono Variable"');
+  render(surface('session-a'));
+  await frame();
+  expect(terminal.options.fontFamily).toBe(original);
+  expect(xterm.instances).toHaveLength(1);
+  expect(terminal.dispose).not.toHaveBeenCalled();
 });

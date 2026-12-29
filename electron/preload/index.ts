@@ -53,10 +53,20 @@ import {
   type NativeMenuLocale,
 } from '../../src/shared/nativeMenu';
 import {
+  isGuestWebContentsId,
+  PREVIEW_GUEST_POINTER_DOWN_CHANNEL,
+} from '../../src/shared/previewGuestPointer';
+import {
   isSubframeLoadFailure,
   SUBFRAME_LOAD_FAILED_CHANNEL,
   type SubframeLoadFailure,
 } from '../../src/shared/subframeLoadFailure';
+import {
+  WINDOW_APP_MENU_CHANNEL,
+  WINDOW_CHROME_THEME_CHANNEL,
+  type WindowAppMenuAnchor,
+  type WindowChromeTheme,
+} from '../../src/shared/windowChrome';
 import {
   isWindowCloseRequest,
   WINDOW_CLOSE_REQUEST_CHANNEL,
@@ -136,6 +146,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }),
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   toggleMaximizeWindow: () => ipcRenderer.send('window-toggle-maximize'),
+  setWindowChromeTheme: (theme: WindowChromeTheme) =>
+    ipcRenderer.send(WINDOW_CHROME_THEME_CHANNEL, theme),
+  openWindowAppMenu: (anchor: WindowAppMenuAnchor) =>
+    ipcRenderer.send(WINDOW_APP_MENU_CHANNEL, anchor),
   isFullScreen: () => ipcRenderer.invoke('is-fullscreen'),
   selectFile: (options?: any) => ipcRenderer.invoke('select-file', options),
   selectAgentPluginSource: () =>
@@ -144,6 +158,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('process-dropped-files', fileData),
   savePastedFile: (fileName: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('save-pasted-file', fileName, data),
+  getAttachmentPreview: (
+    filePath: string,
+    options?: { size?: 'chip' | 'message' }
+  ) => ipcRenderer.invoke('get-attachment-preview', filePath, options),
+  getAttachmentImage: (filePath: string) =>
+    ipcRenderer.invoke('get-attachment-image', filePath),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   onAppCommand: (callback: (command: AppCommandId) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, request: unknown) => {
@@ -190,6 +210,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on(SUBFRAME_LOAD_FAILED_CHANNEL, listener);
     return () => {
       ipcRenderer.off(SUBFRAME_LOAD_FAILED_CHANNEL, listener);
+    };
+  },
+  onPreviewGuestPointerDown: (
+    callback: (guestWebContentsId: number) => void
+  ) => {
+    const listener = (_event: Electron.IpcRendererEvent, guestId: unknown) => {
+      if (isGuestWebContentsId(guestId)) callback(guestId);
+    };
+    ipcRenderer.on(PREVIEW_GUEST_POINTER_DOWN_CHANNEL, listener);
+    return () => {
+      ipcRenderer.off(PREVIEW_GUEST_POINTER_DOWN_CHANNEL, listener);
     };
   },
   setNativeMenuLocale: (locale: NativeMenuLocale) =>
@@ -287,9 +318,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('device-settings:sub-agent-save', request),
   subAgentProviderRemove: (request: SubAgentProviderLookup) =>
     ipcRenderer.invoke('device-settings:sub-agent-remove', request),
-  // command execution
-  executeCommand: (command: string, email: string) =>
-    ipcRenderer.invoke('execute-command', command, email),
   // file operations
   readFile: (filePath: string) => ipcRenderer.invoke('read-file', filePath),
   readFileAsDataUrl: (path: string) =>
@@ -368,10 +396,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readGlobalEnv: (key: string) => ipcRenderer.invoke('read-global-env', key),
   codexSubscriptionStatus: (email: string) =>
     ipcRenderer.invoke('subscription-auth:codex-status', email),
-  codexSubscriptionLogin: (email: string) =>
-    ipcRenderer.invoke('subscription-auth:codex-login', email),
-  codexSubscriptionDisconnect: (email: string) =>
-    ipcRenderer.invoke('subscription-auth:codex-disconnect', email),
+  codexSubscriptionLogin: (
+    email: string,
+    options?: { add_account?: boolean }
+  ) => ipcRenderer.invoke('subscription-auth:codex-login', email, options),
+  codexSubscriptionDisconnect: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-disconnect', email, accountId),
+  codexSubscriptionSetActive: (email: string, accountId: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-set-active', email, accountId),
+  codexSubscriptionModels: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-models', email, accountId),
+  codexSubscriptionUsage: (email: string, accountId?: string) =>
+    ipcRenderer.invoke('subscription-auth:codex-usage', email, accountId),
   getProjectFolderPath: (
     email: string,
     projectId: string,

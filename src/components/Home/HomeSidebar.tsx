@@ -29,6 +29,10 @@ import {
   SidebarSection,
   SidebarShell,
 } from '@/components/Layout/AppSidebar';
+import {
+  SIDEBAR_CONTROL_STATE_CLASS,
+  SIDEBAR_ROW_ACTION_CLASS,
+} from '@/components/Layout/AppSidebar/constants';
 import { SidebarRowTooltip } from '@/components/Layout/AppSidebar/SidebarTooltip';
 import { SIDEBAR_TAB_TOOLTIP_CONTENT_CLASS } from '@/components/SpaceSidebar/constants';
 import { DeleteSpaceDialog } from '@/components/SpaceSidebar/DeleteSpaceDialog';
@@ -77,7 +81,6 @@ import { useAuthStore } from '@/store/authStore';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
 import { useSessionControlsStore } from '@/store/sessionControlsStore';
-import { openSettings } from '@/store/settingsStore';
 import {
   getVisibleProjectMetasForSpace,
   isUnconfiguredPlaceholderSpace,
@@ -87,7 +90,7 @@ import {
 } from '@/store/spaceStore';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import type { TFunction } from 'i18next';
-import { Cable, ChevronRight, Folder, Plus } from 'lucide-react';
+import { ChevronRight, Folder, Plus } from 'lucide-react';
 import { memo, useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useSearchParams } from 'react-router-dom';
@@ -288,9 +291,9 @@ function HomeSpaceGroup({
         data-sidebar-row
         className={cn(
           'group/space-row relative flex h-8 w-full min-w-0 items-center rounded-xl pr-3 transition-colors duration-150',
-          selected
-            ? 'bg-ds-neutral-subtle-default'
-            : 'hover:bg-ds-neutral-subtle-default'
+          SIDEBAR_CONTROL_STATE_CLASS,
+          'has-[[data-state=open]]:bg-ds-neutral-default-default',
+          selected && 'bg-ds-neutral-default-default'
         )}
       >
         {/* The Space icon is the fold control; hover or focus shows the
@@ -304,6 +307,7 @@ function HomeSpaceGroup({
           data-home-space-fold
           className={cn(
             'group/fold no-drag ml-ds-8 flex size-ds-control-xs shrink-0 items-center justify-center rounded-ds-compact-control text-ds-ink-muted-default',
+            SIDEBAR_ROW_ACTION_CLASS,
             SPACE_ROW_FOCUS_CLASS
           )}
         >
@@ -440,7 +444,7 @@ function HomeSpaceGroup({
 }
 
 /**
- * Home's sidebar: New session, All Spaces, Connectors, the Sessions waiting
+ * Home's sidebar: New session, All Spaces, the Sessions waiting
  * for a reply, and every Space with its recent Sessions. Spaces sort by last
  * activity once per Home visit, so rows don't move while it's open.
  */
@@ -703,7 +707,6 @@ function HomeSidebar() {
 
   const newSessionLabel = t('layout.new-project');
   const allSpacesLabel = t('layout.all-spaces');
-  const connectorsLabel = t('layout.connectors');
   const newSpaceLabel = t('layout.new-space');
   const homeLabel = t('layout.home');
 
@@ -775,15 +778,6 @@ function HomeSidebar() {
                 ariaLabel={allSpacesLabel}
                 ariaCurrentPage={onHomePage && !routeSpaceId}
               />
-              <NavTab
-                active={false}
-                onClick={() => openSettings('connectors')}
-                leading={
-                  <DsIcon icon={Cable} className="shrink-0" aria-hidden />
-                }
-                label={connectorsLabel}
-                ariaLabel={connectorsLabel}
-              />
             </SidebarNavGroup>
           </SidebarSection>
           <SidebarSection grow="fill">
@@ -853,6 +847,7 @@ function HomeSidebar() {
                       variant="ghost"
                       size="xs"
                       buttonContent="icon-only"
+                      className={SIDEBAR_CONTROL_STATE_CLASS}
                       aria-label={newSpaceLabel}
                       onClick={() => setNewSpaceDialogOpen(true)}
                     >

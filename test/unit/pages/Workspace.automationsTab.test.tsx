@@ -97,7 +97,21 @@ vi.mock('@/components/Background', () => ({
 }));
 
 vi.mock('@/components/Dispatch', () => ({ WorkspaceDispatch: () => null }));
-vi.mock('@/components/Folder', () => ({ default: () => null }));
+vi.mock('@/components/Folder', () => ({
+  default: ({
+    fullPage,
+    spaceId,
+  }: {
+    fullPage?: boolean;
+    spaceId?: string;
+  }) => (
+    <div
+      data-testid="files"
+      data-full-page={fullPage}
+      data-space-id={spaceId}
+    />
+  ),
+}));
 vi.mock('@/components/Session', () => ({
   default: ({
     isNewProject,
@@ -157,7 +171,7 @@ vi.mock('@/components/Trigger', () => ({
   ),
 }));
 
-describe('Workspace Automations tab without a selected Session', () => {
+describe('Workspace tabs in a Space', () => {
   beforeEach(() => {
     mocks.projectStore.activeProjectId = null;
     mocks.projectStore.setActiveProject.mockReset();
@@ -173,6 +187,14 @@ describe('Workspace Automations tab without a selected Session', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('uses the full-page Files layout with the current Session', () => {
+    mocks.projectStore.activeProjectId = 'project-1';
+    usePageTabStore.setState({ activeWorkspaceTab: 'files' });
+    const { getByTestId } = render(<WorkspacePage />);
+    expect(getByTestId('files')).toHaveAttribute('data-full-page', 'true');
+    expect(getByTestId('files')).not.toHaveAttribute('data-space-id');
   });
 
   it('selects the last visited Session of the Space', () => {

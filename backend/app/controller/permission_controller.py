@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,12 +10,14 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_local_control_principal
 from app.permission_policy import PRESET_PROFILES, PermissionProfileName
+from app.permission_policy.runtime import release_waiting_approvals_in_space
 from app.run_journal import (
     IdempotencyConflictError,
     OptimisticConcurrencyError,
     get_default_run_journal,
 )
 
+logger = logging.getLogger("permission_controller")
 router = APIRouter(dependencies=[Depends(require_local_control_principal)])
 
 
@@ -70,4 +73,13 @@ async def put_permission_profile(space_id: str, body: PermissionProfileBody):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        # A running Task follows the new mode: requests it now allows stop
+        # waiting for an answer.
+        await release_waiting_approvals_in_space(space_id, journal=journal)
+    except Exception:
+        logger.exception(
+            "Could not re-check waiting requests after a mode change",
+            extra={"space_id": space_id},
+        )
     return asdict(record)

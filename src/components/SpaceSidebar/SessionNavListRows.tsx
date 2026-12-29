@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { sidebarTabButtonClass } from '@/components/Layout/AppSidebar';
+import { SIDEBAR_ROW_ACTION_CLASS } from '@/components/Layout/AppSidebar/constants';
 import { SidebarRowTooltip } from '@/components/Layout/AppSidebar/SidebarTooltip';
 import { Button } from '@/components/ui/button';
 import {
@@ -106,10 +107,7 @@ export interface SessionNavListRowsProps {
   folded: boolean;
   /** If set, only the first N sessions are rendered. */
   maxItems?: number;
-  /**
-   * Main-panel session lists use the default
-   * neutral hover fill; sidebar keeps the subtle fill.
-   */
+  /** Main-panel lists keep a muted selection distinct from the hover fill. */
   panelListHover?: boolean;
   /**
    * Rows under a parent row (a Space in Home): the name lines up with the
@@ -199,7 +197,7 @@ function SessionRowEndButton({
           size="sm"
           buttonRadius="full"
           buttonContent="icon-only"
-          className="no-drag shrink-0"
+          className={cn('no-drag shrink-0', SIDEBAR_ROW_ACTION_CLASS)}
           aria-label={label}
           onClick={(event) => {
             event.stopPropagation();
@@ -368,7 +366,7 @@ function SessionNavRowMenu({
             size="sm"
             buttonRadius="full"
             buttonContent="icon-only"
-            className="no-drag shrink-0"
+            className={cn('no-drag shrink-0', SIDEBAR_ROW_ACTION_CLASS)}
             aria-label={moreLabel}
             onClick={(e) => e.stopPropagation()}
           >
@@ -544,14 +542,12 @@ function SessionNavRow({
             // A nested row keeps its indent inside, so its fill spans the
             // full sidebar width like its parent row.
             nested ? 'pl-ds-40' : 'pl-3',
-            'transition-colors duration-150',
+            'transition-colors duration-150 hover:bg-ds-neutral-default-default',
             selected
               ? panelListHover
-                ? 'bg-ds-neutral-muted-default hover:bg-ds-neutral-default-default'
-                : 'bg-ds-neutral-subtle-default hover:bg-ds-neutral-subtle-default'
-              : !panelListHover
-                ? 'bg-transparent hover:bg-ds-neutral-subtle-default'
-                : 'bg-transparent hover:bg-ds-neutral-default-default'
+                ? 'bg-ds-neutral-muted-default'
+                : 'bg-ds-neutral-default-default'
+              : 'bg-transparent'
           )}
         >
           <button

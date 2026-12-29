@@ -30,7 +30,7 @@ import { useInstallationUI } from '@/store/installationStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useSpaceStore } from '@/store/spaceStore';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import InstallationErrorDialog from '../InstallStep/InstallationErrorDialog/InstallationErrorDialog';
 
@@ -171,8 +171,23 @@ const Layout = () => {
     showTopBar &&
     shouldShowAppRail(location.pathname, actualShouldShowInstallScreen);
 
+  // The shell persists across routes, but its sidebar and content can remount.
+  // Retire the sequence after the last fade so navigation never replays it.
+  const [hasEntered, setHasEntered] = useState(false);
+  const entering = showRail && !hasEntered;
+
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-ds-neutral-strong-default">
+    <div
+      className="relative flex h-full flex-col overflow-hidden bg-ds-neutral-strong-default"
+      data-ds-enter={entering ? '' : undefined}
+      onAnimationEnd={
+        entering
+          ? (event) => {
+              if (event.animationName === 'ds-enter-fade') setHasEntered(true);
+            }
+          : undefined
+      }
+    >
       <div
         className={
           actualShouldShowInstallScreen

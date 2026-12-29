@@ -438,7 +438,7 @@ export default function SpaceDetail({
           />
         );
       case 'context':
-        return <Folder key={spaceId} spaceId={spaceId} />;
+        return <Folder key={spaceId} spaceId={spaceId} fullPage />;
       case 'memory':
         return (
           <Memory

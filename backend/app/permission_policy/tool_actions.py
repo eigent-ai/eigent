@@ -23,7 +23,14 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from app.permission_policy.models import ActionDescriptor
+from app.permission_policy.models import (
+    CONNECTOR_ACTION_TARGET_PREFIX,
+    ActionDescriptor,
+)
+from app.permission_policy.protected import (
+    is_distinctive_private_name,
+    is_protected_path,
+)
 from app.run_policy import ToolSafetyClass
 from app.workspace_config import canonical_json
 
@@ -66,6 +73,29 @@ _NON_PATH_VALUE_KEYS = frozenset(
         "text",
     }
 )
+# Search expressions, edit text and labels in file tool calls. They are not
+# file operands: the file tools check every file a pattern selects and skip
+# protected ones, so these values never decide a protected-file refusal.
+_PATTERN_AND_TEXT_KEYS = frozenset(
+    {
+        "file_pattern",
+        "file_type",
+        "file_types",
+        "glob",
+        "glob_pattern",
+        "new_content",
+        "new_source",
+        "new_str",
+        "new_string",
+        "old_content",
+        "old_str",
+        "old_string",
+        "pattern",
+        "regex",
+        "replacement",
+        "title",
+    }
+)
 _CREDENTIAL_PATH_PARTS = frozenset(
     {".aws", ".azure", ".gnupg", ".kube", ".ssh"}
 )
@@ -82,6 +112,20 @@ _CONTROL_PLANE_FILENAMES = frozenset(
         "run-journal.sqlite3-wal",
     }
 )
+# The journal an older build keeps beside a newer build's database
+# (app.run_journal.paths.older_build_run_journal_path) is control plane too.
+_OLDER_BUILD_RUN_JOURNAL_FILENAME = re.compile(
+    r"^run-journal\.schema-\d+\.sqlite3(?:-journal|-shm|-wal)?$"
+)
+
+
+def _is_control_plane_filename(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in _CONTROL_PLANE_FILENAMES or bool(
+        _OLDER_BUILD_RUN_JOURNAL_FILENAME.match(lowered)
+    )
+
+
 _GIT_EXECUTION_COMMAND_MARKERS = (
     ".git/config",
     ".git\\config",
@@ -148,6 +192,12 @@ _EXTERNAL_ACTION_HINT_KEYS = (
     "method",
     "operation",
     "operation_name",
+)
+# Top-level argument a connector tool uses to name the provider action it
+# runs, such as Connector Gateway's ``actionId: "gmail.fetch_emails"``.
+_CONNECTOR_ACTION_ID_KEYS = frozenset({"action", "action_id", "action_name"})
+_CONNECTOR_ACTION_ID = re.compile(
+    r"^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*$"
 )
 _BROWSER_READ_NAMES = frozenset(
     {
@@ -365,7 +415,9 @@ def _looks_like_filesystem_path(value: str) -> bool:
         return False
     normalized = text.replace("\\", "/")
     lowered_name = Path(normalized).name.lower()
-    if lowered_name in _CONTROL_PLANE_FILENAMES:
+    if (
+        lowered_name.startswith(".") and not any(c.isspace() for c in text)
+    ) or _is_control_plane_filename(lowered_name):
         return True
     if lowered_name in _AUTO_EXECUTED_WORKSPACE_FILENAMES:
         return True
@@ -408,18 +460,37 @@ def _looks_like_filesystem_key(key: str) -> bool:
     ) or key in {"cwd", "dest", "destination", "dst", "output", "target"}
 
 
-def _filesystem_path_values(arguments: dict[str, Any]) -> tuple[str, ...]:
-    """Extract explicit and structurally path-like argument values."""
+def _filesystem_path_values(
+    arguments: dict[str, Any],
+    *,
+    skip_keys: frozenset[str] = frozenset(),
+    local_values_only: bool = False,
+) -> tuple[str, ...]:
+    """Extract explicit and structurally path-like argument values.
+
+    With ``local_values_only``, a value under a key that does not name a
+    file counts only when it is written as a local path. A connector's
+    input uses such keys for addresses, domains and names on the provider's
+    side, which only look like file names.
+    """
 
     values = list(_argument_values(arguments, _PATH_KEYS))
     command_keys = {
         _normalized_argument_key(key) for key in (*_COMMAND_KEYS, *_URL_KEYS)
     }
     for key, value in _argument_string_leaves(arguments):
+        if key in skip_keys:
+            continue
+        if (
+            value.lower().startswith("file:")
+            and key not in _NON_PATH_VALUE_KEYS
+        ):
+            values.append(value)
         if key in _NON_PATH_VALUE_KEYS or key in command_keys:
             continue
-        if _looks_like_filesystem_key(key) or _looks_like_filesystem_path(
-            value
+        if _looks_like_filesystem_key(key) or (
+            _looks_like_filesystem_path(value)
+            and (not local_values_only or _names_local_file(value))
         ):
             values.append(value)
     return tuple(dict.fromkeys(values))
@@ -431,9 +502,96 @@ def _normalized_argument_key(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
+def _connector_action_id(arguments: dict[str, Any]) -> str | None:
+    """The provider action a connector tool call names, if exactly one.
+
+    Only the tool's own top-level arguments count: the provider input nested
+    under them is data for that action, not a second action.
+    """
+
+    values = {
+        value.strip()
+        for key, value in arguments.items()
+        if _normalized_argument_key(key) in _CONNECTOR_ACTION_ID_KEYS
+        and isinstance(value, str)
+    }
+    if len(values) != 1:
+        return None
+    (value,) = values
+    if len(value) > 200 or not _CONNECTOR_ACTION_ID.fullmatch(value):
+        return None
+    return value
+
+
+def _top_level_scalar_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The tool's own arguments, without the provider input nested in them."""
+
+    return {
+        key: value
+        for key, value in arguments.items()
+        if not isinstance(value, dict)
+        and not (
+            isinstance(value, (list, tuple))
+            and any(isinstance(item, (dict, list, tuple)) for item in value)
+        )
+    }
+
+
+def _names_local_file(value: str) -> bool:
+    """Whether a value is written as a path on this computer.
+
+    That is an absolute, home or dot-relative path, a drive, a file: URI or
+    a sensitive local file name. Addresses, domains, repository names and
+    action ids are not.
+    """
+
+    text = value.strip().strip("'\"")
+    normalized = text.replace("\\", "/")
+    name = Path(normalized).name.lower()
+    return bool(
+        re.match(
+            r"^(?:/|~|\./|\.\./|\$HOME\b|\$\{HOME\}|[A-Za-z]:/|file:)",
+            normalized,
+            re.I,
+        )
+        or (name.startswith(".") and name not in {".", ".."})
+        or _is_control_plane_filename(name)
+        or name in _AUTO_EXECUTED_WORKSPACE_FILENAMES
+    )
+
+
 def _target_resources(
     *, operation: str, arguments: dict[str, Any]
 ) -> tuple[str, ...]:
+    if operation in {"mcp.tool.write", "connector.write"}:
+        action_id = _connector_action_id(arguments)
+        if action_id is not None:
+            # A connector call is bound to the provider action it names, so
+            # "Always allow" covers that action whatever its provider input.
+            # A file named in that input (by a file key, or written as a
+            # local path) stays a target of its own, and every input still
+            # feeds the risk tags (outside the workspace, credentials,
+            # protected files) that keep a rule from matching.
+            #
+            # The tool's own top-level arguments keep the usual reading: a
+            # generic MCP tool called as {action: "navigate", url: ...} is
+            # still bound to that URL and to any path it names, so a rule
+            # for one URL never covers another.
+            top_level = _top_level_scalar_arguments(arguments)
+            return tuple(
+                dict.fromkeys(
+                    (
+                        CONNECTOR_ACTION_TARGET_PREFIX + action_id,
+                        *_filesystem_path_values(
+                            top_level, skip_keys=_CONNECTOR_ACTION_ID_KEYS
+                        ),
+                        *_argument_values(top_level, _URL_KEYS),
+                        *_filesystem_path_values(
+                            arguments, local_values_only=True
+                        ),
+                    )
+                )
+            )
     resources = list(_filesystem_path_values(arguments))
     resources.extend(_argument_values(arguments, _URL_KEYS))
     if operation == "terminal.execute":
@@ -759,6 +917,89 @@ def _external_tool_obvious_risk_tags(
     return frozenset(tags)
 
 
+_TEXT_COMMANDS = frozenset({"echo", "printf"})
+_REDIRECTION = re.compile(r"\d*&?[<>]+&?")
+_URL_WORD = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+
+
+def _segment_operands(
+    segment: tuple[str, ...],
+) -> tuple[tuple[str, bool], ...]:
+    """Words of one command with whether each is a redirection target."""
+
+    operands: list[tuple[str, bool]] = []
+    redirect_next = False
+    for word in segment:
+        pieces = _REDIRECTION.split(word)
+        if len(pieces) == 1:
+            operands.append((word, redirect_next))
+            redirect_next = False
+            continue
+        if pieces[0]:
+            operands.append((pieces[0], redirect_next))
+        operands.extend((piece, True) for piece in pieces[1:] if piece)
+        redirect_next = not pieces[-1]
+    return tuple(operands)
+
+
+def _names_file(operand: str, directory: Path | None) -> bool:
+    """Whether a shell word names a file rather than being plain text.
+
+    Shell words are also package names, branch names, search patterns and
+    messages. A bare word counts only when that file exists or when it is a
+    credential file name that is rarely anything else.
+    """
+
+    if "/" in operand or (os.name == "nt" and "\\" in operand):
+        return True
+    if operand.startswith(("~", "$", "%")) or re.match(r"^[A-Za-z]:", operand):
+        return True
+    if is_distinctive_private_name(operand):
+        return True
+    try:
+        return os.path.lexists((directory or Path.cwd()) / operand)
+    except (OSError, ValueError):
+        return True
+
+
+def _protected_command_target(
+    words: tuple[str, ...], root: Path | None
+) -> bool:
+    directory = root
+    for segment in _expanded_shell_words(words):
+        executable = (
+            segment[0].replace(chr(92), "/").rsplit("/", 1)[-1].lower()
+            if segment
+            else ""
+        )
+        # echo and printf print their arguments. Only a redirection or a
+        # command substitution in them can touch a file.
+        text_only = executable in _TEXT_COMMANDS and not any(
+            "$(" in word or "`" in word or "<(" in word for word in segment
+        )
+        for word, redirected in _segment_operands(segment):
+            if text_only and not redirected:
+                continue
+            if _URL_WORD.match(word):
+                continue
+            operand = word.split("=", 1)[-1].strip("()<>;'\" ")
+            if (
+                not operand
+                or _URL_WORD.match(operand)
+                or (operand.startswith("-") and not redirected)
+            ):
+                continue
+            if (redirected or _names_file(operand, directory)) and (
+                is_protected_path(operand, directory)
+            ):
+                return True
+        if len(segment) > 1 and segment[0] in {"cd", "pushd"}:
+            directory = (directory or Path.cwd()) / Path(
+                os.path.expandvars(segment[-1])
+            ).expanduser()
+    return False
+
+
 def _risk_tags(
     *,
     tool_name: str,
@@ -766,6 +1007,15 @@ def _risk_tags(
     arguments: dict[str, Any],
     workspace_root: str | Path | None,
 ) -> tuple[str, ...]:
+    paths = _filesystem_path_values(arguments)
+    tags: set[str] = set()
+    if any(
+        is_protected_path(path, workspace_root)
+        for path in _filesystem_path_values(
+            arguments, skip_keys=_PATTERN_AND_TEXT_KEYS
+        )
+    ):
+        tags.add("protected_resource")
     if operation not in {
         "filesystem.write",
         "filesystem.delete",
@@ -774,20 +1024,23 @@ def _risk_tags(
         "connector.write",
         "skill.script.execute",
     }:
-        return ()
+        return tuple(tags)
     root = (
         Path(workspace_root).expanduser().resolve(strict=False)
         if workspace_root is not None
         else None
     )
-    tags: set[str] = set()
-    for raw_path in _filesystem_path_values(arguments):
-        expanded = Path(os.path.expandvars(raw_path)).expanduser()
-        candidate = (
-            expanded.resolve(strict=False)
-            if expanded.is_absolute() or root is None
-            else (root / expanded).resolve(strict=False)
-        )
+    for raw_path in paths:
+        try:
+            expanded = Path(os.path.expandvars(raw_path)).expanduser()
+            candidate = (
+                expanded.resolve(strict=False)
+                if expanded.is_absolute() or root is None
+                else (root / expanded).resolve(strict=False)
+            )
+        except (OSError, RuntimeError, ValueError):
+            tags.add("protected_resource")
+            continue
         parts = {part.lower() for part in candidate.parts}
         if root is None or not candidate.is_relative_to(root):
             tags.add("new_filesystem_root")
@@ -811,9 +1064,7 @@ def _risk_tags(
                 and lowered_parts[eigent_index + 1] == "skills"
             ):
                 tags.add("untrusted_script")
-        if ".eigent" in parts and candidate.name.lower() in (
-            _CONTROL_PLANE_FILENAMES
-        ):
+        if ".eigent" in parts and _is_control_plane_filename(candidate.name):
             tags.add("policy_control_plane")
     command_text = (
         "\n".join(_command_texts(arguments)).lower()
@@ -824,6 +1075,11 @@ def _risk_tags(
         _command_word_sequences(arguments) if command_text else ()
     )
     if command_text:
+        if any(
+            _protected_command_target(words, root)
+            for words in command_sequences
+        ):
+            tags.add("protected_resource")
         if any(
             _is_control_plane_sequence(words) for words in command_sequences
         ):

@@ -18,6 +18,10 @@ import type { AppCommandId } from '@/shared/appCommands';
 import type { NativeMenuLocale } from '@/shared/nativeMenu';
 import type { SubframeLoadFailure } from '@/shared/subframeLoadFailure';
 import type {
+  WindowAppMenuAnchor,
+  WindowChromeTheme,
+} from '@/shared/windowChrome';
+import type {
   WindowCloseRequest,
   WindowCloseResponse,
 } from '@/shared/windowClose';
@@ -35,6 +39,12 @@ export interface AppShellElectronAPI {
   onSubframeLoadFailed?: (
     callback: (failure: SubframeLoadFailure) => void
   ) => () => void;
+  /** A press inside a preview `<webview>` guest, by guest webContents id. */
+  onPreviewGuestPointerDown?: (
+    callback: (guestWebContentsId: number) => void
+  ) => () => void;
+  setWindowChromeTheme?: (theme: WindowChromeTheme) => void;
+  openWindowAppMenu?: (anchor: WindowAppMenuAnchor) => void;
 }
 
 export interface AppHost {

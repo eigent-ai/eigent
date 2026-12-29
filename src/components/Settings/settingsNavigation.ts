@@ -43,6 +43,17 @@ export interface SettingsNavigationGroup {
 
 export const SETTINGS_NAVIGATION: SettingsNavigationGroup[] = [
   {
+    scope: 'settings',
+    items: [
+      {
+        id: 'settings',
+        labelKey: 'layout.general',
+        defaultLabel: 'General',
+        icon: Settings,
+      },
+    ],
+  },
+  {
     scope: 'global',
     label: { key: 'layout.global-setting', defaultValue: 'Global Settings' },
     items: [
@@ -105,17 +116,6 @@ export const SETTINGS_NAVIGATION: SettingsNavigationGroup[] = [
         labelKey: 'layout.browser-cookie',
         defaultLabel: 'Cookies',
         icon: Cookie,
-      },
-    ],
-  },
-  {
-    scope: 'settings',
-    items: [
-      {
-        id: 'settings',
-        labelKey: 'layout.general',
-        defaultLabel: 'General',
-        icon: Settings,
       },
     ],
   },

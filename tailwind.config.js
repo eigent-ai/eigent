@@ -5,10 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcssAnimate from 'tailwindcss-animate';
 
-// Shared with the code surfaces that need the stack as a plain string
-// (Monaco can't read Tailwind classes). Single source of truth for `font-code`.
 const require = createRequire(import.meta.url);
-const fontStacks = require('./src/style/fontStacks.json');
 const dsGeneratedTokens = require('./src/style/generated/tokens.tailwind.cjs');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -832,12 +829,10 @@ export default {
         ...dsGeneratedTokens.borderRadius,
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
-        mono: ['SFMono-Regular', 'Menlo', 'monospace'],
-        code: fontStacks.code,
+        sans: dsGeneratedTokens.fontFamily.text,
+        mono: dsGeneratedTokens.fontFamily.code,
+        code: dsGeneratedTokens.fontFamily.code,
         text: dsGeneratedTokens.fontFamily.text,
-        inter: ['Inter'],
-        menlo: ['Menlo'],
         serif: ['Palatino'],
         display: [
           'Palatino LT',

@@ -73,7 +73,7 @@ def toolkit(tmp_path, monkeypatch, run_context):
         "_get_env_vars",
         "_get_venv_path",
         "_setup_cloned_environment",
-        "_clone_venv_with_symlinks",
+        "_create_layered_venv",
     ):
         monkeypatch.setattr(
             instance,
@@ -249,7 +249,7 @@ def test_preflight_does_not_reselect_integrated_runtime_after_run_change(
         toolkit._get_venv_path()
         setup.assert_called_once_with()
         assert storage.runtime.is_dir()
-    toolkit._clone_venv_with_symlinks.assert_not_called()
+    toolkit._create_layered_venv.assert_not_called()
 
 
 def test_preflight_completion_does_not_settle_a_background_tool(
@@ -603,7 +603,7 @@ def test_setup_publishes_selection_only_after_successful_clone(
         )
 
     clone = Mock(side_effect=synthetic_clone)
-    monkeypatch.setattr(toolkit, "_clone_venv_with_symlinks", clone)
+    monkeypatch.setattr(toolkit, "_create_layered_venv", clone)
     TerminalToolkit._setup_cloned_environment(toolkit)
     result = json.loads(toolkit.terminal_preflight(commands=[]))
     assert result["venv_selection"]["status"] == (

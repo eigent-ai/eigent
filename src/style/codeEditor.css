@@ -12,14 +12,13 @@
  * limitations under the License.
  * ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. ========= */
 
-/* index.css assigns Inter directly to every element. Pin Monaco's painted text
- * to the same code stack it uses for glyph measurement; otherwise cursor and
- * selection geometry drift. Codicons retain Monaco's icon font. */
+/* Match Monaco's glyph measurements to keep the cursor and selection aligned.
+ * Codicons retain Monaco's icon font. */
 .code-editor-surface .monaco-editor .view-lines,
 .code-editor-surface .monaco-editor .view-line,
 .code-editor-surface .monaco-editor .view-line span:not(.codicon),
 .code-editor-surface .monaco-editor .margin-view-overlays .line-numbers {
-  font-family: var(--code-font-family, monospace);
+  font-family: var(--ds-font-code);
 }
 
 /* Monaco 0.52 groups its focus-outline selectors so every `.monaco-editor`
@@ -103,7 +102,7 @@
   border-radius: 5px;
   background: #0969da;
   color: #fff;
-  font-family: var(--font-sans, sans-serif);
+  font-family: var(--ds-font-text);
   font-size: 14px;
   font-weight: 600;
   line-height: 16px;

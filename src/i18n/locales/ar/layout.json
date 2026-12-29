@@ -51,6 +51,10 @@
   "projects": "الجلسات",
   "agents": "الوكلاء",
   "mcp-tools": "MCP والأدوات",
+  "get-started": "البدء",
+  "get-started-model": "إعداد النموذج",
+  "get-started-connectors": "ربط الأدوات (اختياري)",
+  "get-started-session": "بدء جلستك الأولى",
   "connectors": "الموصلات",
   "connectors-description": "إدارة محركات البحث وأدوات MCP وتكاملات المتصفح.",
   "channels": "القنوات",
@@ -174,6 +178,7 @@
   "dashboard": "لوحة التحكم",
   "back": "رجوع",
   "hide-sidebar": "إخفاء الشريط الجانبي",
+  "app-menu": "قائمة التطبيق",
   "show-sidebar": "إظهار الشريط الجانبي",
   "forward": "إلى الأمام",
   "developer-agent": "وكيل المطور",
@@ -1792,5 +1797,11 @@
   "spaces-switch-failed": "تعذّر الانتقال إلى المساحة",
   "space-emoji-load-failed": "تعذّر تحميل الرموز التعبيرية. تحقق من اتصالك.",
   "enter-model-key-again": "أدخل مفتاح نموذجك مرة أخرى للمتابعة. تُحفظ المفاتيح الآن على هذا الجهاز فقط.",
-  "enter-model-key-cta": "إدخال المفتاح"
+  "enter-model-key-cta": "إدخال المفتاح",
+  "workspace-version-unavailable": "سجل الإصدارات غير متاح",
+  "workspace-version-unavailable-nested": "سجل الإصدارات غير متاح لهذه المساحة لأن مجلدها يقع داخل مستودع Git آخر.",
+  "log-in-to-your-account": "سجّل الدخول إلى حسابك",
+  "continue-in-browser": "متابعة في المتصفح",
+  "redirecting-to-login": "جارٍ إعادة التوجيه…",
+  "login-no-longer-valid": "لم يعد تسجيل دخولك صالحًا. سجّل الدخول مرة أخرى للمتابعة."
 }

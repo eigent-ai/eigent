@@ -198,7 +198,8 @@ class TestTerminalToolkit:
         environment = toolkit._get_env_vars()
 
         assert environment["PATH"] == "/usr/bin"
-        assert environment["NORMAL_API_KEY"] == "allowed-tool-secret"
+        assert "NORMAL_API_KEY" not in environment
+        assert environment["EIGENT_AGENT_PROCESS"] == "1"
         assert environment["CAMEL_WORKDIR"] == str(toolkit.working_dir)
         assert environment["file_save_path"] == str(toolkit.working_dir)
         assert "EIGENT_LOCAL_CONTROL_CAPABILITY" not in environment
@@ -329,5 +330,44 @@ class TestTerminalToolkit:
                     os.killpg(process_group, signal.SIGKILL)
                 except (PermissionError, ProcessLookupError):
                     pass
+            toolkit.cleanup(remove_venv=False)
+            task_locks.pop(task_id, None)
+
+    @pytest.mark.skipif(os.name == "nt", reason="POSIX shell command")
+    @pytest.mark.parametrize(
+        "options",
+        [
+            {"timeout": None},
+            {"block": None},
+            {"block": None, "timeout": None},
+        ],
+    )
+    def test_null_options_run_a_blocking_command_with_the_defaults(
+        self, tmp_path, options
+    ):
+        task_id = "terminal-null-options"
+        task_locks[task_id] = TaskLock(
+            id=task_id,
+            queue=asyncio.Queue(),
+            human_input={},
+        )
+        toolkit = TerminalToolkit(
+            task_id,
+            working_directory=str(tmp_path),
+            session_logs_dir=str(tmp_path / "logs"),
+            safe_mode=False,
+        )
+        try:
+            result = toolkit.shell_exec(
+                command="echo ran >> marker.txt; echo finished",
+                id="null-options",
+                **options,
+            )
+
+            # A blocking call returns the output, not a background session.
+            assert result == "finished\n"
+            assert (tmp_path / "marker.txt").read_text() == "ran\n"
+            assert toolkit.shell_sessions["null-options"]["running"] is False
+        finally:
             toolkit.cleanup(remove_venv=False)
             task_locks.pop(task_id, None)

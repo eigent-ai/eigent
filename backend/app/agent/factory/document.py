@@ -27,7 +27,6 @@ from app.agent.prompt import (
 )
 from app.agent.toolkit.excel_toolkit import ExcelToolkit
 from app.agent.toolkit.file_write_toolkit import FileToolkit
-from app.agent.toolkit.google_drive_mcp_toolkit import GoogleDriveMCPToolkit
 from app.agent.toolkit.human_toolkit import HumanToolkit
 from app.agent.toolkit.markitdown_toolkit import MarkItDownToolkit
 from app.agent.toolkit.memory_toolkit import add_memory_tools
@@ -38,7 +37,10 @@ from app.agent.toolkit.pptx_toolkit import PPTXToolkit
 from app.agent.toolkit.screenshot_toolkit import ScreenshotToolkit
 from app.agent.toolkit.search_toolkit import SearchToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
-from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.terminal_toolkit import (
+    TerminalToolkit,
+    construct_terminal_toolkit,
+)
 from app.agent.utils import agent_current_time
 from app.hands.interface import IHands
 from app.model.chat import Chat
@@ -114,7 +116,9 @@ async def document_agent(
         ScreenshotToolkit.toolkit_name(),
     ]
     if hands is None or hands.can_execute_terminal():
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        terminal_toolkit = await construct_terminal_toolkit(
+            TerminalToolkit,
             options.project_id,
             Agents.document_agent,
             working_directory=working_directory,
@@ -127,10 +131,6 @@ async def document_agent(
         tools.extend(terminal_toolkit.get_tools())
         tool_names.append(TerminalToolkit.toolkit_name())
 
-    google_drive_tools = await GoogleDriveMCPToolkit.get_can_use_tools(
-        options.project_id, options.get_bun_env()
-    )
-
     skill_toolkit = SkillToolkit(
         options.project_id,
         Agents.document_agent,
@@ -138,9 +138,6 @@ async def document_agent(
         user_id=options.skill_config_user_id(),
     )
     skill_toolkit = message_integration.register_toolkits(skill_toolkit)
-    tools.extend(google_drive_tools)
-    if google_drive_tools:
-        tool_names.append(GoogleDriveMCPToolkit.toolkit_name())
     tools.extend(skill_toolkit.get_tools())
     tool_names.append(SkillToolkit.toolkit_name())
     search_tools = SearchToolkit.get_can_use_tools(

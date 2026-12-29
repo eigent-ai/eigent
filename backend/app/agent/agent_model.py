@@ -448,6 +448,18 @@ def agent_model(
 
         # Preserve the existing default without duplicating explicit options.
         init_params.setdefault("timeout", 600)
+        if str(runtime_model_platform).lower() == "gemini":
+            existing_headers = init_params.get("default_headers")
+            merged_headers = (
+                dict(existing_headers)
+                if isinstance(existing_headers, dict)
+                else {}
+            )
+            if not any(
+                k.lower() == "x-goog-api-client" for k in merged_headers
+            ):
+                merged_headers["x-goog-api-client"] = "eigent"
+            init_params["default_headers"] = merged_headers
         if managed_resources is not None:
             init_params.update(managed_resources.constructor_arguments())
         model_backend = ModelFactory.create(

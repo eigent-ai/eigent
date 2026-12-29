@@ -272,6 +272,10 @@ class RunCoordinator:
         self._dormant_handles: dict[str, RuntimeHandle] = {}
         self._dormant_closing = False
         self._admission_gates: dict[str, _AdmissionGate] = {}
+        # Cleared only while journal-wide maintenance runs; see
+        # ``admissions_paused``.
+        self._admissions_open = asyncio.Event()
+        self._admissions_open.set()
         self._lock = asyncio.Lock()
         self._environment_releases: dict[str, asyncio.Task[None]] = {}
         self._journal = journal
@@ -321,14 +325,18 @@ class RunCoordinator:
         if project_id:
             gate_keys.insert(0, f"project:{project_id}")
         gates: list[tuple[str, _AdmissionGate]] = []
-        async with self._lock:
-            for gate_key in gate_keys:
-                gate = self._admission_gates.get(gate_key)
-                if gate is None:
-                    gate = _AdmissionGate()
-                    self._admission_gates[gate_key] = gate
-                gate.users += 1
-                gates.append((gate_key, gate))
+        while not gates:
+            await self._admissions_open.wait()
+            async with self._lock:
+                if not self._admissions_open.is_set():
+                    continue
+                for gate_key in gate_keys:
+                    gate = self._admission_gates.get(gate_key)
+                    if gate is None:
+                        gate = _AdmissionGate()
+                        self._admission_gates[gate_key] = gate
+                    gate.users += 1
+                    gates.append((gate_key, gate))
 
         acquired: list[_AdmissionGate] = []
         try:
@@ -347,6 +355,30 @@ class RunCoordinator:
                         and self._admission_gates.get(gate_key) is gate
                     ):
                         self._admission_gates.pop(gate_key, None)
+
+    @asynccontextmanager
+    async def admissions_paused(self) -> AsyncIterator[tuple[str, ...] | None]:
+        """Hold every new admission and Run control for journal-wide work.
+
+        Yields the Run ids this process holds a handle for, so the caller can
+        check that none of them is still unfinished. Yields None, and pauses
+        nothing, while an admission or Run control is in progress. Handles
+        are not touched: a warm consumer keeps its handle after its Run ends.
+        """
+
+        async with self._lock:
+            if self._admission_gates or not self._admissions_open.is_set():
+                live_run_ids = None
+            else:
+                self._admissions_open.clear()
+                live_run_ids = tuple(self._handles)
+        if live_run_ids is None:
+            yield None
+            return
+        try:
+            yield live_run_ids
+        finally:
+            self._admissions_open.set()
 
     def has_admission_in_progress(self) -> bool:
         """Whether any Run is being admitted by this process right now.

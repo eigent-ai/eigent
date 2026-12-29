@@ -16,13 +16,10 @@ import log from 'electron-log';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { URL } from 'node:url';
-import { codexOAuthClientId, codexOAuthTokenUrl } from './codexOAuth';
-import { loadCodexCredential, saveCodexCredential } from './credentialStore';
-import { expiresAtFromTokenPayload } from './oauthToken';
-import type { CodexCredential, CodexResolverRuntime } from './types';
+import { getUsableCodexCredential } from './credentialAccess';
+import type { CodexResolverRuntime } from './types';
 
 const RESOLVER_SECRET_HEADER = 'x-eigent-resolver-secret';
-const EXPIRES_SOON_MS = 60_000;
 
 let runtime: CodexResolverRuntime | null = null;
 
@@ -64,13 +61,6 @@ function readRequestJson(req: http.IncomingMessage): Promise<any> {
   });
 }
 
-function isExpired(expiresAt?: string | null): boolean {
-  if (!expiresAt) return false;
-  const timestamp = Date.parse(expiresAt);
-  if (!Number.isFinite(timestamp)) return true;
-  return timestamp <= Date.now() + EXPIRES_SOON_MS;
-}
-
 function hasValidResolverSecret(
   providedHeader: string | string[] | undefined,
   secret: string
@@ -80,53 +70,6 @@ function hasValidResolverSecret(
   const expected = Buffer.from(secret);
   if (provided.length !== expected.length) return false;
   return crypto.timingSafeEqual(provided, expected);
-}
-
-async function refreshCodexCredential(
-  email: string,
-  credential: CodexCredential
-): Promise<CodexCredential | null> {
-  if (!credential.refresh_token) return null;
-  const tokenUrl = codexOAuthTokenUrl();
-  const clientId = codexOAuthClientId();
-
-  const body = new URLSearchParams();
-  body.set('grant_type', 'refresh_token');
-  body.set('client_id', clientId);
-  body.set('refresh_token', credential.refresh_token);
-
-  const response = await fetch(tokenUrl, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/x-www-form-urlencoded',
-    },
-    body,
-  });
-  if (!response.ok) return null;
-
-  const payload = (await response.json()) as Record<string, unknown>;
-  if (typeof payload.access_token !== 'string' || !payload.access_token) {
-    return null;
-  }
-
-  const refreshed: CodexCredential = {
-    ...credential,
-    access_token: payload.access_token,
-    refresh_token:
-      typeof payload.refresh_token === 'string'
-        ? payload.refresh_token
-        : credential.refresh_token,
-    token_type:
-      typeof payload.token_type === 'string'
-        ? payload.token_type
-        : credential.token_type || 'Bearer',
-    expires_at: expiresAtFromTokenPayload(payload),
-    status: 'connected',
-    updated_at: new Date().toISOString(),
-  };
-  saveCodexCredential(email, refreshed);
-  return refreshed;
 }
 
 async function handleTokenRequest(
@@ -156,24 +99,21 @@ async function handleTokenRequest(
   }
 
   try {
-    let credential = loadCodexCredential(email);
-    if (!credential?.access_token) {
-      writeJson(res, 404, { error_code: 'not_connected' });
-      return;
-    }
-
-    if (forceRefresh || isExpired(credential.expires_at)) {
-      credential = await refreshCodexCredential(email, credential);
-    }
-
-    if (!credential || isExpired(credential.expires_at)) {
+    // Runs use the active login.
+    const result = await getUsableCodexCredential(email, { forceRefresh });
+    if (!result.ok) {
+      if (result.error_code === 'not_connected') {
+        writeJson(res, 404, { error_code: 'not_connected' });
+        return;
+      }
       writeJson(res, 401, {
-        error_code: forceRefresh ? 'token_refresh_failed' : 'token_expired',
+        error_code: result.error_code,
         status: 'expired',
-        expires_at: credential?.expires_at ?? null,
+        expires_at: result.expires_at,
       });
       return;
     }
+    const { credential } = result;
 
     writeJson(res, 200, {
       access_token: credential.access_token,

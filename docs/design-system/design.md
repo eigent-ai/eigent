@@ -150,6 +150,11 @@ not validation or action hierarchy.
 Use semantic HTML for meaning and a generated role for visual hierarchy. The
 two decisions are independent.
 
+[Settings → Appearance](../assets/font-preferences.png) lets users choose
+interface and code fonts independently. Inherit the interface font (Allo by
+default) or use `font-text`. Use `font-code` for code and terminal text
+(system monospace by default). Keep `font-display` for Palatino brand headings.
+
 Prefer `DsText` from `src/components/ui/ds-text.tsx`:
 
 ```tsx
@@ -443,6 +448,12 @@ Markdown is scoped. Use the existing profile in `src/style/markdown-styles.css`
 and `src/components/ChatBox/MessageItem/MarkDown.tsx`; never style global
 `p`, headings, lists, tables, or code to change one Markdown surface.
 
+TeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) renders through KaTeX from
+`src/lib/markdownMath.ts`, loaded the first time a reply might contain a
+formula. Formulas inherit the reply's ink. Display math takes the profile's
+paragraph spacing and, like a table, scrolls inside its own row when it is
+wider than the content area.
+
 ### Chat composition
 
 Narrative content and the composer share the existing conversation frame.
@@ -467,8 +478,9 @@ Product-owned overflow regions use the shared scrollbar recipes from
 `src/style/index.css`; do not expose unstyled browser-default scrollbar chrome.
 
 - Use `scrollbar-always-visible` on persistent working surfaces together with
-  `overflow-y-auto`. The thumb appears only when content overflows, while the
-  stable gutter prevents horizontal layout shift.
+  `overflow-y-auto`. The gutter stays reserved to prevent layout shifts. The
+  thumb appears on hover over an overflowing region and gains contrast
+  when the pointer reaches it.
 - Apply the scrollbar recipe to the element that owns `overflow`, not to an
   outer layout wrapper.
 - Use `scrollbar-overlay` only when the scrollbar must sit over transient panel

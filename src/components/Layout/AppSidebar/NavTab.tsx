@@ -18,6 +18,7 @@ import { motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 
 import {
+  SIDEBAR_CONTROL_STATE_CLASS,
   SIDEBAR_FOLD_SPRING,
   SIDEBAR_TOOLTIP_CONTENT_CLASS,
 } from './constants';
@@ -27,10 +28,11 @@ import { SidebarRowTooltip } from './SidebarTooltip';
 export function sidebarTabButtonClass(active: boolean): string {
   return cn(
     'no-drag h-8 min-h-8 w-full min-w-0 shrink-0 rounded-xl cursor-pointer ease-in-out flex items-center justify-start gap-3 px-3 text-left outline-none overflow-hidden transition-colors duration-200',
-    'hover:bg-ds-neutral-subtle-default focus-visible:ring-ds-hairline-subtle-default focus-visible:ring-2 focus-visible:outline-none',
+    SIDEBAR_CONTROL_STATE_CLASS,
+    'focus-visible:ring-ds-hairline-subtle-default focus-visible:ring-2 focus-visible:outline-none',
     active
       ? [
-          'bg-ds-neutral-subtle-default text-ds-ink-muted-default',
+          'bg-ds-neutral-default-default text-ds-ink-muted-default',
           // Beat global `button .lucide` color so icon matches label emphasis.
           '[&_.lucide]:!text-ds-ink-muted-default',
         ]

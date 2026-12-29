@@ -55,7 +55,10 @@ from app.agent.prompt import (
 from app.agent.toolkit.human_toolkit import HumanToolkit
 from app.agent.toolkit.note_taking_toolkit import NoteTakingToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
-from app.agent.toolkit.terminal_toolkit import TerminalToolkit
+from app.agent.toolkit.terminal_toolkit import (
+    TerminalToolkit,
+    construct_terminal_toolkit,
+)
 from app.agent.tools import get_mcp_tools, get_toolkits
 from app.agent.utils import agent_current_time
 from app.hands.interface import IHands
@@ -85,6 +88,7 @@ from app.service.task import (
     ActionImproveData,
     ActionInstallMcpData,
     ActionNewAgent,
+    ActionStartData,
     Agents,
     TaskLock,
     delete_task_lock,
@@ -98,6 +102,7 @@ from app.utils.agent_memory import (
     record_agent_memory_snapshot,
     record_workforce_memory_snapshot,
 )
+from app.utils.attachments import attachment_labels
 from app.utils.event_loop_utils import set_main_event_loop
 from app.utils.file_utils import get_working_directory, list_files
 from app.utils.server.sync_step import sync_step
@@ -639,6 +644,16 @@ def _build_workforce_resume_context(task_lock: TaskLock) -> str | None:
     return build_context_for_workforce(task_lock)
 
 
+def _auto_starts_plan(request: Request) -> bool:
+    """Whether this Task starts its workforce plan without the app.
+
+    Set by the dispatcher for Tasks the Brain starts itself (``eigent run``,
+    ``eigent send``). A header cannot set it.
+    """
+
+    return getattr(request.state, "auto_start_plan", False) is True
+
+
 @sync_step
 async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     """Main task execution loop. Called when POST /chat endpoint
@@ -1038,10 +1053,12 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                         content=clean_task_content, id=options.task_id
                     )
                     if len(attaches_to_use) > 0:
-                        camel_task.additional_info = {
-                            Path(file_path).name: file_path
-                            for file_path in attaches_to_use
-                        }
+                        # Name -> path, with unique names so a second
+                        # same-named attachment is not dropped. Workers read
+                        # these in place (the user_attachments notice).
+                        camel_task.additional_info = attachment_labels(
+                            attaches_to_use
+                        )
 
                     # Stream decomposition in background
                     stream_state = {
@@ -1974,6 +1991,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 yield sse_json("decompose_text", item.data)
             elif item.action == Action.decompose_progress:
                 yield sse_json("to_sub_tasks", item.data)
+                if item.data.get("is_final") and _auto_starts_plan(request):
+                    # The app starts a final plan with POST /task/{id}/start.
+                    # A Task the Brain started itself has no app to do that.
+                    await task_lock.put_queue(ActionStartData())
             elif item.action == Action.new_agent:
                 if workforce is not None:
                     workforce.pause()
@@ -3065,7 +3086,9 @@ async def new_agent_model(
         tool_names.append(titleize(item))
     # Add terminal_toolkit when terminal hand is available
     if hands is None or hands.can_execute_terminal():
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        terminal_toolkit = await construct_terminal_toolkit(
+            TerminalToolkit,
             options.project_id,
             agent_name=data.name,
             working_directory=working_directory,

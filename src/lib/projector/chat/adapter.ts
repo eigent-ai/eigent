@@ -39,6 +39,7 @@ import type {
   ChatActivityType,
   ChatArtifactNode,
   ChatArtifactOperation,
+  ChatInteractionDecider,
   ChatInteractionNode,
   ChatInteractionOption,
   ChatMessageAttachment,
@@ -777,6 +778,22 @@ function interactionOptions(
   return options.length ? options : undefined;
 }
 
+/**
+ * Who recorded a decision. The Brain stores every decision sent with the
+ * command line token as the system actor `cli`; the app and Remote Control
+ * send the user actor. Other system decisions (recovery, expiry) close a
+ * request instead of answering it, so they name no decider.
+ */
+function interactionDecider(
+  payload: JsonRecord
+): ChatInteractionDecider | undefined {
+  const actorType = firstText(payload.actor_type, payload.actorType);
+  const actorId = firstText(payload.actor_id, payload.actorId);
+  if (actorType === 'system' && actorId === 'cli') return 'cli';
+  if (actorType === 'user') return 'user';
+  return undefined;
+}
+
 function interactionNode(
   base: ChatProjectionNodeBase,
   data: unknown,
@@ -811,6 +828,7 @@ function interactionNode(
     response: responseText(decision) || undefined,
     reason: firstText(payload.reason, asRecord(decision).reason) || undefined,
     terminalReason: runTerminalReason(payload.terminal_reason) ?? undefined,
+    decidedBy: status === 'requested' ? undefined : interactionDecider(payload),
     responseOptionIds: responseOptionIds(decision),
     agentName:
       firstText(

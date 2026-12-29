@@ -15,6 +15,7 @@
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { useHost } from '@/host';
+import { CODE_FONT_FAMILY } from '@/lib/fontPreferences';
 import {
   ensureShellSession,
   getShellSessionState,
@@ -26,6 +27,7 @@ import {
   writeToShell,
   type ShellSessionState,
 } from '@/lib/shellSessions';
+import { followTerminalFont } from '@/lib/terminalFont';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
@@ -36,7 +38,6 @@ import { useTranslation } from 'react-i18next';
 import './previewTerminal.css';
 import {
   TERMINAL_BASE_THEME,
-  TERMINAL_FONT_FAMILY,
   TERMINAL_FONT_SIZE,
   TERMINAL_LINE_HEIGHT,
   TERMINAL_SCREEN_BACKGROUND,
@@ -105,7 +106,7 @@ export function ShellTerminal({
         cursorBlink: true,
         fontSize: TERMINAL_FONT_SIZE,
         lineHeight: TERMINAL_LINE_HEIGHT,
-        fontFamily: TERMINAL_FONT_FAMILY,
+        fontFamily: CODE_FONT_FAMILY,
         scrollback: 5000,
         theme: {
           ...TERMINAL_BASE_THEME,
@@ -204,11 +205,13 @@ export function ShellTerminal({
       frame = requestAnimationFrame(safeFit);
     });
     observer.observe(container);
+    const unsubscribeFont = followTerminalFont(terminal, safeFit);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(initialFrame);
       cancelAnimationFrame(frame);
+      unsubscribeFont();
       observer.disconnect();
       unsubscribeState();
       view.element.remove();

@@ -4845,6 +4845,18 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         }
       };
 
+      const finishPlayback = () => {
+        const currentStore = getCurrentChatStore();
+        const currentTaskId = getCurrentTaskId();
+        const currentTask = currentStore.tasks[currentTaskId];
+        if (currentTask?.isPending) {
+          currentStore.setIsPending(currentTaskId, false);
+        }
+        if (currentTask && currentTask.status !== ChatTaskStatus.FINISHED) {
+          currentStore.setStatus(currentTaskId, ChatTaskStatus.FINISHED);
+        }
+      };
+
       const guardDelivery =
         adoptingSpaceDefault || startOptions.resumeRequestId;
       if (!guardDelivery) admissionRequested = true;
@@ -4885,9 +4897,20 @@ const chatStore = (initial?: Partial<ChatStore>) =>
             ? { Authorization: `Bearer ${token}` }
             : undefined,
         async onmessage(event: any) {
-          if (replayCaughtUpPromise && event?.event === 'replay_caught_up') {
-            replayCaughtUp = true;
-            resolveReplayCaughtUp?.();
+          if (
+            type === 'replay' &&
+            startOptions.replaySource === 'local_durable' &&
+            event?.event === 'replay_caught_up'
+          ) {
+            if (replayCaughtUpPromise) {
+              replayCaughtUp = true;
+              resolveReplayCaughtUp?.();
+            } else {
+              // A completed Run can keep its runtime open for follow-ups.
+              // Release only this replay subscription once history is complete.
+              finishPlayback();
+              cleanupSSEConnection(sseConnection);
+            }
             return;
           }
           if (RUN_RECONCILIATION_MARKERS.has(event?.event)) {
@@ -7886,17 +7909,7 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         onclose() {
           console.log('SSE connection closed');
           if (resumeStreamOpened) reconcileStreamRun();
-          if (type) {
-            const currentStore = getCurrentChatStore();
-            const currentTaskId = getCurrentTaskId();
-            const currentTask = currentStore.tasks[currentTaskId];
-            if (currentTask?.isPending) {
-              currentStore.setIsPending(currentTaskId, false);
-            }
-            if (currentTask && currentTask.status !== ChatTaskStatus.FINISHED) {
-              currentStore.setStatus(currentTaskId, ChatTaskStatus.FINISHED);
-            }
-          }
+          if (type) finishPlayback();
           // Abort to resolve fetchEventSource promise (for replay/load - allows awaiting completion)
           try {
             abortController.abort();

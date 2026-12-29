@@ -13,6 +13,7 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import asyncio
+import threading
 from typing import Any
 
 import pytest
@@ -312,3 +313,53 @@ async def test_rollback_runs_sync_cleanup_off_the_event_loop(
     assert len(cleanup_threads) == 1
     assert cleanup_threads[0] != loop_thread
     assert disconnect_threads == [loop_thread]
+
+
+@pytest.mark.asyncio
+async def test_repeatedly_cancelled_terminal_construction_is_cleaned_once(
+    sample_chat_data, monkeypatch, tmp_path, cdp_pool
+):
+    options = _options(sample_chat_data, "terminal")
+    events: list[str] = []
+    _install_toolkits(
+        monkeypatch, tmp_path, options.project_id, events, cdp_pool
+    )
+    started = threading.Event()
+    release = threading.Event()
+
+    class BlockedTerminalToolkit:
+        def __init__(self, *args, **kwargs):
+            started.set()
+            assert release.wait(10)
+
+        @classmethod
+        def toolkit_name(cls):
+            return "TerminalToolkit"
+
+        def get_tools(self):
+            return []
+
+        def cleanup(self, **kwargs):
+            events.append("terminal.cleanup")
+
+    monkeypatch.setattr(assembler, "TerminalToolkit", BlockedTerminalToolkit)
+    assembly = asyncio.create_task(
+        assemble_single_agent_toolkits(
+            options,
+            task_id=options.task_id,
+            working_directory=str(tmp_path),
+            hands=None,
+            can_delegate=False,
+        )
+    )
+    assert await asyncio.to_thread(started.wait, 10)
+    for _ in range(2):
+        assembly.cancel()
+        await asyncio.sleep(0)
+    release.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await assembly
+
+    assert events == ["terminal.cleanup"]
+    assert task_locks[options.project_id].registered_toolkits == []

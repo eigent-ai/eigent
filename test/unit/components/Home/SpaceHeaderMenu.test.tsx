@@ -22,17 +22,21 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ deleteSpaceAndSessions: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  deleteSpaceAndSessions: vi.fn(),
+  savePoint: null as Record<string, unknown> | null,
+}));
 vi.mock('@/lib/spaceDeletion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/spaceDeletion')>()),
   deleteSpaceAndSessions: mocks.deleteSpaceAndSessions,
 }));
 vi.mock('@/hooks/useWorkspaceSavePoint', () => ({
-  useWorkspaceSavePoint: () => ({
-    supported: false,
-    enableConfirmOpen: false,
-    setEnableConfirmOpen: vi.fn(),
-  }),
+  useWorkspaceSavePoint: () =>
+    mocks.savePoint ?? {
+      supported: false,
+      enableConfirmOpen: false,
+      setEnableConfirmOpen: vi.fn(),
+    },
 }));
 vi.mock('@/hooks/useSpaceSwitch', () => ({
   useOpenSpaceHomeTab: () => vi.fn(),
@@ -68,6 +72,7 @@ async function openMenu() {
 describe('SpaceHeaderMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.savePoint = null;
     mocks.deleteSpaceAndSessions.mockResolvedValue(undefined);
     useSpaceStore.setState({
       activeSpaceId: space.id,
@@ -75,12 +80,36 @@ describe('SpaceHeaderMenu', () => {
     });
   });
 
-  it('lists Rename, Pin and Delete in the sidebar, and deletes after confirming', async () => {
+  it('opens Space settings from the sidebar menu and displays the shortcut', async () => {
+    const onOpenSpaceSettings = vi.fn();
+    render(
+      <SpaceHeaderMenu
+        spaceId={space.id}
+        appearance="sidebar"
+        onOpenSpaceSettings={onOpenSpaceSettings}
+      />
+    );
+    const { user, menu } = await openMenu();
+    const settings = within(menu).getByRole('menuitem', {
+      name: 'Space settings',
+    });
+    expect(settings.querySelector('kbd')).toHaveTextContent(/5/);
+    await user.click(settings);
+    expect(onOpenSpaceSettings).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('keeps Delete last in the sidebar and deletes only after confirming', async () => {
     render(<SpaceHeaderMenu spaceId={space.id} appearance="sidebar" />);
     const { user, menu, items } = await openMenu();
 
     // New Spaces come from the rail's plus menu, not this one.
-    expect(items).toEqual(['Rename Space', 'Pin Space', 'Delete Space']);
+    expect(items).toEqual([
+      'Rename Space',
+      'Pin Space',
+      expect.stringContaining('Space settings'),
+      'Delete Space',
+    ]);
 
     await user.click(
       within(menu).getByRole('menuitem', { name: 'Delete Space' })
@@ -181,6 +210,38 @@ describe('SpaceHeaderMenu', () => {
       'Space settings',
       'Memory settings',
     ]);
+  });
+
+  it('says version history is unavailable for a folder inside another Git repository', async () => {
+    const requestEnable = vi.fn();
+    mocks.savePoint = {
+      supported: true,
+      status: {
+        space_id: space.id,
+        enabled: false,
+        enablement: 'nested_repository_requires_binding',
+        consent_required: true,
+      },
+      unavailable: true,
+      loading: false,
+      saving: false,
+      enableConfirmOpen: false,
+      setEnableConfirmOpen: vi.fn(),
+      loadStatus: vi.fn(),
+      requestEnable,
+      save: vi.fn(),
+    };
+    render(<SpaceHeaderMenu spaceId={space.id} />);
+    const { user, menu, items } = await openMenu();
+
+    expect(items).toContain('Version history unavailable');
+    expect(items).not.toContain('Turn on version history');
+    await user.click(
+      within(menu).getByRole('menuitem', {
+        name: 'Version history unavailable',
+      })
+    );
+    expect(requestEnable).toHaveBeenCalledOnce();
   });
 
   describe('Space name', () => {

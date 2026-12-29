@@ -20,6 +20,21 @@ const columns = (container: HTMLElement) =>
   container.querySelector('[data-app-shell-columns]');
 
 describe('AppShellLayout', () => {
+  it('keeps the right divider inside the folding sidebar', () => {
+    const { container } = render(
+      <AppShellLayout sidebar="Navigation">Page</AppShellLayout>
+    );
+    const divider = container.querySelector('[data-sidebar-divider]');
+    expect(divider).toHaveClass(
+      'inset-y-0',
+      'right-0',
+      'w-px',
+      'bg-ds-border-neutral-subtle-default'
+    );
+    expect(divider?.parentElement).toHaveAttribute('data-sidebar-motion');
+    expect(divider?.parentElement).toHaveClass('relative', 'overflow-hidden');
+  });
+
   it('rounds its top-left corner beside the app rail', () => {
     const { container } = render(
       <AppShellLayout sidebar={null}>Page</AppShellLayout>
@@ -34,5 +49,6 @@ describe('AppShellLayout', () => {
       </AppShellLayout>
     );
     expect(columns(container)).not.toHaveClass('rounded-tl-ds-panel');
+    expect(container.querySelector('[data-sidebar-divider]')).toBeNull();
   });
 });

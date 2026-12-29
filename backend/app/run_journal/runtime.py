@@ -20,15 +20,25 @@ SQLite database, and Brain shutdown closes the shared connection explicitly.
 
 from __future__ import annotations
 
+import logging
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
 from app.component.environment import env
-from app.run_journal.paths import default_run_journal_path
+from app.run_journal.paths import (
+    default_run_journal_path,
+    older_build_run_journal_path,
+)
 from app.run_journal.recorder import EventRecorder
-from app.run_journal.store import SQLiteRunJournal
+from app.run_journal.store import (
+    SCHEMA_VERSION,
+    SQLiteRunJournal,
+    UnsupportedSchemaVersionError,
+)
+
+logger = logging.getLogger("run_journal")
 
 _runtime_lock = threading.Lock()
 _default_journal: SQLiteRunJournal | None = None
@@ -65,6 +75,29 @@ def configured_run_journal_path() -> Path:
     return default_run_journal_path()
 
 
+def _open_configured_run_journal() -> SQLiteRunJournal:
+    """Open the user's journal, stepping aside if a newer build owns it.
+
+    Running an older Eigent after a newer one (a reinstall, or a dev build
+    followed by a release) must not stop the backend from starting.
+    """
+
+    path = configured_run_journal_path()
+    try:
+        return SQLiteRunJournal(path)
+    except UnsupportedSchemaVersionError as error:
+        fallback = older_build_run_journal_path(path, SCHEMA_VERSION)
+        logger.warning(
+            "RunJournal at %s has schema %s, newer than the %s this build "
+            "supports. Leaving it for the newer Eigent and using %s.",
+            path,
+            error.found_version,
+            SCHEMA_VERSION,
+            fallback,
+        )
+        return SQLiteRunJournal(fallback)
+
+
 def get_default_run_journal() -> SQLiteRunJournal:
     global _default_journal
     scoped = _scoped_journal.get()
@@ -72,7 +105,7 @@ def get_default_run_journal() -> SQLiteRunJournal:
         return scoped
     with _runtime_lock:
         if _default_journal is None:
-            _default_journal = SQLiteRunJournal(configured_run_journal_path())
+            _default_journal = _open_configured_run_journal()
         return _default_journal
 
 
@@ -86,9 +119,7 @@ def get_default_event_recorder() -> EventRecorder:
             # Construct directly while holding the runtime lock; calling
             # get_default_run_journal() here would try to acquire it twice.
             if _default_journal is None:
-                _default_journal = SQLiteRunJournal(
-                    configured_run_journal_path()
-                )
+                _default_journal = _open_configured_run_journal()
             _default_recorder = EventRecorder(
                 _default_journal,
                 on_commit=_notify_cloud_sync,

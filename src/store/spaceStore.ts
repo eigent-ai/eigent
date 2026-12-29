@@ -655,6 +655,35 @@ const withHistoryProjectNames = (
     };
   });
 
+// The server creates an Automation's Session before its first Task. Replacing
+// the sidebar on reload must not lose this device's pending Space model choice.
+// Never infer eligibility from a trigger alone or supersede a model receipt.
+function retainPendingAutomationModel(
+  project: ServerProject,
+  local: SpaceProjectMeta | null | undefined
+): ServerProject {
+  const saved = project.metadata;
+  const pending = local?.metadata;
+  if (
+    saved?.createdFrom !== 'trigger' ||
+    local?.spaceId !== project.space_id ||
+    (local.userId && local.userId !== project.user_id) ||
+    pending?.spaceModelDefaultPending !== true ||
+    pending.modelSelection ||
+    pending.spaceModelAdmissionRunId ||
+    saved.spaceModelDefaultPending != null ||
+    saved.modelSelection ||
+    saved.spaceModelAdmissionRunId ||
+    saved.spaceModelAdmissionRevision
+  ) {
+    return project;
+  }
+  return {
+    ...project,
+    metadata: { ...saved, spaceModelDefaultPending: true },
+  };
+}
+
 const rehomeLegacyRuntimeProjects = (
   projectStore: ProjectRuntimeStore,
   fromLegacySpaceId: string,
@@ -1271,9 +1300,15 @@ export const useSpaceStore = create<SpaceStore>()(
               serverProjects,
               historyMetaByProjectId
             );
-            const activeNamedProjects = namedProjects.filter(
-              (project) => project.status !== 'archived'
-            );
+            const localProjects = get().projectsBySpaceId[targetSpaceId];
+            const activeNamedProjects = namedProjects
+              .filter((project) => project.status !== 'archived')
+              .map((project) =>
+                retainPendingAutomationModel(
+                  project,
+                  localProjects?.[project.id]
+                )
+              );
             // The reply can't know a Session created while it was on its way.
             const serverProjectIds = new Set(
               namedProjects.map((project) => project.id)

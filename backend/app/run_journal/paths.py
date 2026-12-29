@@ -21,3 +21,14 @@ def default_run_journal_path() -> Path:
     """Return the default database path without touching the filesystem."""
 
     return Path.home() / ".eigent" / "run-journal.sqlite3"
+
+
+def older_build_run_journal_path(path: Path, schema_version: int) -> Path:
+    """Return the sibling database a build uses when ``path`` is too new.
+
+    A newer Eigent may have migrated ``path`` past ``schema_version``. That
+    database is left untouched so the newer build finds it intact again, and
+    this build keeps its own Runs in a file named for the schema it supports.
+    """
+
+    return path.with_name(f"{path.stem}.schema-{schema_version}{path.suffix}")

@@ -19,6 +19,7 @@ import { DsIcon } from '@/components/ui/ds-icon';
 import { cn } from '@/lib/utils';
 import { CircleAlert } from 'lucide-react';
 import { Button } from './button';
+import { FormFieldNote } from './formFieldNote';
 import {
   type FormFieldInputState,
   formFieldInputStateClasses,
@@ -202,13 +203,9 @@ const Input = React.forwardRef<HTMLInputElement, BaseInputProps>(
                     : 'default'
               )
             )}
-            dangerouslySetInnerHTML={{
-              __html: note.replace(
-                /(https?:\/\/[^\s]+)/g,
-                '<a href="$1" target="_blank" rel="noopener noreferrer" class="underline text-ds-text-status-splitting-strong-default hover:opacity-70 cursor-pointer transition-opacity duration-200">$1</a>'
-              ),
-            }}
-          />
+          >
+            <FormFieldNote note={note} />
+          </div>
         ) : null}
       </div>
     );

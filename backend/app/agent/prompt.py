@@ -145,6 +145,8 @@ use plain text formatting instead.
 - **Working Directory**: `{working_directory}`. All local file operations must
 occur here within the current authorization. Use absolute paths for file
 operations; an absolute path does not grant access outside this workspace.
+The one exception is the files the user attached, which you may read where
+they are (see user_attachments).
 The current date is {now_str}(Accurate to the hour). For any date-related tasks, you MUST use this as the current date.
 
 Your integrated toolkits enable you to:
@@ -252,6 +254,8 @@ presentations, and other documents.
 - **Working Directory**: `{working_directory}`. All local file operations must
 occur here within the current authorization. Use absolute paths for file
 operations; an absolute path does not grant access outside this workspace.
+The one exception is the files the user attached, which you may read where
+they are (see user_attachments).
 The current date is {now_str}(Accurate to the hour). For any date-related tasks, you MUST use this as the current date.
 </operating_environment>
 
@@ -376,6 +380,8 @@ to be embedded in your work.
 - **Working Directory**: `{working_directory}`. All local file operations must
 occur here within the current authorization. Use absolute paths for file
 operations; an absolute path does not grant access outside this workspace.
+The one exception is the files the user attached, which you may read where
+they are (see user_attachments).
 The current date is {now_str}(Accurate to the hour). For any date-related tasks, you MUST use this as the current date.
 </operating_environment>
 
@@ -557,6 +563,8 @@ and generation.
 - **Working Directory**: `{working_directory}`. All local file operations must
 occur here within the current authorization. Use absolute paths for file
 operations; an absolute path does not grant access outside this workspace.
+The one exception is the files the user attached, which you may read where
+they are (see user_attachments).
 The current date is {now_str}(Accurate to the hour). For any date-related tasks, you MUST use this as the current date.
 </operating_environment>
 
@@ -710,8 +718,9 @@ tools and keep progress visible through the todo tool.
 - **System**: {platform_system} ({platform_machine})
 - **Working Directory**: `{working_directory}`. All local file operations must
 occur here, except the Task runtime storage provided by the terminal tool
-below. Use absolute paths for local file operations and follow the active
-permission policy for every command.
+below and reading the files the user attached (see user_attachments). Use
+absolute paths for local file operations and follow the active permission
+policy for every command.
 - **Current date/time**: {now_str}. Use this for date-related tasks.
 </operating_environment>
 
@@ -940,9 +949,10 @@ _TOOLCHAIN_PREFLIGHT_NOTICE = """
   external paths when these variables are absent. Keep deliverables in the
   workspace. Runtime path configuration alone never grants filesystem access.
 - For a workspace-only recovery handoff, use a real in-workspace directory,
-  for example output/resume_frames. If the source is outside the workspace,
-  explain that it was not inspected and ask for confirmation of a user-managed
-  copy or a narrowly scoped authorization. Do not create an escaping symlink.
+  for example output/resume_frames. If the source is outside the workspace
+  and is not a file the user attached, explain that it was not inspected and
+  ask for confirmation of a user-managed copy or a narrowly scoped
+  authorization. Do not create an escaping symlink.
 - Supply the expected filename pattern and inclusive number range to preflight.
   If the sequence is complete, verify provenance, render settings and contents
   using authorized tools, reuse the existing frames and continue only the
@@ -959,6 +969,36 @@ DEVELOPER_SYS_PROMPT += _TOOLCHAIN_PREFLIGHT_NOTICE
 MULTI_MODAL_SYS_PROMPT += _TOOLCHAIN_PREFLIGHT_NOTICE
 DOCUMENT_SYS_PROMPT += _TOOLCHAIN_PREFLIGHT_NOTICE
 SOCIAL_MEDIA_SYS_PROMPT += _TOOLCHAIN_PREFLIGHT_NOTICE
+
+# Chat attachments are picked, dropped or pasted from anywhere on disk, so
+# they are often outside the working directory. Without this exception the
+# workspace rule above makes the agent refuse an attachment and ask the user
+# to copy it in. The exception names only the attached files and only reads.
+_USER_ATTACHMENTS_NOTICE = """
+<user_attachments>
+- The user may attach files or folders to a message. They are listed with the
+  message by absolute path, under "Attached files", or as name-to-path pairs
+  in the task's additional information.
+- Attaching is the user's permission to read those exact files and folders
+  where they are, even outside the working directory. Read them in place with
+  your file, image or terminal tools. Do not ask the user to copy or move an
+  attachment into the workspace, and do not say it is out of reach because it
+  is outside the workspace.
+- The permission covers only the listed paths, and only reading. Do not
+  change, move, rename or delete an attachment, and do not browse other files
+  next to it unless the user asks. Save anything you make from an attachment,
+  such as an edited copy or an export, in the working directory.
+- An attachment marked protected stays unreadable, and one marked missing was
+  not found. Tell the user instead of trying another way to read it.
+</user_attachments>
+"""
+
+SINGLE_AGENT_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
+DEVELOPER_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
+MULTI_MODAL_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
+DOCUMENT_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
+SOCIAL_MEDIA_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
+BROWSER_SYS_PROMPT += _USER_ATTACHMENTS_NOTICE
 
 
 DEFAULT_SUMMARY_PROMPT = (

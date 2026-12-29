@@ -625,6 +625,54 @@ def literal_resource_pattern(value: str) -> str:
     return value.replace("[", "[[]").replace("*", "[*]").replace("?", "[?]")
 
 
+# A connector or MCP call that names a provider action ("gmail.fetch_emails",
+# "append") carries it as a target with this prefix. An "Always allow" rule
+# binds it in its action identity, not in its resource matcher.
+CONNECTOR_ACTION_TARGET_PREFIX = "connector-action:"
+
+
+def is_connector_action_target(resource: str) -> bool:
+    return resource.startswith(CONNECTOR_ACTION_TARGET_PREFIX)
+
+
+def concrete_target_resources(
+    target_resources: tuple[str, ...] | list[str],
+) -> tuple[str, ...]:
+    """Return the targets that are not a named connector action."""
+
+    return tuple(
+        resource
+        for resource in target_resources
+        if not is_connector_action_target(resource)
+    )
+
+
+def persistent_rule_resource(
+    target_resources: tuple[str, ...] | list[str],
+) -> str | None:
+    """Return the one exact resource an "Always allow" rule may bind.
+
+    That is the action's only concrete resource (a file, URL or tool
+    identity). A connector action with no concrete resource is bound to the
+    action itself, whatever its provider input. Several concrete resources,
+    or several named actions, have no exact matcher and stay approve-once.
+    """
+
+    actions = [
+        resource
+        for resource in target_resources
+        if is_connector_action_target(resource)
+    ]
+    concrete = concrete_target_resources(target_resources)
+    if len(actions) > 1:
+        return None
+    if len(concrete) == 1:
+        return concrete[0]
+    if not concrete and len(actions) == 1:
+        return actions[0]
+    return None
+
+
 ACTION_OPERATIONS = frozenset(
     {
         "agent.control",
@@ -748,15 +796,23 @@ class ActionDescriptor:
         the user actually reviewed.
         """
 
-        identity = canonical_digest(
-            {
-                "operation": self.operation,
-                "tool_name": self.tool_name,
-                "safety_class": self.safety_class.value,
-                "external_side_effect": self.external_side_effect,
-                "risk_tags": sorted(self.risk_tags),
-            }
+        identity_fields: dict[str, Any] = {
+            "operation": self.operation,
+            "tool_name": self.tool_name,
+            "safety_class": self.safety_class.value,
+            "external_side_effect": self.external_side_effect,
+            "risk_tags": sorted(self.risk_tags),
+        }
+        connector_actions = sorted(
+            resource
+            for resource in self.target_resources
+            if is_connector_action_target(resource)
         )
+        if connector_actions:
+            # The provider action the person reviewed is part of what they
+            # allowed: "append" to notes.md does not cover "delete".
+            identity_fields["connector_actions"] = connector_actions
+        identity = canonical_digest(identity_fields)
         return f"action-identity:sha256:{identity}"
 
 

@@ -32,10 +32,17 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { resolvePythonHome } from './bundled-python.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
+const UV_PYTHON_DIR = path.join(
+  projectRoot,
+  'resources',
+  'prebuilt',
+  'uv_python'
+);
 
 /**
  * Fix pyvenv.cfg in a venv directory
@@ -65,7 +72,9 @@ function fixPyvenvCfg(venvPath, venvName) {
 
     // Extract cpython directory name from the path
     // Example: /path/to/cpython-3.10.19-macos-aarch64-none/bin -> cpython-3.10.19-macos-aarch64-none + /bin
-    const cpythonMatch = originalHome.match(/(cpython-[\w.-]+)(.*)/);
+    const cpythonMatch = resolvePythonHome(originalHome).match(
+      /(cpython-[\w.-]+)(.*)/
+    );
     if (!cpythonMatch) {
       console.log(
         `⚠️  Could not extract cpython directory from: ${originalHome}`
@@ -75,6 +84,16 @@ function fixPyvenvCfg(venvPath, venvName) {
 
     const cpythonDir = cpythonMatch[1];
     const pathAfterCpython = cpythonMatch[2];
+
+    // The venv only works on user machines if that Python is bundled with it
+    if (
+      fs.existsSync(UV_PYTHON_DIR) &&
+      !fs.existsSync(path.join(UV_PYTHON_DIR, cpythonDir))
+    ) {
+      console.error(`❌ ${cpythonDir} is not bundled in ${UV_PYTHON_DIR}`);
+      console.error('   Run npm run preinstall-deps again to bundle it');
+      return false;
+    }
 
     // Determine if this is Windows or Unix path
     const isWindowsPath =

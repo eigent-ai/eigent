@@ -44,6 +44,7 @@ from app.agent.toolkit.search_toolkit import SearchToolkit
 from app.agent.toolkit.skill_toolkit import SkillToolkit
 from app.agent.toolkit.terminal_toolkit import (
     TerminalToolkit,
+    construct_terminal_toolkit,
     is_secret_broker_environment_key,
 )
 from app.agent.toolkit.workspace_git_toolkit import WorkspaceGitToolkit
@@ -691,7 +692,10 @@ async def _assemble_single_agent_toolkits(
             )
         else:
             terminal_options.setdefault("runtime_env_provider", None)
-        terminal_toolkit = TerminalToolkit(
+        # Setting up the Task venv touches the disk; keep it off the loop.
+        # A cancelled construction cleans up its own toolkit.
+        terminal_toolkit = await construct_terminal_toolkit(
+            TerminalToolkit,
             options.project_id,
             Agents.single_agent,
             **terminal_options,

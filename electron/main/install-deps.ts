@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   cleanupOldVenvs,
+  ensureBackendVenvAtUserPath,
   getBackendPath,
   getBinaryPath,
   getCachePath,
@@ -632,6 +633,8 @@ async function installTerminalBaseVenv(
   });
 
   try {
+    // getUvEnv() points uv at the backend venv, so make sure it is in place
+    await ensureBackendVenvAtUserPath(version);
     // Get UV environment variables (includes prebuilt Python if available)
     const uvEnv = getUvEnv(version);
 
@@ -741,6 +744,7 @@ export async function installDependencies(
   version: string
 ): Promise<PromiseReturnType> {
   uv_path = await getBinaryPath('uv');
+  await ensureBackendVenvAtUserPath(version);
   const venvPath = getVenvPath(version);
 
   const handleInstallOperations = {

@@ -18,6 +18,7 @@ import {
   NavTab,
   SidebarCountBadge,
   SidebarNavGroup,
+  SidebarRailSpacer,
   SidebarScrollArea,
   SidebarSection,
   SidebarShell,
@@ -50,6 +51,7 @@ export default function SettingsSidebar({
   className,
 }: SettingsSidebarProps) {
   const { t } = useTranslation();
+  const settingsLabel = t('layout.settings', { defaultValue: 'Settings' });
   const host = useHost();
   const email = useAuthStore((state) => state.email);
   const codexModelType = useAuthStore((state) => state.codex_model_type);
@@ -156,16 +158,18 @@ export default function SettingsSidebar({
   };
 
   return (
-    <SidebarShell
-      className={className}
-      ariaLabel={t('layout.settings', { defaultValue: 'Settings' })}
-    >
+    <SidebarShell className={className} ariaLabel={settingsLabel}>
+      <SidebarSection className="mb-ds-4 gap-ds-4">
+        <h2 className="m-0 flex h-8 min-w-0 items-center px-3 text-ds-text-body-large font-bold text-ds-ink-default-default">
+          <span className="truncate">{settingsLabel}</span>
+        </h2>
+        <SidebarRailSpacer />
+      </SidebarSection>
       <SidebarSection grow="fill">
         <SidebarScrollArea
           role="navigation"
-          ariaLabel={t('layout.settings', { defaultValue: 'Settings' })}
-          // Centers the first heading on the rail's Home icon.
-          className="gap-4 pt-2"
+          ariaLabel={settingsLabel}
+          className="gap-4"
         >
           {SETTINGS_NAVIGATION.map((group) => (
             <SidebarNavGroup
