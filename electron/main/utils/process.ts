@@ -1163,6 +1163,8 @@ export function getVenvsBaseDir(): string {
  * Keep this list minimal - users can install additional packages as needed.
  */
 export const TERMINAL_BASE_PACKAGES = [
+  // For the agent's `pip install`, which installs into the Task's own venv
+  'pip',
   'pandas',
   'numpy',
   'matplotlib',
