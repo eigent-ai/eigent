@@ -231,8 +231,7 @@ describe('copying the prebuilt venvs on the first launch of a version', () => {
     expect(fs.existsSync(path.join(home, '.eigent'))).toBe(false);
   });
 
-  // A file added or changed in the bundle breaks the macOS signature, and the
-  // keychain can then ask for the password again (HQ-202).
+  // A file added or changed in the bundle breaks the macOS signature.
   describe('leaves the signed app bundle unchanged', () => {
     const pythonDir = 'uv_python/cpython-3.10.20-macos-aarch64-none/bin';
 

@@ -886,8 +886,7 @@ async function copyTerminalVenvToUserPath(version: string): Promise<void> {
  *
  * It is the source for the copy under ~/.eigent and is never run from here, so
  * its paths still hold placeholders. Do not fix them in place: a changed file
- * in the app bundle breaks the macOS signature, and the keychain can then ask
- * for the password again.
+ * in the app bundle breaks the macOS signature.
  */
 export function getPrebuiltTerminalVenvPath(): string | null {
   if (!app.isPackaged) {

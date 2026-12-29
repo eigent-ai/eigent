@@ -131,7 +131,7 @@ def uses_pid_file(project_root: pathlib.Path) -> bool:
     The only reader of the PID file is the dev server's Ctrl-C handler in
     vite.config.ts. The packaged macOS app must not write it: the backend sits
     inside the signed app bundle, and any file added there breaks the
-    signature, so macOS can ask for the keychain password again.
+    signature.
     """
     return (project_root / "vite.config.ts").is_file()
 

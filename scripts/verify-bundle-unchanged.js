@@ -20,9 +20,8 @@
  *
  *   node scripts/verify-bundle-unchanged.js release/mac-arm64/Eigent.app
  *
- * macOS ties a keychain item to the signature of the app that made it. When the
- * app adds or changes a file inside its own bundle, the signature is no longer
- * valid and macOS can keep asking the user for the keychain password.
+ * The macOS signature covers every file in the bundle. When the app adds or
+ * changes one, the signature is no longer valid and `codesign --verify` fails.
  *
  * This starts the backend and the bundled Pythons from the bundle, as a first
  * launch does, with an empty home folder. It then lists every file that changed

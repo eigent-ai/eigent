@@ -224,9 +224,8 @@ jobs:
             ls -la release/
           fi
 
-      # The app must not change its own bundle: that breaks the signature, and
-      # macOS can then keep asking users for the keychain password. One Mac
-      # is enough, because both builds run the same code.
+      # The app must not change its own bundle, because that breaks its
+      # signature. One Mac is enough: both builds run the same code.
       - name: Verify the app leaves its bundle unchanged (macOS ARM64)
         if: runner.os == 'macOS' && matrix.arch == 'arm64'
         timeout-minutes: 15

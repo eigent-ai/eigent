@@ -5,9 +5,8 @@ const path = require('path');
 /**
  * Python writes a __pycache__ folder next to every module it imports. The
  * packaged backend and its Python run from inside the app bundle, so the first
- * launch added hundreds of files to a bundle that was already signed. That
- * breaks the macOS signature, and the keychain can then stop recognising Eigent
- * and ask for the password again.
+ * launch added hundreds of files to a bundle that was already signed, which
+ * breaks the macOS signature.
  *
  * Shipping the caches leaves Python nothing to write. Environment variables are
  * no replacement: PYTHONDONTWRITEBYTECODE would also stop the caches in
