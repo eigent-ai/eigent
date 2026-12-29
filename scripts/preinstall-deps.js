@@ -29,6 +29,7 @@ import https from 'https';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { isNativeExecutable, resolveBunProgram } from './bundled-bun.js';
 import { copyPythonInstalls } from './bundled-python.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,7 +53,8 @@ const MINGIT_X64_SHA256 =
   'f48e2d2dc74a24454adc6d8fd0ac25bf9c2386f19cfb06202b9465aaad4f9f05';
 
 // Bun version bundled with the app. Keep it in sync with the "Install bun" step
-// in .github/workflows/{build,build-view,pre-build,pre-build-view}.yml.
+// in .github/workflows/{build,build-view,pre-build,pre-build-view}.yml and with
+// DEFAULT_BUN_VERSION in resources/scripts/install-bun.js.
 const BUN_VERSION = '1.4.5';
 
 // Terminal base packages - keep in sync with electron/main/utils/process.ts
@@ -291,10 +293,16 @@ function getBunUrls(platform, arch) {
 }
 
 /**
- * Check that an existing bun is the version we bundle
+ * Check that an existing bun is the real program in the version we bundle
  */
 function isPinnedBun(bunPath) {
-  const version = execSync(`"${bunPath}" --version`, {
+  if (!isNativeExecutable(bunPath)) {
+    console.log(`   Skipping ${bunPath}, it is not the bun program`);
+    return false;
+  }
+  // No shell here: on Windows it would run bun.cmd when asked for a script
+  // called bun, and report the version of a file we are not about to copy.
+  const version = execFileSync(bunPath, ['--version'], {
     encoding: 'utf-8',
     stdio: 'pipe',
   }).trim();
@@ -697,14 +705,11 @@ async function installBun() {
     const paths = output
       .split(/[\r\n]+/)
       .map((p) => p.trim())
-      .filter((p) => p && !p.includes('INFO:'));
+      .filter((p) => p && !p.includes('INFO:'))
+      .map((p) => resolveBunProgram(p));
 
-    for (const systemBunPath of paths) {
-      if (
-        systemBunPath &&
-        fs.existsSync(systemBunPath) &&
-        isPinnedBun(systemBunPath)
-      ) {
+    for (const systemBunPath of new Set(paths)) {
+      if (fs.existsSync(systemBunPath) && isPinnedBun(systemBunPath)) {
         console.log(`📋 Using system bun: ${systemBunPath}`);
         fs.copyFileSync(systemBunPath, bunPath);
         if (platform !== 'win32') {
@@ -721,11 +726,10 @@ async function installBun() {
         stdio: 'pipe',
       }).trim();
       const commonPaths = [
-        path.join(npmPrefix, 'bun.exe'),
-        path.join(npmPrefix, 'bun.cmd'),
-        path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'bun.exe'),
-        path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'bun.cmd'),
-        path.join(os.homedir(), 'AppData', 'Local', 'npm', 'bun.exe'),
+        resolveBunProgram(path.join(npmPrefix, 'bun.cmd')),
+        resolveBunProgram(
+          path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'bun.cmd')
+        ),
         path.join(os.homedir(), '.bun', 'bin', 'bun.exe'),
         'C:\\Program Files\\nodejs\\bun.exe',
         'C:\\Program Files\\bun\\bun.exe',
@@ -1161,7 +1165,10 @@ async function installBrowserToolkitDeps(uvPath, venvPath) {
 async function main() {
   try {
     const uvPath = await installUv();
-    await installBun();
+    const bunPath = await installBun();
+    if (!isNativeExecutable(bunPath)) {
+      throw new Error(`Not a real bun program: ${bunPath}`);
+    }
     await installMinGit();
     await installPythonDeps(uvPath);
     await installTerminalBaseVenv(uvPath);

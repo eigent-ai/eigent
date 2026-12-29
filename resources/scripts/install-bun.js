@@ -21,7 +21,8 @@ import { downloadWithRedirects } from './download.js';
 
 // Base URL for downloading bun binaries
 const BUN_RELEASE_BASE_URL = 'https://github.com/oven-sh/bun/releases/download';
-const DEFAULT_BUN_VERSION = '1.2.9'; // Default fallback version
+// Keep in sync with BUN_VERSION in scripts/preinstall-deps.js
+const DEFAULT_BUN_VERSION = '1.4.5';
 
 // Mapping of platform+arch to binary package name
 const BUN_PACKAGES = {
