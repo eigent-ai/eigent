@@ -89,7 +89,7 @@
   "search-config-load-failed": "تعذّر تحميل إعدادات البحث",
   "show-api-key": "إظهار مفتاح API",
   "hide-api-key": "إخفاء مفتاح API",
-  "notion-install-failed": "تعذر تثبيت Notion",
+  "notion-install-failed": "تعذر الاتصال بـ Notion. انقر على «تثبيت» مرة أخرى وأكمل تسجيل الدخول في المتصفح.",
   "google-calendar-install-failed": "تعذر تثبيت Google Calendar",
   "search-connectors": "البحث عن موصلات",
   "auth-api-key": "مفتاح API",

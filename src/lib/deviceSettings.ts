@@ -283,6 +283,7 @@ export async function saveConnectorSetting(
         config_name: name,
         config_value: value,
         is_set: true,
+        runtime: options.runtime ?? connectors.get(name)?.runtime ?? false,
         updated_at: new Date().toISOString(),
       });
     return;
@@ -309,6 +310,21 @@ export async function noteConnectorConnected(
   const saved = await listConnectorSettings();
   if (saved.some((setting) => setting.config_name === name)) return;
   await saveConnectorSetting(group, name, note, { runtime: false });
+}
+
+/**
+ * Forget values that tools read under these names. A note that a connector is
+ * set up stays.
+ */
+export async function removeConnectorValues(names: string[]): Promise<void> {
+  const saved = await listConnectorSettings();
+  await removeConnectorSettings(
+    saved
+      .filter(
+        (setting) => setting.runtime && names.includes(setting.config_name)
+      )
+      .map((setting) => setting.config_name)
+  );
 }
 
 export async function removeConnectorSettings(names: string[]): Promise<void> {

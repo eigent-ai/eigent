@@ -63,10 +63,10 @@ class TestToolController:
             return_value=mock_toolkit,
         ):
             result = await install_tool("notion")
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["tools"] == []
         assert result["count"] == 0
-        assert "warning" in result
+        assert "Notion" in result["message"]
 
     @pytest.mark.asyncio
     async def test_install_notion_tool_get_tools_failure(self):
@@ -79,10 +79,11 @@ class TestToolController:
             return_value=mock_toolkit,
         ):
             result = await install_tool("notion")
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["tools"] == []
         assert result["count"] == 0
-        assert "warning" in result
+        assert "Notion" in result["message"]
+        mock_toolkit.disconnect.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_install_notion_tool_disconnect_failure(self):
@@ -97,9 +98,9 @@ class TestToolController:
         ):
             result = await install_tool("notion")
         assert result["success"] is True
-        assert result["tools"] == []
-        assert result["count"] == 0
-        assert "warning" in result
+        # The sign-in is saved by then, so closing the connection can't undo it
+        assert result["tools"] == ["test_tool"]
+        assert result["count"] == 1
 
     @pytest.mark.asyncio
     async def test_install_notion_tool_empty_tools(self):
@@ -357,9 +358,8 @@ class TestToolControllerIntegration:
             response = client.post(f"/install/tool/{tool_name}")
             assert response.status_code == 200
             data = response.json()
-            assert data["success"] is True
+            assert data["success"] is False
             assert data["tools"] == []
-            assert "warning" in data
 
     def test_launch_cdp_browser_endpoint_integration(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -471,11 +471,11 @@ class TestToolControllerErrorCases:
             "app.controller.tool_controller.NotionMCPToolkit",
             return_value=mock_toolkit,
         ):
-            # Inner except catches the AttributeError and returns success with empty tools
+            # Inner except catches the AttributeError and reports no connection
             result = await install_tool("notion")
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["tools"] == []
-        assert "warning" in result
+        assert "Notion" in result["message"]
 
     @pytest.mark.asyncio
     async def test_install_tool_with_none_toolkit(self):
@@ -485,9 +485,9 @@ class TestToolControllerErrorCases:
         ):
             # Inner except catches AttributeError on None.connect()
             result = await install_tool("notion")
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["tools"] == []
-        assert "warning" in result
+        assert "Notion" in result["message"]
 
     @pytest.mark.asyncio
     async def test_install_tool_with_special_characters_in_name(self):
@@ -523,6 +523,6 @@ class TestToolControllerErrorCases:
         ):
             # Inner except catches the AttributeError from tools[2].func
             result = await install_tool("notion")
-        assert result["success"] is True
+        assert result["success"] is False
         assert result["tools"] == []
-        assert "warning" in result
+        assert "Notion" in result["message"]

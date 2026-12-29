@@ -138,11 +138,27 @@ describe('connector settings on this device', () => {
         config_name: 'SLACK_BOT_TOKEN',
         config_value: SAVED_VALUE_MARKER,
         is_set: true,
+        runtime: true,
         updated_at: '2026-01-01T00:00:00.000Z',
       },
     ]);
     expect(fileText(settings)).not.toContain(VALUE);
     expect(JSON.stringify(list)).not.toContain(VALUE);
+  });
+
+  it('tells a note of this window from a value that tools read', () => {
+    const settings = store();
+    save(settings, 'MCP_REMOTE_CONFIG_DIR', 'note', { runtime: false });
+    save(settings, 'SLACK_BOT_TOKEN', VALUE, { runtime: true });
+
+    expect(
+      settings
+        .listConnectorSettings(account)
+        .records.map(({ config_name, runtime }) => [config_name, runtime])
+    ).toEqual([
+      ['MCP_REMOTE_CONFIG_DIR', false],
+      ['SLACK_BOT_TOKEN', true],
+    ]);
   });
 
   it('returns the value of a plain switch', () => {

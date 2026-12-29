@@ -89,7 +89,7 @@
   "search-config-load-failed": "無法載入搜尋設定",
   "show-api-key": "顯示 API 金鑰",
   "hide-api-key": "隱藏 API 金鑰",
-  "notion-install-failed": "安裝 Notion 失敗",
+  "notion-install-failed": "無法連線到 Notion。請再次點擊「安裝」，並在瀏覽器中完成登入。",
   "google-calendar-install-failed": "安裝 Google 日曆失敗",
   "search-connectors": "搜尋連接器",
   "auth-api-key": "API 金鑰",
