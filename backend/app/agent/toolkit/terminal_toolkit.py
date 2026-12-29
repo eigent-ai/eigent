@@ -343,7 +343,7 @@ def _write_pip_launchers(target_venv: str, *, windows: bool) -> None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
         if not windows:
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
 
 
 def _read_pyvenv_cfg(venv: str) -> dict[str, str]:
