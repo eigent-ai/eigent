@@ -111,14 +111,14 @@ describe('Process Utils Mocking Demo', () => {
 
   describe('Binary Existence Checking', () => {
     it('should correctly check binary existence', async () => {
-      // Set up scenario where uv exists but bun doesn't
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
 
       const uvExists = await mockEnv.processUtilsMock.isBinaryExists('uv');
-      const bunExists = await mockEnv.processUtilsMock.isBinaryExists('bun');
+      const otherExists =
+        await mockEnv.processUtilsMock.isBinaryExists('other');
 
       expect(uvExists).toBe(true);
-      expect(bunExists).toBe(false);
+      expect(otherExists).toBe(false);
     });
   });
 
@@ -156,14 +156,12 @@ describe('Process Utils Mocking Demo', () => {
           ? mockState.filesystem.versionFileContent
           : '';
         const uvExists = mockState.filesystem.binariesExist['uv'] || false;
-        const bunExists = mockState.filesystem.binariesExist['bun'] || false;
         const installationCompleted = mockState.filesystem.installedLockExists;
 
         return (
           !versionExists ||
           savedVersion !== currentVersion ||
           !uvExists ||
-          !bunExists ||
           !installationCompleted
         );
       };
@@ -180,7 +178,7 @@ describe('Process Utils Mocking Demo', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
       expect(checkInstallationNeeded(mockEnv.mockState)).toBe(false);
     });

@@ -91,7 +91,6 @@ Controls process spawning and execution:
 ```typescript
 // Control tool availability
 mockEnv.mockState.processes.uvAvailable = false;
-mockEnv.mockState.processes.bunAvailable = true;
 mockEnv.mockState.processes.uvicornRunning = false;
 
 // Control network connectivity
