@@ -31,7 +31,6 @@ import json
 import os
 import secrets
 import socket
-import socketserver
 import sys
 import tempfile
 import threading
@@ -545,10 +544,7 @@ class _LocalServer(HTTPServer):
                 self.socket.setsockopt(socket.SOL_SOCKET, exclusive, 1)
             except OSError:
                 pass
-        # Not HTTPServer.server_bind: it looks the host name up.
-        socketserver.TCPServer.server_bind(self)
-        self.server_name = "127.0.0.1"
-        self.server_port = int(self.server_address[1])
+        super().server_bind()
 
 
 class SignInReceiver:
