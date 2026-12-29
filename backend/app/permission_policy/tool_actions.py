@@ -31,9 +31,17 @@ from app.permission_policy.protected import (
     is_distinctive_private_name,
     is_protected_path,
 )
+from app.permission_policy.windows_commands import (
+    CHANGE_DIRECTORY_COMMANDS,
+    is_protected_windows_word,
+    windows_command_readings,
+    windows_operand,
+)
 from app.run_policy import ToolSafetyClass
 from app.workspace_config import canonical_json
 
+# Whether commands run in a Windows shell, which keeps backslashes.
+_WINDOWS_SHELL = os.name == "nt"
 _PATH_KEYS = (
     "path",
     "paths",
@@ -920,6 +928,7 @@ def _external_tool_obvious_risk_tags(
 _TEXT_COMMANDS = frozenset({"echo", "printf"})
 _REDIRECTION = re.compile(r"\d*&?[<>]+&?")
 _URL_WORD = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+_DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
 
 
 def _segment_operands(
@@ -950,9 +959,9 @@ def _names_file(operand: str, directory: Path | None) -> bool:
     credential file name that is rarely anything else.
     """
 
-    if "/" in operand or (os.name == "nt" and "\\" in operand):
+    if "/" in operand:
         return True
-    if operand.startswith(("~", "$", "%")) or re.match(r"^[A-Za-z]:", operand):
+    if operand.startswith(("~", "$", "%")) or _DRIVE_PREFIX.match(operand):
         return True
     if is_distinctive_private_name(operand):
         return True
@@ -962,11 +971,62 @@ def _names_file(operand: str, directory: Path | None) -> bool:
         return True
 
 
+def _is_url_word(word: str) -> bool:
+    # ``C://folder`` is a path on Windows.
+    if _WINDOWS_SHELL and _DRIVE_PREFIX.match(word):
+        return False
+    return bool(_URL_WORD.match(word))
+
+
+def _is_protected_operand(
+    operand: str, directory: Path | None, *, redirected: bool
+) -> bool:
+    if _WINDOWS_SHELL and "\\" in operand:
+        return is_protected_windows_word(
+            operand, directory, redirected=redirected
+        )
+    return (redirected or _names_file(operand, directory)) and (
+        is_protected_path(operand, directory)
+    )
+
+
+def _changed_directory(
+    segment: tuple[str, ...], directory: Path | None
+) -> Path | None:
+    if len(segment) < 2:
+        return directory
+    base = directory or Path.cwd()
+    if _WINDOWS_SHELL:
+        if segment[0].lower() not in CHANGE_DIRECTORY_COMMANDS:
+            return directory
+        return base / windows_operand(segment[-1]).replace("\\", "/")
+    if segment[0] not in {"cd", "pushd"}:
+        return directory
+    return base / Path(os.path.expandvars(segment[-1])).expanduser()
+
+
+def _command_readings(
+    arguments: dict[str, Any], sequences: tuple[tuple[str, ...], ...]
+) -> tuple[tuple[tuple[str, ...], ...], ...]:
+    """Each way the shell may split a command into simple commands."""
+
+    readings = tuple(_expanded_shell_words(words) for words in sequences)
+    if not _WINDOWS_SHELL:
+        return readings
+    argv = arguments.get("argv")
+    return readings + windows_command_readings(
+        _argument_values(arguments, _COMMAND_KEYS),
+        tuple(str(item) for item in argv)
+        if isinstance(argv, (list, tuple))
+        else (),
+    )
+
+
 def _protected_command_target(
-    words: tuple[str, ...], root: Path | None
+    segments: tuple[tuple[str, ...], ...], root: Path | None
 ) -> bool:
     directory = root
-    for segment in _expanded_shell_words(words):
+    for segment in segments:
         executable = (
             segment[0].replace(chr(92), "/").rsplit("/", 1)[-1].lower()
             if segment
@@ -980,23 +1040,22 @@ def _protected_command_target(
         for word, redirected in _segment_operands(segment):
             if text_only and not redirected:
                 continue
-            if _URL_WORD.match(word):
+            if _is_url_word(word):
                 continue
             operand = word.split("=", 1)[-1].strip("()<>;'\" ")
+            if _WINDOWS_SHELL:
+                operand = windows_operand(operand)
             if (
                 not operand
-                or _URL_WORD.match(operand)
+                or _is_url_word(operand)
                 or (operand.startswith("-") and not redirected)
             ):
                 continue
-            if (redirected or _names_file(operand, directory)) and (
-                is_protected_path(operand, directory)
+            if _is_protected_operand(
+                operand, directory, redirected=redirected
             ):
                 return True
-        if len(segment) > 1 and segment[0] in {"cd", "pushd"}:
-            directory = (directory or Path.cwd()) / Path(
-                os.path.expandvars(segment[-1])
-            ).expanduser()
+        directory = _changed_directory(segment, directory)
     return False
 
 
@@ -1076,8 +1135,8 @@ def _risk_tags(
     )
     if command_text:
         if any(
-            _protected_command_target(words, root)
-            for words in command_sequences
+            _protected_command_target(segments, root)
+            for segments in _command_readings(arguments, command_sequences)
         ):
             tags.add("protected_resource")
         if any(
