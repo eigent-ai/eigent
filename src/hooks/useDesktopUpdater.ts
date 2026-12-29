@@ -139,9 +139,12 @@ async function runUpdateCheck(
 ): Promise<UpdateCheckOutcome> {
   useDesktopUpdateStore.getState().setChecking();
   try {
-    const result = await ipc.invoke('check-update');
+    const result = (await ipc.invoke('check-update')) as
+      { version?: string | null } | null | undefined;
+    useDesktopUpdateStore.getState().recordCheck(result?.version ?? null);
     return result ? 'succeeded' : 'failed';
   } catch {
+    useDesktopUpdateStore.getState().recordCheck(null);
     return 'failed';
   } finally {
     const store = useDesktopUpdateStore.getState();
@@ -196,6 +199,7 @@ export function useDesktopUpdater() {
       info: VersionInfo
     ) => {
       const store = useDesktopUpdateStore.getState();
+      if (info.newVersion) store.recordCheck(info.newVersion);
       if (info.update) {
         store.setAvailable(info.newVersion);
       } else if (

@@ -28,6 +28,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHomeHub } from './context';
+import HomeVersionStatus from './HomeVersionStatus';
 
 function formatWelcomeName(raw: string): string {
   const trimmed = raw.trim();
@@ -186,6 +187,8 @@ export default function HomeGreeting() {
           }
         />
       </dl>
+
+      <HomeVersionStatus />
     </section>
   );
 }

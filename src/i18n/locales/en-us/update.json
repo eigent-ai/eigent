@@ -1,6 +1,10 @@
 {
   "update-check-failed": "Update check failed",
   "new-version-available": "New version available",
+  "installed-version": "Installed version {{version}}",
+  "latest-version": "Latest version {{version}}",
+  "up-to-date": "Up to date",
+  "checking-for-updates": "Checking for updates…",
   "update": "Update",
   "download": "Download",
   "update-error": "Update error",

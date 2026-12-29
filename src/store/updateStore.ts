@@ -29,7 +29,16 @@ interface DesktopUpdateState {
   progress: number;
   newVersion: string | null;
   errorMessage: string | null;
+  /**
+   * The newest released version the update feed named, whether or not this
+   * install can update to it. A failed check keeps the last known one.
+   */
+  latestVersion: string | null;
+  /** True when the last check could not say what the latest version is. */
+  checkFailed: boolean;
   setChecking: () => void;
+  /** Records what a finished check found; null when it found no version. */
+  recordCheck: (latestVersion: string | null) => void;
   setAvailable: (newVersion?: string | null) => void;
   setIdle: () => void;
   setDownloading: () => void;
@@ -39,17 +48,29 @@ interface DesktopUpdateState {
   setError: (message?: string | null) => void;
 }
 
-const initialState = {
+const idleState = {
   phase: 'idle' as DesktopUpdatePhase,
   progress: 0,
   newVersion: null,
   errorMessage: null,
 };
 
+const initialState = {
+  ...idleState,
+  latestVersion: null,
+  checkFailed: false,
+};
+
 export const useDesktopUpdateStore = create<DesktopUpdateState>((set) => ({
   ...initialState,
   setChecking: () =>
     set((state) => (state.phase === 'idle' ? { phase: 'checking' } : state)),
+  recordCheck: (latestVersion) =>
+    set(
+      latestVersion
+        ? { latestVersion, checkFailed: false }
+        : { checkFailed: true }
+    ),
   setAvailable: (newVersion) =>
     set((state) => {
       // A later update check must not turn a running, finished, or
@@ -69,7 +90,7 @@ export const useDesktopUpdateStore = create<DesktopUpdateState>((set) => ({
         errorMessage: null,
       };
     }),
-  setIdle: () => set(initialState),
+  setIdle: () => set(idleState),
   setDownloading: () =>
     set({ phase: 'downloading', progress: 0, errorMessage: null }),
   setProgress: (progress) =>
