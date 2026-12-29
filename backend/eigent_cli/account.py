@@ -59,6 +59,7 @@ SITE_URL_ENV = "EIGENT_SITE_URL"
 DEFAULT_SERVER_URL = "https://dev.eigent.ai"
 DEFAULT_SITE_URL = "https://www.eigent.ai"
 API_PREFIX = "/api/v1"
+MODEL_SOURCE_ENV = "EIGENT_MODEL_SOURCE"
 CALLBACK_PATH = "/auth/callback"
 DONE_PATH = "/auth/done"
 SIGN_IN_TIMEOUT_SECONDS = 600.0
@@ -256,6 +257,43 @@ def forget_account() -> bool:
     except OSError:
         return False
     return True
+
+
+def configured_model_source() -> str:
+    """``EIGENT_MODEL_SOURCE`` as Eigent reads it: environment, then .env."""
+
+    value = os.environ.get(MODEL_SOURCE_ENV)
+    if value is None:
+        try:
+            lines = (
+                (Path.home() / ".eigent" / ".env")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
+        except (OSError, UnicodeError):
+            lines = []
+        for raw in lines:
+            line = raw.strip()
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            key, sep, rest = line.partition("=")
+            if sep and key.strip() == MODEL_SOURCE_ENV:
+                value = rest.split("#", 1)[0].strip().strip("'\"")
+    return (value or "").strip().lower()
+
+
+def _model_source_note() -> str:
+    """What Tasks run on now that this computer is signed in."""
+
+    if configured_model_source() == "own":
+        return (
+            f"{MODEL_SOURCE_ENV}=own is set, so new Sessions keep using "
+            "your own model key. Remove it to use your account's models."
+        )
+    return (
+        "New Sessions you start from the command line now run on your "
+        "account's models and use its credits."
+    )
 
 
 # --------------------------------------------------------------- server
@@ -896,13 +934,15 @@ def login(
                 "email": account.email,
                 "server_url": server_url,
                 "expires_at": expires_at,
+                "model_source": configured_model_source() or "auto",
             }
         )
         return
     click.echo(f"Signed in as {account.email or 'your Eigent account'}.")
+    click.echo(_model_source_note())
     click.echo(
-        'See your plan, credits and models with "eigent models". '
-        'Sign out with "eigent logout".'
+        'See your plan, credits and models with "eigent models"; pick one '
+        'for a new Session with --model ID. Sign out with "eigent logout".'
     )
 
 
@@ -981,7 +1021,10 @@ def _plan_allows(required: str | None, plan: str | None) -> bool | None:
 @cli.command()
 @pass_context
 def models(ctx: Context) -> None:
-    """List your Eigent account's models, plan and credits."""
+    """List your Eigent account's models, plan and credits.
+
+    Pass an ID to "eigent run --model" to start a Session on that model.
+    """
 
     account, client = _signed_in_client(ctx)
     with client:
@@ -1028,6 +1071,7 @@ def models(ctx: Context) -> None:
                 "plan": plan,
                 "credits": credits,
                 "default_model_id": default_id,
+                "model_source": configured_model_source() or "auto",
                 "models": rows,
             }
         )
@@ -1059,6 +1103,13 @@ def models(ctx: Context) -> None:
         marker = "*" if row["is_default"] else " "
         line = f"{marker} {row['id']:<{width}}  {row['display_name']}"
         click.echo(line + (f"  ({', '.join(notes)})" if notes else ""))
+    if configured_model_source() == "own":
+        click.echo(
+            f"{MODEL_SOURCE_ENV}=own is set: new Sessions use your own "
+            "model key, not these models."
+        )
+    else:
+        click.echo("Start a Session on one with: eigent run --model ID")
 
 
 __all__ = [
@@ -1068,6 +1119,7 @@ __all__ = [
     "SignInRejected",
     "account_path",
     "code_challenge",
+    "configured_model_source",
     "forget_account",
     "load_account",
     "pasted_reply_code",

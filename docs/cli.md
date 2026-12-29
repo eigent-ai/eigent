@@ -3,10 +3,10 @@
 `eigent` starts, follows and steers Tasks from a terminal. It works in two
 ways:
 
-| You want to                                   | Use                             | Needs                                  |
-| --------------------------------------------- | ------------------------------- | -------------------------------------- |
-| Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on |
-| Run Tasks with no app open (scripts, servers) | `eigent run`                    | A model key in Eigent's settings       |
+| You want to                                   | Use                             | Needs                                               |
+| --------------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on              |
+| Run Tasks with no app open (scripts, servers) | `eigent run`                    | Your Eigent account (`eigent login`) or a model key |
 
 Words used here match the app: a **Space** is a folder you work in, a
 **Session** is one conversation in a Space, and a **Task** is one request and
@@ -131,7 +131,9 @@ eigent login
 
 This opens eigent.ai in your browser. Sign in there and confirm that you want
 to sign in on this computer. The terminal then prints
-`Signed in as you@example.com`.
+`Signed in as you@example.com`. From then on, new Sessions you start from the
+command line run on your account's models and use its credits (see
+[Which model Tasks use](#which-model-tasks-use)).
 
 ```bash
 eigent models     # Your plan, credits and the models on your account
@@ -174,9 +176,41 @@ website) set the same addresses.
   terminal to ask in, pass the server with `--server`. An environment variable
   alone is refused.
 
-## With no app open
+## Which model Tasks use
 
-Tell Eigent which model to use, in `~/.eigent/.env` or your environment:
+Tasks you start with `eigent run` or `eigent send` need a model, with or
+without the app open. Use your Eigent account, or your own model key.
+
+### Your Eigent account
+
+After `eigent login`, a new Session runs on your account's cloud models and
+uses its credits, like Tasks in the app.
+
+```bash
+eigent models                                      # Models you can use
+eigent run "..." --space DIR --model gpt-6.2-sol   # Pick one by its ID
+```
+
+- Without `--model`, a new Session uses your account's default model. A
+  Session keeps the model it started on. If that model is retired, the Session
+  moves to the model that replaced it.
+- Eigent asks the Eigent server for your model list and a model key each time
+  a Task starts. The key is kept in memory for that Task and is never saved or
+  shown.
+- Before every Task, Eigent checks the server address saved with your sign-in
+  against the same rule as `eigent login`: `https://`, or this computer. The
+  address the server returns for the model service must pass the same rule. If
+  either fails, the Task does not start and nothing is sent.
+- Your sign-in is only ever sent to that server. If the server answers with a
+  redirect, Eigent stops and does not follow it.
+- When the sign-in has expired or you signed out, Tasks stop with a message
+  that asks you to run `eigent login` again (exit code 7).
+- The Tasks, their files and their history stay on this computer, as for any
+  command-line Session.
+
+### Your own model key
+
+In `~/.eigent/.env` or your environment:
 
 ```bash
 EIGENT_MODEL_PLATFORM=openai
@@ -186,14 +220,27 @@ EIGENT_MODEL_API_KEY=sk-...
 # EIGENT_MODEL_API_URL=http://localhost:11434/v1
 ```
 
-Then:
+Then `eigent brain stop` if a background Eigent is running, so the next
+command starts one with these settings.
+
+### When you have both
+
+New Sessions use your account while this computer is signed in. To use your
+own key anyway, set `EIGENT_MODEL_SOURCE=own`. Set it to `account` to always
+use the account. A Session keeps what it started with: one started on your own
+key stays on it after you sign in, and one started on your account needs the
+sign-in for its later Tasks.
+
+## With no app open
 
 ```bash
 eigent run "Summarise the open TODOs" --space ~/work/repo
 ```
 
-`run` starts Eigent in the background if it is not running, starts a Task in
-a new Session in that folder, prints its timeline and exits when it ends.
+Run this after `eigent login`, or with your own model key set up (see
+[Which model Tasks use](#which-model-tasks-use)). `run` starts Eigent in the
+background if it is not running, starts a Task in a new Session in that
+folder, prints its timeline and exits when it ends.
 
 ```bash
 eigent run "and now fix them" --session SESSION_ID   # Continue the Session
@@ -215,6 +262,11 @@ eigent brain stop                                    # Stop the background Eigen
   `eigent stop TASK_ID --queued` to cancel. For older Tasks without saved
   model settings, resend the same message and attachments in the same
   Session with `--request-id TASK_ID` to confirm the current settings.
+- In a Session that uses your account, queued Tasks pause while this computer
+  is signed out, or signed in to another account or server. Sign in to the
+  same account again to continue. A queued Task whose sign-in the server no
+  longer accepts, or whose account is out of credits, is closed with that
+  reason: sign in or add credits, then send it again.
 - Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
   uses it (with CLI access on) instead of starting a second one.
 
@@ -274,18 +326,27 @@ current Task before retrying.
 (mode `0600`, in a folder with mode `0700`). Windows has no such file mode:
 there the file is protected by the permissions of your user profile folder,
 which normally allow your account, SYSTEM and Administrators. Like the rest of
-`~/.eigent/cli`, it is on the protected list that agent tools refuse.
+`~/.eigent/cli`, it is on the protected list that agent tools refuse: a Task's
+file tools and terminal do not read it, however the path is written.
+
+The account's model key is not in any of these files. It is fetched when each
+Task starts and kept in memory only.
 
 ## When something goes wrong
 
-| Message                                              | What to do                                                                  |
-| ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| "No running Eigent with CLI access was found"        | `eigent brain start`, or turn CLI access on in the app and restart it       |
-| "No model is configured"                             | Add the `EIGENT_MODEL_*` settings above, then `eigent brain stop` and retry |
-| "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it     |
-| "This Session was not started from the command line" | Continue that Session in the app                                            |
-| "You are not signed in"                              | `eigent login`                                                              |
-| "Your Eigent sign-in is not valid any more"          | It expired or was signed out. `eigent login` again                          |
-| "That sign-in code is not valid any more"            | `eigent login` again, and finish in the browser without a long pause        |
-| "Refusing the server address ... it is not https://" | Use your Eigent server's `https://` address                                 |
-| A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |
+| Message                                              | What to do                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| "No running Eigent with CLI access was found"        | `eigent brain start`, or turn CLI access on in the app and restart it   |
+| "No model is configured"                             | `eigent login`, or add the `EIGENT_MODEL_*` settings above and retry    |
+| "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it |
+| "This Session was not started from the command line" | Continue that Session in the app                                        |
+| "You are not signed in"                              | `eigent login`                                                          |
+| "Your Eigent sign-in is not valid any more"          | It expired or was signed out. `eigent login` again                      |
+| "That sign-in code is not valid any more"            | `eigent login` again, and finish in the browser without a long pause    |
+| "Refusing the server address ... it is not https://" | Use your Eigent server's `https://` address                             |
+| "Your Eigent sign-in has expired or was signed out"  | `eigent login` again                                                    |
+| "The saved Eigent sign-in cannot be used"            | Its server address is not `https://`. `eigent login` again              |
+| "Your Eigent account is out of credits"              | Add credits or upgrade at eigent.ai/pricing                             |
+| "Your Eigent account has no model ..."               | `eigent models` lists the IDs you can pass to `--model`                 |
+| "This Session started on the model ..."              | That model is gone from your account. Start a new Session               |
+| A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                    |
