@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from enum import Enum
 from typing import Any
 
 from app.permission_policy.models import PolicyDecision, PolicyEffect
@@ -46,8 +47,15 @@ def approval_input_key(agent_name: str, approval_id: str) -> str:
     An agent can wait on several Approvals at once when it makes tool calls
     in parallel. A channel per Approval wakes the call that was decided,
     not whichever call of that agent started waiting first.
+
+    Toolkits name their agent with an ``Agents`` member, while the answer
+    is addressed with the plain name read back from the journal. Formatting
+    the member would give ``Agents.single_agent``, a key no answer reaches,
+    so the key is built from the member's value.
     """
 
+    if isinstance(agent_name, Enum):
+        agent_name = agent_name.value
     return f"{agent_name}\x00approval\x00{approval_id}"
 
 

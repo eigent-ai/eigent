@@ -46,7 +46,7 @@ from app.run_runtime.tool_checkpoint import (
     finish_tool_checkpoint,
     prepare_tool_checkpoint,
 )
-from app.service.task import TaskLock
+from app.service.task import Agents, TaskLock
 
 
 def _context(tmp_path: Path) -> RunContext:
@@ -133,6 +133,81 @@ async def test_unsafe_tool_is_not_dispatched_until_digest_bound_approval(
             dispatch_tool_checkpoint(checkpoint, journal=journal)
 
         assert journal.list_tool_calls("run-1")[0].status == "dispatched"
+
+
+@pytest.mark.asyncio
+async def test_approval_answer_reaches_a_tool_whose_agent_name_is_an_enum(
+    tmp_path,
+):
+    """Toolkits name their agent with an ``Agents`` member, not a string.
+
+    The answer is addressed with the name read back from the journal, which
+    is the plain value, so both sides must build the same channel key.
+    """
+
+    task_lock = TaskLock("project-1", asyncio.Queue(), {})
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(run_id="run-1", project_id="project-1")
+        journal.create_run_attempt(
+            "run-1",
+            request_id="initial",
+            reason="initial_execution",
+            activate=True,
+            now=1,
+        )
+        with run_context_scope(_context(tmp_path)):
+            checkpoint = prepare_tool_checkpoint(
+                raw_tool_call_id="call-1",
+                tool_name="write_file",
+                arguments={"path": "report.md", "content": "hello"},
+                dispatch_immediately=False,
+                journal=journal,
+            )
+            assert checkpoint is not None
+            waiter = asyncio.create_task(
+                authorize_tool_checkpoint(
+                    checkpoint,
+                    arguments={"path": "report.md", "content": "hello"},
+                    toolkit_name="File Toolkit",
+                    agent_name=Agents.single_agent,
+                    task_lock=task_lock,
+                    journal=journal,
+                )
+            )
+            try:
+                ask = await task_lock.get_queue()
+                approval = journal.list_approvals("run-1")[0]
+                stored_agent = approval.prompt["agent"]
+                assert type(stored_agent) is str
+                assert stored_agent == "single_agent"
+
+                journal.decide_approval(
+                    approval.approval_id,
+                    decision="approved",
+                    expected_version=0,
+                    action_digest=ask.data["action_digest"],
+                    decision_request_id="decision-1",
+                    continue_active_attempt=True,
+                    now=2,
+                )
+                await asyncio.sleep(0)
+                await task_lock.put_human_input(
+                    approval_input_key(stored_agent, approval.approval_id),
+                    "approved",
+                )
+                await asyncio.wait_for(waiter, timeout=5)
+            finally:
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+            dispatch_tool_checkpoint(checkpoint, journal=journal)
+
+        assert journal.list_tool_calls("run-1")[0].status == "dispatched"
+
+
+def test_approval_input_key_is_the_same_for_an_enum_and_its_value():
+    assert approval_input_key(
+        Agents.single_agent, "approval:call-1"
+    ) == approval_input_key("single_agent", "approval:call-1")
 
 
 @pytest.mark.asyncio
