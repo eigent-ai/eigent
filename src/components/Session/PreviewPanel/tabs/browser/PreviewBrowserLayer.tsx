@@ -12,7 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { useHost } from '@/host';
+import { type AppShellElectronAPI, useHost } from '@/host';
 import i18n from '@/i18n';
 import {
   type PreviewBrowserViewport,
@@ -144,6 +144,25 @@ function PreviewGuest({
       projects.setActiveProject(ownerId);
     usePageTabStore.getState().setSessionPreviewProject(ownerId);
   }, []);
+  // A click inside the guest never reaches this page, and from Electron 45 it
+  // no longer fires `focus` on the <webview> either, so the main process
+  // reports presses by guest webContents id.
+  const subscribeGuestPointerDown = (
+    useHost()?.electronAPI as AppShellElectronAPI | undefined
+  )?.onPreviewGuestPointerDown;
+  useEffect(() => {
+    if (!subscribeGuestPointerDown) return;
+    return subscribeGuestPointerDown((guestWebContentsId) => {
+      let ownId: number | undefined;
+      try {
+        ownId = getPreviewWebview(tab.webviewId)?.getWebContentsId?.();
+      } catch {
+        // Throws until the guest is attached; it cannot be pressed yet.
+        return;
+      }
+      if (ownId === guestWebContentsId) focusOwner();
+    });
+  }, [subscribeGuestPointerDown, tab.webviewId, focusOwner]);
 
   // Show/park with a short opacity fade instead of an instant hop:
   // 'parked' → offscreen, 'faded' → over the viewport at opacity 0,

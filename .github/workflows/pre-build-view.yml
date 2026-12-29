@@ -111,6 +111,10 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      # Electron 42 and later no longer download their binary during install
+      - name: Install Electron binary
+        run: npx install-electron --no
+
       # Verify Electron installation on macOS
       - name: Verify Electron Installation (macOS)
         if: runner.os == 'macOS'
