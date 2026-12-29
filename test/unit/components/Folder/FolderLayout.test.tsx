@@ -151,51 +151,77 @@ describe('Folder page layout', () => {
     matchesSpy.mockRestore();
   });
 
-  it('removes the far-right rail completely and reopens it from the viewer toolbar', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<Folder spaceId="space-1" />);
-    const rail = container.querySelector<HTMLElement>('[data-file-tree-rail]');
+  it.each([
+    ['Workspace', undefined],
+    ['Home', 'space-1'],
+  ] as const)(
+    'keeps the same toggle at the %s Files page edge when the tree closes and reopens',
+    async (_, spaceId) => {
+      const user = userEvent.setup();
+      const { container } = render(<Folder fullPage spaceId={spaceId} />);
+      const rail = container.querySelector<HTMLElement>(
+        '[data-file-tree-rail]'
+      );
 
-    expect(rail).not.toBeNull();
-    expect(rail?.parentElement?.lastElementChild).toBe(rail);
-    expect(rail).toHaveClass(...RIGHT_RAIL_CONTENT_WIDTH_CLASS.split(' '));
-    expect(rail).toHaveStyle({ maxWidth: '50%' });
+      expect(rail).not.toBeNull();
+      expect(rail?.parentElement?.lastElementChild).toBe(rail);
+      expect(rail).toHaveClass(...RIGHT_RAIL_CONTENT_WIDTH_CLASS.split(' '));
+      expect(rail).toHaveStyle({ maxWidth: '50%' });
 
-    const foldButton = screen.getByRole('button', {
-      name: 'Hide file tree',
-    });
-    expect(rail).not.toContainElement(foldButton);
-    expect(foldButton.parentElement?.lastElementChild).toBe(foldButton);
-    expect(foldButton).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      document.getElementById(foldButton.getAttribute('aria-controls') || '')
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'File tree scope' })
-    ).not.toBeInTheDocument();
+      const foldButton = screen.getByRole('button', {
+        name: 'Hide file tree',
+      });
+      expect(rail).not.toContainElement(foldButton);
+      expect(rail?.parentElement).toHaveClass('relative');
+      expect(foldButton).toHaveClass('absolute', 'top-ds-6', 'right-ds-10');
+      expect(rail?.querySelector('[data-file-tree-header]')).toHaveClass(
+        'pr-ds-40'
+      );
+      expect(foldButton).toHaveAttribute('aria-expanded', 'true');
+      expect(
+        document.getElementById(foldButton.getAttribute('aria-controls') || '')
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'File tree scope' })
+      ).not.toBeInTheDocument();
 
-    await user.click(foldButton);
+      await user.click(foldButton);
 
-    expect(container.querySelector('[data-file-tree-rail]')).toBeNull();
-    const reopenButton = screen.getByRole('button', { name: 'Show file tree' });
-    expect(reopenButton).toHaveAttribute('aria-expanded', 'false');
-    expect(reopenButton.parentElement?.lastElementChild).toBe(reopenButton);
-    expect(
-      screen.queryByRole('searchbox', { name: 'Search files' })
-    ).not.toBeInTheDocument();
+      expect(container.querySelector('[data-file-tree-rail]')).toBeNull();
+      const reopenButton = screen.getByRole('button', {
+        name: 'Show file tree',
+      });
+      expect(reopenButton).toHaveAttribute('aria-expanded', 'false');
+      expect(reopenButton).toBe(foldButton);
+      expect(reopenButton).toHaveFocus();
+      expect(reopenButton).toHaveClass('absolute', 'top-ds-6', 'right-ds-10');
+      expect(reopenButton.closest('header')).toHaveClass('pr-ds-40');
+      expect(
+        screen.queryByRole('searchbox', { name: 'Search files' })
+      ).not.toBeInTheDocument();
 
-    await user.click(reopenButton);
+      await user.keyboard('{Enter}');
 
-    const reopenedRail = container.querySelector<HTMLElement>(
-      '[data-file-tree-rail]'
-    );
-    expect(reopenedRail).not.toBeNull();
-    expect(reopenedRail).toHaveClass(
-      ...RIGHT_RAIL_CONTENT_WIDTH_CLASS.split(' ')
-    );
+      const reopenedRail = container.querySelector<HTMLElement>(
+        '[data-file-tree-rail]'
+      );
+      expect(reopenedRail).not.toBeNull();
+      expect(reopenedRail).toHaveClass(
+        ...RIGHT_RAIL_CONTENT_WIDTH_CLASS.split(' ')
+      );
+      expect(screen.getByRole('button', { name: 'Hide file tree' })).toBe(
+        foldButton
+      );
+      expect(foldButton).toHaveAttribute('aria-expanded', 'true');
+      expect(foldButton).toHaveFocus();
+    }
+  );
+
+  it('keeps the tree toggle in the viewer toolbar for embedded folders', () => {
+    render(<Folder />);
     expect(
       screen.getByRole('button', { name: 'Hide file tree' })
-    ).toHaveAttribute('aria-expanded', 'true');
+    ).not.toHaveClass('absolute');
   });
 
   it('filters by filename and reveals every matching ancestor folder', async () => {

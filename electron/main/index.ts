@@ -19,6 +19,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   protocol,
   screen,
@@ -37,7 +38,6 @@ import os, { homedir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import kill from 'tree-kill';
 import {
   APP_COMMAND_CHANNEL,
   APP_COMMAND_HANDLED_CHANNEL,
@@ -58,10 +58,25 @@ import {
   subframeLoadFailureFromEvent,
 } from '../../src/shared/subframeLoadFailure';
 import {
+  getWindowsTitleBarOverlay,
+  isWindowAppMenuAnchor,
+  isWindowChromeTheme,
+  WINDOW_APP_MENU_CHANNEL,
+  WINDOW_CHROME_THEME_CHANNEL,
+} from '../../src/shared/windowChrome';
+import {
   isWindowCloseResponse,
   WINDOW_CLOSE_RESPONSE_CHANNEL,
 } from '../../src/shared/windowClose';
 import { AppShellReadinessGate } from './appShellReadinessGate';
+import {
+  ATTACHMENT_IMAGE_CHANNEL,
+  ATTACHMENT_PREVIEW_CHANNEL,
+  attachmentThumbnailEdge,
+  describeAttachment,
+  readAttachmentImage,
+} from './attachmentPreview';
+import { renderAuthCallbackPage } from './authCallbackPage';
 import {
   backendFileDownloadUrl,
   DOWNLOAD_BACKEND_FILE_CHANNEL,
@@ -122,6 +137,7 @@ import {
 } from './modelConfigurations';
 import { setRoundedCorners } from './native/macos-window';
 import { confirmNativeQuit } from './nativeQuitGuard';
+import { forwardPreviewGuestPresses } from './previewGuestPointer';
 import { RendererAppCommandCoordinator } from './rendererAppCommandCoordinator';
 import { registerReviewChangesIpcHandlers } from './reviewChanges';
 import {
@@ -137,6 +153,7 @@ import {
 } from './subscriptionAuth';
 import { disposeAllTerminals, registerTerminalIpcHandlers } from './terminal';
 import { registerUpdateIpcHandlers, update } from './update';
+import { BackendProcesses } from './utils/backendProcesses';
 import {
   getEmailFolderPath,
   getEnvPath,
@@ -153,7 +170,15 @@ import {
   getBackendPath,
   isBinaryExists,
 } from './utils/process';
+import {
+  releaseChildListeners,
+  terminateProcessTree,
+} from './utils/processTree';
 import { WebViewManager } from './webview';
+import {
+  getAppMenuPopupPosition,
+  getMainWindowChromeOptions,
+} from './windowChrome';
 import {
   loadWindowStartupState,
   persistWindowState,
@@ -187,6 +212,14 @@ const SESSION_WINDOW_DEFAULT_SIZE = { width: 960, height: 760 };
 const SESSION_WINDOW_MINIMUM_SIZE = { width: 480, height: 480 };
 let fileReader: FileReader | null = null;
 let python_process: ChildProcessWithoutNullStreams | null = null;
+// Every backend process across start, restart and quit; see the class.
+const backendProcesses = new BackendProcesses((child) =>
+  terminateProcessTree(child)
+);
+const QUITTING_RESULT: BackendStartResult = {
+  success: false,
+  error: 'Eigent is quitting',
+};
 let backendPort: number = 5001;
 let backendStartPromise: Promise<BackendStartResult> | null = null;
 let brainStreamRelay: BrainStreamRelay | null = null;
@@ -958,7 +991,11 @@ let profileInitPromise: Promise<void>;
 // 2. WebView: partition 'persist:user_login' in app userData → will import cookies from tool_controller via session API
 // 3. tool_controller: ~/.eigent/browser_profiles/profile_user_login → source of truth for login cookies
 // 4. CDP browser: uses separate profile (doesn't share with main app)
-profileInitPromise = findAvailablePort(browser_port).then(async (port) => {
+// Never end the process holding a CDP port: it can be the Chrome of an Eigent
+// running in the background (`eigent brain start`). Take the next free port.
+profileInitPromise = findAvailablePort(browser_port, 50, {
+  killExisting: false,
+}).then(async (port) => {
   browser_port = port;
   app.commandLine.appendSwitch('remote-debugging-port', port + '');
 
@@ -1192,23 +1229,23 @@ async function startAuthCallbackServer() {
 
     if (url.pathname === '/auth/callback') {
       const token = url.searchParams.get('token');
-      log.info('Auth callback URL:', req.url);
       log.info('Auth callback token present:', !!token);
       log.info('Auth callback win available:', !!win && !win.isDestroyed());
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`
-        <!DOCTYPE html>
-        <html><head><title>Login Successful</title>
-        <style>
-          body { font-family: -apple-system, system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f4f4f9; color: #333; }
-          .container { padding: 40px; background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); text-align: center; }
-        </style></head>
-        <body><div class="container">
-          <h1>Login Successful</h1>
-          <p>You can close this tab and return to Eigent.</p>
-        </div></body></html>
-      `);
+      res.end(
+        token
+          ? renderAuthCallbackPage({
+              status: 'success',
+              title: "You're signed in",
+              message: 'You can close this tab and go back to Eigent.',
+            })
+          : renderAuthCallbackPage({
+              status: 'error',
+              title: "Sign-in didn't finish",
+              message: 'Go back to Eigent and try signing in again.',
+            })
+      );
 
       if (token && win && !win.isDestroyed()) {
         log.info('Auth callback received token');
@@ -1235,8 +1272,8 @@ const setupSingleInstanceLock = () => {
   // creating a window where a second instance could start. We only need
   // to register the event handlers.
   app.on('second-instance', (event, argv) => {
-    log.info('second-instance', argv);
     const url = argv.find((arg) => arg.startsWith('eigent://'));
+    log.info('second-instance', { hasProtocolUrl: Boolean(url) });
     if (url) handleProtocolUrl(url);
     if (win) win.show();
   });
@@ -1720,89 +1757,9 @@ function registerIpcHandlers() {
     return platform === 'win32' ? process.env.USERPROFILE : process.env.HOME;
   });
 
-  // ==================== command execution handler ====================
   ipcMain.handle('get-email-folder-path', async (event, email: string) => {
     return getEmailFolderPath(email);
   });
-  ipcMain.handle(
-    'execute-command',
-    async (event, command: string, email: string) => {
-      log.info('execute-command', command);
-      const { MCP_REMOTE_CONFIG_DIR } = getEmailFolderPath(email);
-
-      try {
-        const { spawn } = await import('child_process');
-
-        const commandWithHost = command;
-
-        log.info(' start execute command:', commandWithHost);
-
-        // Parse command and arguments
-        const [cmd, ...args] = commandWithHost.split(' ');
-        log.info('start execute command:', commandWithHost.split(' '));
-        console.log(cmd, args);
-        return new Promise((resolve) => {
-          const child = spawn(cmd, args, {
-            cwd: process.cwd(),
-            env: { ...process.env, MCP_REMOTE_CONFIG_DIR },
-            stdio: ['pipe', 'pipe', 'pipe'],
-          });
-
-          let stdout = '';
-          let stderr = '';
-
-          // Realtime listen standard output
-          child.stdout.on('data', (data) => {
-            const output = data.toString();
-            stdout += output;
-            log.info('Real-time output:', output.trim());
-          });
-
-          // Realtime listen error output
-          child.stderr.on('data', (data) => {
-            const output = data.toString();
-            stderr += output;
-            if (output.includes('OAuth callback server running at')) {
-              const url = output
-                .split('OAuth callback server running at')[1]
-                .trim();
-              log.info('detect OAuth callback URL:', url);
-
-              // Notify frontend to callback URL
-              if (win && !win.isDestroyed()) {
-                const match = url.match(/^https?:\/\/[^:\n]+:\d+/);
-                const cleanedUrl = match ? match[0] : null;
-                log.info('cleanedUrl', cleanedUrl);
-                win.webContents.send('oauth-callback-url', {
-                  url: cleanedUrl,
-                  provider: 'notion', // TODO: can be set dynamically according to actual situation
-                });
-              }
-            }
-            if (output.includes('Press Ctrl+C to exit')) {
-              child.kill();
-            }
-            log.info(' real-time error output:', output.trim());
-          });
-
-          // Listen process exit
-          child.on('close', (code) => {
-            log.info(` command execute complete, exit code: ${code}`);
-            resolve({ success: code === null, stdout, stderr });
-          });
-
-          // Listen process error
-          child.on('error', (error) => {
-            log.error(' command execute error:', error);
-            resolve({ success: false, error: error.message });
-          });
-        });
-      } catch (error: any) {
-        log.error(' command execute failed:', error);
-        return { success: false, error: error.message };
-      }
-    }
-  );
 
   ipcMain.handle('read-file-dataurl', async (event, filePath) => {
     try {
@@ -2270,6 +2227,25 @@ function registerIpcHandlers() {
       );
     }
   });
+  ipcMain.on(WINDOW_CHROME_THEME_CHANNEL, (event, theme: unknown) => {
+    if (process.platform !== 'win32' || !isWindowChromeTheme(theme)) return;
+    // Main and Session windows each sync their own caption-button colors.
+    appWindowForSender(event.sender)?.setTitleBarOverlay(
+      getWindowsTitleBarOverlay(theme)
+    );
+  });
+  ipcMain.on(WINDOW_APP_MENU_CHANNEL, (event, anchor: unknown) => {
+    if (process.platform !== 'win32' || !isWindowAppMenuAnchor(anchor)) return;
+    // The overlay hides the native menu bar, so the header button opens the
+    // same application menu as a dropdown under itself.
+    const window = appWindowForSender(event.sender);
+    const menu = Menu.getApplicationMenu();
+    if (!window || !menu) return;
+    menu.popup({
+      window,
+      ...getAppMenuPopupPosition(anchor, event.sender.getZoomFactor()),
+    });
+  });
   ipcMain.on('window-minimize', (event) =>
     appWindowForSender(event.sender)?.minimize()
   );
@@ -2448,6 +2424,45 @@ function registerIpcHandlers() {
       }
     }
   );
+
+  // Kind and a small thumbnail for the composer's inline attachment chips,
+  // under the same grants as revealing an attachment: a Space file, or a path
+  // the user picked, dropped or pasted.
+  ipcMain.handle(
+    ATTACHMENT_PREVIEW_CHANNEL,
+    async (event, filePath: unknown, options?: unknown) => {
+      assertAppRendererSender(event);
+      try {
+        return await describeAttachment(
+          filePath,
+          activeLocalFileRoots(),
+          userSelectedLocalPaths,
+          nativeImage,
+          process.platform,
+          attachmentThumbnailEdge(options)
+        );
+      } catch (error) {
+        log.warn('Attachment preview failed', error);
+        return { success: false };
+      }
+    }
+  );
+
+  // The full image behind a sent message's thumbnail, for the chat's image
+  // viewer. Same grants as the thumbnail; bounded like an image preview.
+  ipcMain.handle(ATTACHMENT_IMAGE_CHANNEL, async (event, filePath: unknown) => {
+    assertAppRendererSender(event);
+    try {
+      return await readAttachmentImage(
+        filePath,
+        activeLocalFileRoots(),
+        userSelectedLocalPaths
+      );
+    } catch (error) {
+      log.warn('Attachment image read failed', error);
+      return { success: false };
+    }
+  });
 
   ipcMain.handle('reveal-in-folder', async (event, targetPath: string) => {
     assertAppRendererSender(event);
@@ -2803,7 +2818,11 @@ function registerIpcHandlers() {
   });
 
   // ==================== read global env handler ====================
-  const ALLOWED_GLOBAL_ENV_KEYS = new Set(['HTTP_PROXY', 'HTTPS_PROXY']);
+  const ALLOWED_GLOBAL_ENV_KEYS = new Set([
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'EIGENT_CLI_ACCESS',
+  ]);
   ipcMain.handle('read-global-env', async (_event, key: string) => {
     if (!ALLOWED_GLOBAL_ENV_KEYS.has(key)) {
       log.warn(`[ENV] Blocked read of disallowed global env key: ${key}`);
@@ -3189,7 +3208,12 @@ function registerIpcHandlers() {
   });
 
   // ==================== register update related handler ====================
-  registerUpdateIpcHandlers(() => closeCoordinator.markAppQuitInProgress());
+  registerUpdateIpcHandlers(
+    () => closeCoordinator.markAppQuitInProgress(),
+    // The installer never started, so the app keeps running: close and quit
+    // must ask about running Tasks again.
+    () => closeCoordinator.cancelAppQuit()
+  );
 }
 
 // ==================== ensure eigent directories ====================
@@ -3428,38 +3452,18 @@ async function createWindow() {
 
 /**
  * Frame, background and renderer settings shared by the main window and Session
- * windows, so both look and behave like the same app.
+ * windows, so both look and behave like the same app. Windows keeps its native
+ * frame and caption buttons, overlaid into the app-owned 40px header; macOS and
+ * Linux stay frameless, with the macOS corner radius applied by a native hook.
  */
 function appWindowChromeOptions(): Electron.BrowserWindowConstructorOptions {
-  const isMac = process.platform === 'darwin';
-  const isWindows = process.platform === 'win32';
   return {
-    // Use native frame on Windows for better native integration
-    frame: isWindows ? true : false,
+    ...getMainWindowChromeOptions(
+      process.platform,
+      nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+    ),
     show: false, // Don't show until content is ready to avoid white screen
-    // Only use transparency on macOS and Linux (not supported well on Windows)
-    transparent: !isWindows,
-    // Solid on Windows; macOS solid without vibrancy; Linux unchanged semi-transparent tint
-    backgroundColor: isWindows
-      ? nativeTheme.shouldUseDarkColors
-        ? '#1e1e1e'
-        : '#ffffff'
-      : isMac
-        ? nativeTheme.shouldUseDarkColors
-          ? '#1e1e1e'
-          : '#f5f5f5'
-        : '#f5f5f580',
-    // macOS-specific title bar styling
-    titleBarStyle: isMac ? 'hidden' : undefined,
-    trafficLightPosition: isMac ? { x: 10, y: 12 } : undefined,
     icon: path.join(VITE_PUBLIC, 'favicon.ico'),
-    // Rounded corners on macOS and Linux (as original)
-    roundedCorners: !isWindows,
-    // Keep the Windows/Linux menu discoverable through Alt without changing
-    // the existing clean shell chrome.
-    ...(!isMac && {
-      autoHideMenuBar: true,
-    }),
     webPreferences: {
       // Use a dedicated partition for main window to isolate from webviews
       // This ensures main window's auth data (localStorage) is stored separately and persists across restarts
@@ -3507,8 +3511,7 @@ async function createWindowInternal() {
     )}`
   );
 
-  // Platform-specific window configuration
-  // Windows: native frame and solid background. macOS/Linux: frameless; macOS corner radius via native hook.
+  // Platform-specific frame options live in appWindowChromeOptions().
   appShellReadinessGate.markDocumentLoading();
   rendererAppCommands.markNotReady('window-created');
   win = new BrowserWindow({
@@ -4017,6 +4020,8 @@ function installPreviewGuestGuards(appWindow: BrowserWindow): void {
       'preview-guest'
     );
     contents.once('destroyed', disposeGuestContextMenu);
+    // A click in a guest must make its Session active; the page can't see it.
+    forwardPreviewGuestPresses(contents, appWindow.webContents);
 
     const preventUnsafeNavigation = (
       event: Electron.Event,
@@ -4067,6 +4072,10 @@ const checkAndStartBackend = async (
   }
 
   backendStartPromise = (async () => {
+    if (backendProcesses.isQuitting) {
+      log.info('App is quitting; not starting the backend');
+      return QUITTING_RESULT;
+    }
     log.info('Checking and starting backend service...');
     try {
       if (isPythonProcessRunning()) {
@@ -4103,24 +4112,33 @@ const checkAndStartBackend = async (
         const workspaceSecretBroker = await ensureWorkspaceSecretBroker();
         const exampleSkillsDir = getExampleSkillsSourceDir();
 
-        // Start backend and wait for health check to pass
-        python_process = await startBackend(
-          (port) => {
-            backendPort = port;
-            log.info('Backend service started successfully', { port });
-          },
-          {
-            ...codexResolverEnv,
-            EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
-            EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
-            EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
-            EIGENT_ELECTRON_CDP_PORT: String(browser_port),
-            EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
-              workspaceSecretBroker.endpoint,
-            EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
-              workspaceSecretBroker.capability,
-          }
+        // Start backend and wait for health check to pass. A quit cancels
+        // the start, stops what it spawned and waits for it.
+        const child = await backendProcesses.start((hooks) =>
+          startBackend(
+            (port) => {
+              backendPort = port;
+              log.info('Backend service started successfully', { port });
+            },
+            {
+              ...codexResolverEnv,
+              EIGENT_EXAMPLE_SKILLS_DIR: exampleSkillsDir,
+              EIGENT_LOCAL_CONTROL_CAPABILITY: localControlCapability,
+              EIGENT_DESKTOP_INSTANCE_ID: resolveDesktopInstanceId(),
+              EIGENT_ELECTRON_CDP_PORT: String(browser_port),
+              EIGENT_WORKSPACE_SECRET_BROKER_ENDPOINT:
+                workspaceSecretBroker.endpoint,
+              EIGENT_WORKSPACE_SECRET_BROKER_CAPABILITY:
+                workspaceSecretBroker.capability,
+            },
+            hooks
+          )
         );
+        if (!child) {
+          log.info('App is quitting; the backend start was cancelled');
+          return QUITTING_RESULT;
+        }
+        python_process = child as ChildProcessWithoutNullStreams;
 
         // Notify frontend that backend is ready
         log.info('Backend is ready, notifying frontend...');
@@ -4166,37 +4184,26 @@ const checkAndStartBackend = async (
 const cleanupPythonProcess = async () => {
   try {
     // First attempt: Try to kill using PID and all children
-    if (python_process?.pid) {
-      const pid = python_process.pid;
+    const child = python_process;
+    if (child?.pid) {
+      const pid = child.pid;
       log.info('Cleaning up Python process and all children', { pid });
 
-      // Remove all listeners to prevent memory leaks
-      python_process.removeAllListeners();
+      // Drop the stdout/stderr listeners a long-lived child accumulates, but
+      // keep `close`/`exit`: they are the only reliable evidence that the
+      // process actually stopped, and the previous cleanup discarded them
+      // before signalling.
+      releaseChildListeners(child);
 
-      await new Promise<void>((resolve) => {
-        // Kill the entire process tree (parent + all children)
-        kill(pid, 'SIGTERM', (err) => {
-          if (err) {
-            log.error('Failed to clean up process tree with SIGTERM:', err);
-            // Try SIGKILL as fallback for entire tree
-            kill(pid, 'SIGKILL', (killErr) => {
-              if (killErr) {
-                log.error('Failed to force kill process tree:', killErr);
-              }
-              resolve();
-            });
-          } else {
-            log.info('Successfully sent SIGTERM to process tree');
-            // Give processes 1 second to clean up, then SIGKILL
-            setTimeout(() => {
-              kill(pid, 'SIGKILL', () => {
-                log.info('Sent SIGKILL to ensure cleanup');
-                resolve();
-              });
-            }, 1000);
-          }
-        });
-      });
+      // Resolve only once the process is gone, not once the signal is sent.
+      // A quit stopping the same backend shares this stop.
+      const stopped = await backendProcesses.stop(child);
+      if (!stopped) {
+        log.error(
+          'Could not confirm that the Python backend and its child ' +
+            'processes stopped; its port may stay held'
+        );
+      }
     }
 
     // Second attempt: Use port-based cleanup as fallback
@@ -4227,7 +4234,8 @@ const cleanupPythonProcess = async () => {
       log.error('Error cleaning up temp files:', error);
     }
 
-    python_process = null;
+    // A start may have put a new backend here while this one was stopped.
+    if (python_process === child) python_process = null;
   } catch (error) {
     log.error('Error occurred while cleaning up process:', error);
   }
@@ -4453,6 +4461,8 @@ app.on('before-quit', async (event) => {
 
   if (isQuitCleanupInProgress) return;
   isQuitCleanupInProgress = true;
+  // No backend starts from here on; a start in progress gives up.
+  backendProcesses.cancelStarts();
 
   try {
     // NOTE: Profile sync removed - we now use app userData directly for all partitions
@@ -4473,7 +4483,16 @@ app.on('before-quit', async (event) => {
       win = null;
     }
 
-    // Wait for Python process cleanup
+    // Wait until every backend has stopped: the running one, one a restart
+    // is starting, and one that start spawns before it sees the quit.
+    const stopped = await backendProcesses.quit(() => python_process);
+    if (!stopped) {
+      log.error(
+        'Could not confirm that every backend process stopped; a port may ' +
+          'stay held'
+      );
+    }
+    // Port and lock files; the backend itself is already stopped.
     await cleanupPythonProcess();
     await closeWorkspaceSecretBroker();
 

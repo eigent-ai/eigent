@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -27,6 +28,7 @@ from app.run_journal import (
     RunEventDraft,
     SQLiteRunJournal,
 )
+from app.workspace_config import canonical_digest
 from app.workspace_git import (
     ContentRepositoryService,
     GitBackend,
@@ -475,6 +477,215 @@ def test_finalized_direct_run_replays_its_persisted_commit_after_head_moves(
     assert [event.event_type for event in journal.list_events("run-1")].count(
         "workspace.writer.released"
     ) == 1
+
+
+def _completed_direct_run(tmp_path, journal, *, space=None):
+    """A Run that committed in its Space's checkout and has completed."""
+
+    hooks = tmp_path / "empty-hooks"
+    hooks.mkdir()
+    git = GitBackend(hooks_path=hooks)
+    state_root = tmp_path / "state"
+    content = ContentRepositoryService(
+        journal,
+        state_root=state_root,
+        git_backend=git,
+    )
+    coordinator = WorkspaceGitCoordinator(
+        journal,
+        state_root=state_root,
+        git_backend=git,
+    )
+    lifecycle = WorkspaceGitLifecycle(
+        journal,
+        state_root=state_root,
+        coordinator=coordinator,
+    )
+    space = space or tmp_path / "space"
+    space.mkdir(parents=True)
+    content.bootstrap(
+        space_id="space-1",
+        space_root=space,
+        allow_init=True,
+    )
+    target = space / "result.txt"
+    target.write_text("seed\n", encoding="utf-8")
+    git.commit_paths(space, (target,), message="seed")
+    journal.ensure_run(run_id="run-1", project_id="project-1")
+    coordinator.admit_run(
+        space_id="space-1",
+        project_id="project-1",
+        run_id="run-1",
+        task_id="run-1",
+        session_mode="single-agent",
+    )
+    target.write_text("run one\n", encoding="utf-8")
+    run_head = git.commit_paths(space, (target,), message="run one")
+    journal.append_event(
+        "run-1",
+        RunEventDraft(
+            event_id="run-1-completed",
+            event_type="run.completed",
+            payload={},
+        ),
+    )
+    task_ref = (
+        "refs/eigent/tasks/"
+        + canonical_digest({"run_id": "run-1"})[:32]
+        + "/completed"
+    )
+    return SimpleNamespace(
+        git=git,
+        lifecycle=lifecycle,
+        space=space,
+        run_head=run_head,
+        task_ref=task_ref,
+    )
+
+
+def _git(repository: Path, *args: str) -> None:
+    subprocess.run(
+        ("git", "-C", str(repository), *args),
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.parametrize("change", ["moved", "git_removed", "other_repo"])
+def test_a_run_whose_space_folder_is_gone_is_skipped_not_failed(
+    tmp_path,
+    journal,
+    change,
+):
+    run = _completed_direct_run(tmp_path, journal)
+    git, space = run.git, run.space
+    assert run.lifecycle.finalize_run("run-1").outcome == "committed_primary"
+
+    # The user moves the Space's folder away, deletes its .git, or puts
+    # another repository at its path; every later startup replays the Run.
+    space.rename(tmp_path / "space-moved")
+    if change == "git_removed":
+        (tmp_path / "space-moved").rename(space)
+        # Moved rather than deleted: Git's read-only objects resist
+        # deletion on Windows.
+        (space / ".git").rename(tmp_path / "removed-git")
+    elif change == "other_repo":
+        space.mkdir()
+        git.init_repository(space)
+        other = space / "other.txt"
+        other.write_text("other\n", encoding="utf-8")
+        git.commit_paths(space, (other,), message="other")
+    reconciliation = run.lifecycle.finalize_terminal_runs()
+
+    assert reconciliation.failed_run_ids == ()
+    assert [(f.run_id, f.outcome) for f in reconciliation.finalizations] == [
+        ("run-1", "workspace_missing")
+    ]
+    if change == "other_repo":
+        assert git.ref_oid(space, run.task_ref) is None
+
+
+def test_replay_never_writes_into_a_repository_around_the_space_folder(
+    tmp_path,
+    journal,
+):
+    outer = tmp_path / "outer"
+    run = _completed_direct_run(tmp_path, journal, space=outer / "space")
+    git, space = run.git, run.space
+    assert run.lifecycle.finalize_run("run-1").outcome == "committed_primary"
+
+    # The Space moves away, its parent becomes a repository that already
+    # holds the Run's commit, and an empty folder takes the Space's place.
+    # Git would find the parent's repository from the empty folder.
+    space.rename(tmp_path / "space-moved")
+    _git(outer, "init", "-q")
+    _git(outer, "fetch", "-q", str(tmp_path / "space-moved"), "HEAD")
+    space.mkdir()
+    assert git.probe(space).nested_in_parent
+    assert git.has_commit(outer, run.run_head)
+
+    reconciliation = run.lifecycle.finalize_terminal_runs()
+
+    assert reconciliation.failed_run_ids == ()
+    assert [(f.run_id, f.outcome) for f in reconciliation.finalizations] == [
+        ("run-1", "workspace_missing")
+    ]
+    assert git.ref_oid(outer, run.task_ref) is None
+
+
+@pytest.mark.parametrize("finalized_before", [True, False])
+@pytest.mark.parametrize("damage", ["bad_config", "locked_ref"])
+def test_a_space_repository_git_cannot_use_fails_the_run_not_skips_it(
+    tmp_path,
+    journal,
+    damage,
+    finalized_before,
+):
+    run = _completed_direct_run(tmp_path, journal)
+    git, space = run.git, run.space
+    if finalized_before:
+        assert (
+            run.lifecycle.finalize_run("run-1").outcome == "committed_primary"
+        )
+
+    # The repository is still there, but Git cannot read its config, or
+    # another Git process holds the Run's ref: that needs attention, so
+    # the Run is reported as failed rather than as a missing Space.
+    if damage == "bad_config":
+        with (space / ".git" / "config").open("a", encoding="utf-8") as fh:
+            fh.write("[bad config\n")
+    else:
+        lock = space / ".git" / f"{run.task_ref}.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("", encoding="utf-8")
+    reconciliation = run.lifecycle.finalize_terminal_runs()
+
+    assert reconciliation.failed_run_ids == ("run-1",)
+    assert reconciliation.finalizations == ()
+    record = journal.get_run_git_materialization("run-1")
+    assert record is not None
+    assert record.promoted_commit == (
+        run.run_head if finalized_before else None
+    )
+
+
+def test_first_finalization_waits_while_another_repository_is_in_place(
+    tmp_path,
+    journal,
+):
+    run = _completed_direct_run(tmp_path, journal)
+    git, space = run.git, run.space
+    project_before = journal.get_project_git_state("project-1")
+
+    # Before the Run is first finalized, another repository takes the
+    # Space's path. Its HEAD must not be saved as the Run's commit.
+    space.rename(tmp_path / "space-original")
+    space.mkdir()
+    git.init_repository(space)
+    other = space / "other.txt"
+    other.write_text("other\n", encoding="utf-8")
+    other_head = git.commit_paths(space, (other,), message="other")
+
+    waiting = run.lifecycle.finalize_run("run-1")
+
+    assert waiting.outcome == "workspace_missing"
+    assert git.ref_oid(space, run.task_ref) is None
+    record = journal.get_run_git_materialization("run-1")
+    assert record is not None and record.promoted_commit is None
+    assert journal.get_project_git_state("project-1") == project_before
+
+    # Once the Space's own repository is back, the Run finalizes at the
+    # commit it made.
+    space.rename(tmp_path / "replacement")
+    (tmp_path / "space-original").rename(space)
+    restored = run.lifecycle.finalize_run("run-1")
+
+    assert restored.outcome == "committed_primary"
+    assert restored.promoted_commit == run.run_head != other_head
+    assert git.ref_oid(space, run.task_ref) == run.run_head
+    project_after = journal.get_project_git_state("project-1")
+    assert project_after is not None
+    assert project_after.projected_head == run.run_head
 
 
 def test_timed_out_shared_checkout_run_finalizes_and_releases_its_writer(

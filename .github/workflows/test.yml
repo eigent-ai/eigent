@@ -31,9 +31,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install frontend dependencies
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -67,9 +69,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install frontend dependencies
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts
 
       - name: Run type check
         run: npm run type-check
@@ -146,12 +150,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Install frontend dependencies
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts
 
+      # Electron 42+ has no postinstall download; fetch the binary up front so a
+      # download failure shows here instead of inside the first test.
       - name: Install Electron runtime
-        run: npm rebuild electron
+        run: npx install-electron --no
 
       # The test bounds each phase itself; this only backs up a stall that
       # blocks the Node event loop. A passing run takes under a minute.
@@ -187,3 +195,41 @@ jobs:
         run: |
           cd backend
           uv run pytest tests/app -v
+
+  server-pytest:
+    name: Run Server Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    env:
+      # server/ needs Python 3.12 (pyproject requires >=3.12,<3.13).
+      UV_PYTHON: '3.12'
+      # Placeholder settings so app modules import; the tests open no
+      # database or Redis connection. Same values as eigent_server's CI.
+      database_url: sqlite:///./ci-server-tests.sqlite3
+      redis_url: redis://127.0.0.1:6379/0
+      celery_broker_url: redis://127.0.0.1:6379/0
+      celery_result_url: redis://127.0.0.1:6379/0
+      secret_key: server-test-secret
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      # test_time_friendly.py imports app.component.time_friendly, which no
+      # longer exists in server/, so it cannot be collected.
+      - name: Run server tests
+        run: >-
+          uv run pytest -q tests
+          --ignore=tests/app/component/test_time_friendly.py

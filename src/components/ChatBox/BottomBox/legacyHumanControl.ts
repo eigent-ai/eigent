@@ -65,6 +65,7 @@ const targetContextKind: Record<
   path: 'file',
   url: 'external-context',
   command: 'command',
+  action: 'external-context',
 };
 
 /**

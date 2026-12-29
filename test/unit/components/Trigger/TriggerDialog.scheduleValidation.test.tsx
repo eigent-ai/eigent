@@ -35,10 +35,17 @@ const mocks = vi.hoisted(() => ({
   proxyUpdateTrigger: vi.fn(),
   proxySaveAutomationSessionName: vi.fn(async () => undefined),
   toastError: vi.fn(),
-  createProject: vi.fn(() => 'automation-session'),
+  sessionNames: new Map<string, string>(),
+  createProject: vi.fn((name: string) => {
+    mocks.sessionNames.set('automation-session', name);
+    return 'automation-session';
+  }),
   getProjectById: vi.fn((id: string) =>
-    id === 'automation-session' ? { name: 'Automation: Weekly digest' } : null
+    mocks.sessionNames.has(id) ? { name: mocks.sessionNames.get(id) } : null
   ),
+  updateProject: vi.fn((id: string, updates: { name?: string }) => {
+    if (updates.name !== undefined) mocks.sessionNames.set(id, updates.name);
+  }),
   removeProject: vi.fn(),
 }));
 
@@ -64,6 +71,7 @@ vi.mock('@/hooks/useChatStoreAdapter', () => ({
       activeProjectId: 'project-1',
       createProject: mocks.createProject,
       getProjectById: mocks.getProjectById,
+      updateProject: mocks.updateProject,
       removeProject: mocks.removeProject,
     },
   }),
@@ -119,6 +127,7 @@ async function reviewAndCreate(user: ReturnType<typeof userEvent.setup>) {
 describe('TriggerDialog schedule time validation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.sessionNames.clear();
     mocks.proxyCreateTrigger.mockImplementation(async (data) => ({
       id: 1,
       ...data,
@@ -351,7 +360,7 @@ describe('TriggerDialog opened from a Session', () => {
     );
     expect(mocks.toastError).not.toHaveBeenCalled();
     expect(mocks.createProject).toHaveBeenCalledWith(
-      'Automation: Weekly digest',
+      'Weekly digest',
       '',
       undefined,
       undefined,
@@ -367,7 +376,7 @@ describe('TriggerDialog opened from a Session', () => {
     );
     expect(mocks.proxySaveAutomationSessionName).toHaveBeenCalledWith(
       'automation-session',
-      'Automation: Weekly digest'
+      'Weekly digest'
     );
   });
 });
@@ -375,6 +384,7 @@ describe('TriggerDialog opened from a Session', () => {
 describe('TriggerDialog when creating an Automation fails', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.sessionNames.clear();
   });
 
   function ClosableDialog() {
@@ -445,6 +455,64 @@ describe('TriggerDialog when creating an Automation fails', () => {
       expect.objectContaining({ project_id: 'automation-session' })
     );
     expect(mocks.removeProject).not.toHaveBeenCalled();
+  });
+
+  async function failThenRetryAs(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+    betweenAttempts?: () => void
+  ) {
+    mocks.proxyCreateTrigger
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(async (data) => ({ id: 4, ...data }));
+    render(<ClosableDialog />);
+
+    await reviewAndCreate(user);
+    await vi.waitFor(() =>
+      expect(mocks.proxyCreateTrigger).toHaveBeenCalledTimes(1)
+    );
+    betweenAttempts?.();
+    const nameInput = screen.getByPlaceholderText('Enter automation name');
+    await user.clear(nameInput);
+    await user.type(nameInput, name);
+    await reviewAndCreate(user);
+    await vi.waitFor(() =>
+      expect(mocks.proxySaveAutomationSessionName).toHaveBeenCalledTimes(1)
+    );
+  }
+
+  it('saves the Session under the name a retry created, not the failed one', async () => {
+    const user = userEvent.setup();
+
+    await failThenRetryAs(user, 'Monthly digest');
+
+    expect(mocks.proxyCreateTrigger).toHaveBeenCalledTimes(2);
+    expect(mocks.proxyCreateTrigger).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'Monthly digest',
+        project_id: 'automation-session',
+      })
+    );
+    expect(mocks.createProject).toHaveBeenCalledTimes(1);
+    expect(mocks.sessionNames.get('automation-session')).toBe('Monthly digest');
+    expect(mocks.proxySaveAutomationSessionName).toHaveBeenCalledWith(
+      'automation-session',
+      'Monthly digest'
+    );
+  });
+
+  it('keeps a name the Session was given between the attempts', async () => {
+    const user = userEvent.setup();
+
+    await failThenRetryAs(user, 'Monthly digest', () => {
+      mocks.sessionNames.set('automation-session', 'My digest');
+    });
+
+    expect(mocks.updateProject).not.toHaveBeenCalled();
+    expect(mocks.proxySaveAutomationSessionName).toHaveBeenCalledWith(
+      'automation-session',
+      'My digest'
+    );
   });
 });
 

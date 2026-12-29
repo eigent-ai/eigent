@@ -31,6 +31,7 @@ from app.remote_sub_agent.types import (
 logger = logging.getLogger(__name__)
 
 _DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+_CLIENT_HEADER_VALUE = "eigent"
 _DEFAULT_AGENT = ""
 _TERMINAL_SUCCESS_STATUSES = {"completed"}
 _TERMINAL_FAILURE_STATUSES = {"failed", "cancelled", "expired", "incomplete"}
@@ -318,6 +319,7 @@ class GeminiAgentsProvider:
         return {
             "Content-Type": "application/json",
             "x-goog-api-key": self.api_key,
+            "x-goog-api-client": _CLIENT_HEADER_VALUE,
         }
 
     def _raise_for_status(self, response: httpx.Response) -> None:

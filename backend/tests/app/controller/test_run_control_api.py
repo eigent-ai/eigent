@@ -37,6 +37,7 @@ from app.controller.run_controller import (
     resume_run,
     signal_run,
 )
+from app.permission_policy.runtime import approval_input_key
 from app.run_journal import RunEventDraft, SQLiteRunJournal
 from app.run_policy import ToolSafetyClass
 from app.run_runtime import RunCoordinator
@@ -374,7 +375,7 @@ async def test_lost_approval_receipt_retry_does_not_deliver_twice(tmp_path):
         assert committed["response"]["decision"] == "approved"
         assert len(journal.list_human_interaction_decisions("approval-1")) == 1
         task_lock.put_human_input.assert_awaited_once_with(
-            "worker", "approved"
+            approval_input_key("worker", "approval-1"), "approved"
         )
 
 
@@ -810,7 +811,7 @@ async def test_overlapping_retry_delivers_only_once(tmp_path, monkeypatch):
         assert committed["response"]["decision"] == "approved"
         assert len(journal.list_human_interaction_decisions("approval-1")) == 1
         task_lock.put_human_input.assert_awaited_once_with(
-            "worker", "approved"
+            approval_input_key("worker", "approval-1"), "approved"
         )
 
 
@@ -853,9 +854,16 @@ async def test_cancelled_request_still_delivers_committed_decision(
                 now=2,
             )
         task_lock = TaskLock("project-1", asyncio.Queue(), {})
-        task_lock.add_human_input_listen("worker")
+        # An Approval's decision reaches its own channel; a question's, the
+        # agent's.
+        input_key = (
+            approval_input_key("worker", "interaction-1")
+            if commit_name == "decide_approval"
+            else "worker"
+        )
+        task_lock.add_human_input_listen(input_key)
         waiters = [
-            asyncio.create_task(task_lock.get_human_input("worker"))
+            asyncio.create_task(task_lock.get_human_input(input_key))
             for _ in range(2)
         ]
         await asyncio.sleep(0)
@@ -1187,3 +1195,106 @@ async def test_run_reads_use_latest_binding_even_when_identity_is_missing(
     item, detail = await _read_model_run(journal)
     assert item["resolved_model"] == detail["resolved_model"] == expected
     assert detail["latest_attempt"]["attempt_id"] == "new-bound-attempt"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "arguments", "other_action", "other_resource"),
+    [
+        (
+            "manage_notes",
+            {"action": "append", "path": "notes.md"},
+            {"action": "replace", "path": "notes.md"},
+            {"action": "append", "path": "todo.md"},
+        ),
+        (
+            "web_actions",
+            {"action": "navigate", "url": "https://example.org/"},
+            {"action": "click", "url": "https://example.org/"},
+            {"action": "navigate", "url": "https://example.com/"},
+        ),
+    ],
+)
+async def test_space_grant_for_an_action_on_one_resource(
+    tmp_path, tool_name, arguments, other_action, other_resource
+):
+    from app.permission_policy import (
+        PermissionPolicyService,
+        PolicyEffect,
+        build_tool_action_descriptor,
+    )
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        journal.ensure_run(run_id="run-1", project_id="project-1")
+        attempt = journal.create_run_attempt(
+            "run-1",
+            request_id="initial",
+            reason="initial_execution",
+            activate=True,
+            now=1,
+        )
+        service = PermissionPolicyService(journal)
+
+        def call(number, call_arguments):
+            return build_tool_action_descriptor(
+                action_id=f"call-{number}",
+                tool_name=tool_name,
+                toolkit_name="MCP Toolkit",
+                safety_class=ToolSafetyClass.UNSAFE_WRITE,
+                arguments=call_arguments,
+                run_id="run-1",
+                attempt_id=attempt.attempt_id,
+                environment_spec_digest="e" * 64,
+                idempotency_key=None,
+                workspace_root=workspace,
+            )
+
+        asked = service.evaluate_and_request_approval(
+            call(1, arguments),
+            space_id="space-1",
+            prompt={"title": tool_name, "agent": "worker"},
+            approval_id="approval-1",
+        )
+        assert asked.approval is not None
+        with (
+            patch(
+                "app.controller.run_controller.get_default_run_journal",
+                return_value=journal,
+            ),
+            patch(
+                "app.service.task.get_task_lock_if_exists",
+                return_value=AsyncMock(),
+            ),
+        ):
+            decided = await decide_run_interaction(
+                "run-1",
+                "approval-1",
+                InteractionDecisionBody(
+                    decision_request_id="always-allow",
+                    decision={"decision": "approved", "scope": "space"},
+                    expected_version=asked.approval.version,
+                    action_digest=asked.approval.action_digest,
+                    continue_active_attempt=True,
+                ),
+            )
+        effects = [
+            service.evaluate(
+                call(number, call_arguments), space_id="space-1"
+            ).effect
+            for number, call_arguments in (
+                (2, arguments),
+                (3, other_action),
+                (4, other_resource),
+            )
+        ]
+
+    assert decided["response"]["decision"] == "approved"
+    # The same action on the same resource is allowed; changing either
+    # one asks again.
+    assert effects == [
+        PolicyEffect.ALLOW,
+        PolicyEffect.PROMPT,
+        PolicyEffect.PROMPT,
+    ]

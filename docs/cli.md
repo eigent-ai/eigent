@@ -1,0 +1,228 @@
+# The `eigent` command line
+
+`eigent` starts, follows and steers Tasks from a terminal. It works in two
+ways:
+
+| You want to                                   | Use                             | Needs                                  |
+| --------------------------------------------- | ------------------------------- | -------------------------------------- |
+| Watch or steer a Task running in the app      | `eigent follow`, `approve`, ... | The app on this machine, CLI access on |
+| Run Tasks with no app open (scripts, servers) | `eigent run`                    | A model key in Eigent's settings       |
+
+Words used here match the app: a **Space** is a folder you work in, a
+**Session** is one conversation in a Space, and a **Task** is one request and
+the work it leads to.
+
+## Install
+
+### With the desktop app
+
+The app writes a launcher to `~/.eigent/bin` every time it starts
+(`eigent` on macOS and Linux, `eigent.cmd` on Windows). Put it on your PATH
+once:
+
+```bash
+~/.eigent/bin/eigent install-path
+```
+
+On Windows:
+
+```powershell
+& "$env:USERPROFILE\.eigent\bin\eigent.cmd" install-path
+```
+
+Then open a new terminal and run `eigent --help`.
+
+`install-path` adds `~/.eigent/bin` to your user PATH on Windows. On macOS
+and Linux it links the launcher into `~/.local/bin` when that folder is on
+your PATH, and otherwise prints the line to add to your shell profile. It
+never edits your shell profile.
+
+### Without the desktop app
+
+From a checkout of this repository, with [uv](https://docs.astral.sh/uv/):
+
+```bash
+cd backend
+uv sync
+uv run python -m eigent_cli install-path
+```
+
+That writes the same launcher, pointing at this checkout.
+
+### Tab completion
+
+```bash
+eigent completion bash >> ~/.bashrc
+eigent completion zsh >> ~/.zshrc
+eigent completion fish > ~/.config/fish/completions/eigent.fish
+```
+
+## Next to the app
+
+CLI access is off by default. Turn on **Command line access** in
+**Settings > General** and restart the app. (The switch writes
+`EIGENT_CLI_ACCESS=1` to `~/.eigent/.env`; you can also set it there or in
+your environment.)
+
+![Command line access in Settings with the restart reminder](assets/cli-access.png)
+
+```bash
+eigent status                 # Is Eigent up, which Sessions need you
+eigent tasks                  # Active Tasks
+eigent follow TASK_ID         # Timeline until the Task ends
+eigent answer TASK_ID "use the docs folder"
+eigent approve TASK_ID        # Review an eligible file write
+eigent deny TASK_ID           # Reject a pending action
+eigent stop TASK_ID
+```
+
+Other programs running under your OS account can use the same CLI access.
+Leave it off when you do not need it. Restarting Eigent rotates the token.
+To limit a terminal to monitoring, set `EIGENT_CLI_SCOPES=read` in
+`~/.eigent/.env` and restart Eigent. See the
+[scope reference](../backend/README.md#command-line-client-eigent) for other options.
+
+## Permissions and protected files
+
+Each new CLI Task uses the permission mode you selected in Desktop for the
+same folder. Eigent checks the saved Space binding, folder identity and
+account that set the mode. **Full access** lets the agent perform ordinary
+actions without asking. **Read only**, **Ask me first** and **Approve
+for me** use the same rules as in Desktop. A change applies to the next
+Task. Continuing an interrupted Task preserves its original mode.
+
+For a new folder, or if Eigent cannot identify a unique matching Space, it
+asks for approval by default. A matching Read only restriction takes
+precedence. CLI Sessions keep their own history and never copy a Desktop
+account's credentials or saved approval rules.
+
+All modes apply the same protected list. File tools skip protected results in
+searches and refuse direct access, including through symlinks. CLI attachments
+and explicit shell targets are checked too. The
+[default list](../backend/app/permission_policy/protected.py) includes
+
+- Eigent settings, local credentials, CLI state, Space bindings and the Task journal
+- environment files such as `.env`, `.env.local` and `.env.production`, SSH
+  and GPG directories, private keys, shell histories, browser cookie and
+  password stores, and common password stores
+- cloud, Kubernetes, Git, Docker and package registry credentials
+
+Templates and shared defaults such as `.env.example`, `.env.development` and
+`.env.test` remain readable. A `.pem` or `.key` file is protected when it
+holds a private key, so certificates and Keynote files stay readable. Project
+files keep the same rules when a Task works in a copy under `~/.eigent`.
+
+In a shell command, Eigent checks the words that name files: paths,
+redirection targets, files that exist in the folder and credential file names
+such as `id_rsa`. Search patterns, edit text, package names, branch names and
+URLs are not file targets.
+Agent terminals filter inherited API keys, tokens, passwords and authentication
+handles. Explicitly authorized Workspace Bundle secrets remain available to
+their designated processes. These checks cover known locations and tool
+arguments. A native process running under your OS account can still access
+other data as that account. Use a separate OS account or isolated environment
+for untrusted code.
+
+## With no app open
+
+Tell Eigent which model to use, in `~/.eigent/.env` or your environment:
+
+```bash
+EIGENT_MODEL_PLATFORM=openai
+EIGENT_MODEL_TYPE=gpt-5.2
+EIGENT_MODEL_API_KEY=sk-...
+# Only for compatible or local endpoints:
+# EIGENT_MODEL_API_URL=http://localhost:11434/v1
+```
+
+Then:
+
+```bash
+eigent run "Summarise the open TODOs" --space ~/work/repo
+```
+
+`run` starts Eigent in the background if it is not running, starts a Task in
+a new Session in that folder, prints its timeline and exits when it ends.
+
+```bash
+eigent run "and now fix them" --session SESSION_ID   # Continue the Session
+eigent send SESSION_ID "one more thing"              # Queues if a Task is running
+eigent run "..." --space DIR --detach                # Start and return
+eigent resume TASK_ID                                # After an interruption
+eigent brain stop                                    # Stop the background Eigent
+```
+
+- A new Session uses one agent. Pass `--mode workforce` for a team of agents.
+- A background instance enables CLI access for its lifetime. Use
+  `eigent brain stop` when finished.
+- Command-line Sessions stay local and are absent from the Desktop Session
+  list. Their Task events and artifacts are excluded from account sync.
+  Running a Task can still send data to its configured model and tools.
+- Queued Tasks pause while CLI dispatch is disabled or when the provider,
+  model or endpoint changes. Run `eigent tasks --session SESSION_ID` to
+  see the reason. Restore the original settings to continue or use
+  `eigent stop TASK_ID --queued` to cancel. For older Tasks without saved
+  model settings, resend the same message and attachments in the same
+  Session with `--request-id TASK_ID` to confirm the current settings.
+- Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
+  uses it (with CLI access on) instead of starting a second one.
+
+### Scripts
+
+```bash
+eigent --json run "..." --space DIR > events.jsonl
+echo "exit code: $?"
+```
+
+`--json` prints one JSON object per line: first the Task that was started,
+then its events, unchanged.
+
+| Exit code | Meaning                                        |
+| --------- | ---------------------------------------------- |
+| 0         | Task completed                                 |
+| 1         | Task failed, or the command hit an error       |
+| 2         | Wrong usage                                    |
+| 3         | The Task is waiting for a person               |
+| 4         | Task stopped                                   |
+| 5         | Task reached its deadline                      |
+| 6         | Task interrupted (resume with `eigent resume`) |
+| 7         | Cannot reach or sign in to Eigent              |
+
+When a Task needs input, `run` exits with code 3 in scripts. Review
+`pending_interactions` in `eigent --json show TASK_ID` before responding.
+Check the proposed action and target. Use the interaction ID and, for
+approvals and denials, the action digest from the same request.
+
+```bash
+eigent --json show TASK_ID
+eigent answer TASK_ID "use the docs folder" --interaction QUESTION_ID
+eigent approve TASK_ID --interaction APPROVAL_ID --action-digest DIGEST
+eigent follow TASK_ID
+```
+
+The terminal can approve one routine file write inside the workspace when
+`cli_can_approve` is true. Other approvals and persistent grants require
+Desktop review. For a CLI-only Session, deny the action or stop the Task
+if that review is unavailable. A pending request never grants permission
+by itself. A conflicting recorded decision exits with code 1. Inspect the
+current Task before retrying.
+
+## Files it keeps
+
+| File                       | What                                            |
+| -------------------------- | ----------------------------------------------- |
+| `~/.eigent/bin/eigent`     | The launcher                                    |
+| `~/.eigent/.env`           | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
+| `~/.eigent/cli/token`      | Fresh token for this instance of Eigent         |
+| `~/.eigent/cli/brain.json` | Where the Eigent on this machine listens        |
+| `~/.eigent/cli/brain.log`  | Log of a background Eigent                      |
+
+## When something goes wrong
+
+| Message                                              | What to do                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------- |
+| "No running Eigent with CLI access was found"        | `eigent brain start`, or turn CLI access on in the app and restart it       |
+| "No model is configured"                             | Add the `EIGENT_MODEL_*` settings above, then `eigent brain stop` and retry |
+| "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it     |
+| "This Session was not started from the command line" | Continue that Session in the app                                            |
+| A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |

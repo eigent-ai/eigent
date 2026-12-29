@@ -19,8 +19,17 @@ import {
   ContextPanel,
   type ContextPanelHandle,
 } from '@/components/ChatBox/BottomBox/ContextPanel';
+import { listToolServers } from '@/lib/deviceSettings';
+import { useSettingsStore } from '@/store/settingsStore';
 import { useSkillsStore } from '@/store/skillsStore';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { createRef, useState } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,7 +73,7 @@ function renderPanel(
   props: Partial<React.ComponentProps<typeof ContextPanel>> = {}
 ) {
   const ref = createRef<ContextPanelHandle>();
-  const handlers = { onUpload: vi.fn(), onPickItem: vi.fn() };
+  const handlers = { onAction: vi.fn(), onPickItem: vi.fn() };
   const view = render(
     <ContextPanel
       ref={ref}
@@ -97,12 +106,14 @@ beforeEach(() => {
 });
 
 describe('ContextPanel', () => {
-  it('lists upload first, then skills, then connectors, as plain rows', async () => {
+  it('lists upload and setup actions before enabled skills and connected tools', async () => {
     renderPanel();
     await screen.findByRole('option', { name: 'Notion' });
 
     expect(optionNames()).toEqual([
       'Add files or photos',
+      'Add connectors',
+      'Add skills',
       'docx',
       'pdf',
       'Notion',
@@ -115,6 +126,18 @@ describe('ContextPanel', () => {
     ]);
     // No inline token tags or per-row "+".
     expect(screen.getByRole('listbox')).not.toHaveTextContent('#docx');
+  });
+
+  it('shows each setup action once with empty libraries', async () => {
+    useSkillsStore.setState({ skills: [] });
+    vi.mocked(listToolServers).mockResolvedValueOnce([]);
+    renderPanel();
+    await waitFor(() => expect(screen.queryByRole('group')).toBeNull());
+    expect(optionNames()).toEqual([
+      'Add files or photos',
+      'Add connectors',
+      'Add skills',
+    ]);
   });
 
   it('filters every section by the typed keyword and highlights the top match', async () => {
@@ -143,7 +166,7 @@ describe('ContextPanel', () => {
   });
 
   it('highlights nothing until the arrow keys move, so Enter can still send', async () => {
-    const { ref, onUpload } = renderPanel();
+    const { ref, onAction } = renderPanel();
     await screen.findByRole('option', { name: 'Notion' });
     act(() => {
       expect(ref.current?.pick()).toBe(false);
@@ -162,7 +185,7 @@ describe('ContextPanel', () => {
     act(() => {
       ref.current?.pick();
     });
-    expect(onUpload).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith('upload');
   });
 
   it('marks items already in the prompt and skips a disabled upload row', async () => {
@@ -183,10 +206,9 @@ describe('ContextPanel', () => {
       screen.getByRole('option', { name: 'Add files or photos' })
     ).toHaveAttribute('aria-disabled', 'true');
     act(() => ref.current?.move(1));
-    expect(screen.getByRole('option', { name: 'docx' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    expect(
+      screen.getByRole('option', { name: 'Add connectors' })
+    ).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -208,6 +230,71 @@ describe('BottomBox add-context panel', () => {
     screen.getByRole('button', { name: 'Add files, skills, or connectors' });
   const field = () => screen.getByRole('textbox');
 
+  beforeEach(() => {
+    // jsdom has no layout. Give Radix a visible anchor for hideWhenDetached.
+    const width = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(1024);
+    const height = vi
+      .spyOn(Element.prototype, 'clientHeight', 'get')
+      .mockReturnValue(768);
+    const rect = vi
+      .spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(100, 300, 600, 120));
+    return () => {
+      width.mockRestore();
+      height.mockRestore();
+      rect.mockRestore();
+    };
+  });
+
+  it.each([
+    ['docked', undefined, 'top'],
+    ['inline', undefined, 'bottom'],
+    ['docked', 'bottom', 'bottom'],
+  ] as const)(
+    'opens outside the %s composer with side override %s on the %s side',
+    async (layout, contextPanelSide, side) => {
+      const { container } = render(
+        <div className="relative overflow-hidden">
+          <BottomBox
+            layout={layout}
+            contextPanelSide={contextPanelSide}
+            state="input"
+            sessionMode="single-agent"
+            inputProps={{}}
+          />
+        </div>
+      );
+      // Only the input region ends above the footer actions.
+      const input = container.querySelector<HTMLElement>(
+        '[data-bottom-box-variant-transition]'
+      )!;
+      vi.spyOn(input, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(100, 300, 600, 92)
+      );
+      fireEvent.click(plus());
+      const list = screen.getByRole('listbox');
+      expect(container).not.toContainElement(list);
+      await waitFor(() =>
+        expect(list.closest('[data-side]')).toHaveAttribute('data-side', side)
+      );
+      if (side === 'bottom') {
+        await waitFor(() =>
+          expect(
+            list.closest('[data-radix-popper-content-wrapper]')
+          ).toHaveStyle('--radix-popper-anchor-height: 92px')
+        );
+      }
+      expect(list).toBeVisible();
+      fireEvent.pointerDown(field());
+      fireEvent.focusIn(field());
+      expect(list).toBeInTheDocument();
+      fireEvent.focusIn(document.body);
+      expect(list).not.toBeInTheDocument();
+    }
+  );
+
   it('opens one floating panel and closes it again from the + button', () => {
     render(<Composer />);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
@@ -222,6 +309,38 @@ describe('BottomBox add-context panel', () => {
 
     fireEvent.click(plus());
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['Add connectors', 'connectors'],
+    ['Add skills', 'skills'],
+  ] as const)('opens %s without editing the prompt', (label, section) => {
+    render(<Composer initial="keep my draft" />);
+    fireEvent.click(plus());
+    fireEvent.click(screen.getByRole('option', { name: label }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByTestId('prompt').textContent).toBe('keep my draft');
+    expect(useSettingsStore.getState()).toMatchObject({
+      isOpen: true,
+      activeSection: section,
+    });
+    useSettingsStore.getState().closeSettings();
+  });
+
+  it('removes only the menu search when opening setup with Enter', () => {
+    render(<Composer initial="keep my draft" />);
+    fireEvent.click(plus());
+    fireEvent.input(field(), {
+      target: { textContent: 'keep my draft add skills' },
+    });
+    expect(optionNames()).toEqual(['Add skills']);
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(screen.getByTestId('prompt').textContent).toBe('keep my draft');
+    expect(useSettingsStore.getState()).toMatchObject({
+      isOpen: true,
+      activeSection: 'skills',
+    });
+    useSettingsStore.getState().closeSettings();
   });
 
   it('uses text typed after opening as the search and replaces it with the chosen token', async () => {

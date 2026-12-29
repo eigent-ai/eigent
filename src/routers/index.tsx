@@ -83,6 +83,7 @@ const ProtectedRoute = () => {
   const {
     token,
     localProxyValue,
+    signInRejected,
     logout,
     setAuth,
     setLocalProxyValue,
@@ -105,8 +106,10 @@ const ProtectedRoute = () => {
       }
     }
 
-    // Local mode: auto-login when no token
-    if (IS_LOCAL_MODE && !token) {
+    // Local mode: auto-login when no token, unless the server just refused
+    // one. The user signs in again from the sign-in page, so a server that
+    // keeps refusing cannot cause a loop.
+    if (IS_LOCAL_MODE && !token && !signInRejected) {
       proxyFetchPost('/api/v1/user/auto-login', {})
         .then((data) => {
           if (data && data.token) {
@@ -139,6 +142,7 @@ const ProtectedRoute = () => {
   }, [
     token,
     localProxyValue,
+    signInRejected,
     logout,
     setAuth,
     setLocalProxyValue,
@@ -154,7 +158,7 @@ const ProtectedRoute = () => {
       </div>
     );
   }
-  if (state.isAuthenticated) {
+  if (state.isAuthenticated && !signInRejected) {
     return <Outlet />;
   }
 

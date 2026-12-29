@@ -399,7 +399,6 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
   const [scrollBottomInsetPx, setScrollBottomInsetPx] = useState(
     CHAT_SCROLL_BOTTOM_MIN_PX
   );
-  const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const { modelType, token, user_id } = useAuthStore();
   const authEmail = useAuthStore((s) => s.email);
   const sessionModelSelection =
@@ -1240,36 +1239,6 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
       setSearchParams(newSearchParams, { replace: true });
     }
   }, [skill_prompt, searchParams, setSearchParams, setMessage]);
-
-  // Handle scrollbar visibility on scroll
-  useEffect(() => {
-    const scrollContainer = scrollContainerRef.current;
-    if (!scrollContainer) return;
-
-    const handleScroll = () => {
-      // Add scrolling class
-      scrollContainer.classList.add('scrolling');
-
-      // Clear existing timeout
-      if (scrollTimeoutRef.current) {
-        clearTimeout(scrollTimeoutRef.current);
-      }
-
-      // Remove scrolling class after 1 second of no scrolling
-      scrollTimeoutRef.current = setTimeout(() => {
-        scrollContainer.classList.remove('scrolling');
-      }, 1000);
-    };
-
-    scrollContainer.addEventListener('scroll', handleScroll);
-
-    return () => {
-      scrollContainer.removeEventListener('scroll', handleScroll);
-      if (scrollTimeoutRef.current) {
-        clearTimeout(scrollTimeoutRef.current);
-      }
-    };
-  }, []);
 
   // Whether the timeline is scrolled up from its latest content, which offers
   // the floating scroll-to-bottom action. Content growth changes the distance

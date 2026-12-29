@@ -96,12 +96,12 @@ export function FeedbackCard({
       </div>
 
       {/* Title */}
-      <p className="w-full font-inter text-sm leading-normal font-bold text-ds-ink-default-default">
+      <p className="w-full font-text text-sm leading-normal font-bold text-ds-ink-default-default">
         {title}
       </p>
 
       {/* Content */}
-      <p className="w-full font-inter text-sm leading-normal font-medium text-ds-ink-default-default">
+      <p className="w-full font-text text-sm leading-normal font-medium text-ds-ink-default-default">
         {content}
       </p>
 

@@ -110,4 +110,45 @@ describe('SpaceSwitchDropdown', () => {
     expect(onToggle).toHaveBeenCalledOnce();
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('says version history is unavailable instead of offering to turn it on', async () => {
+    const user = userEvent.setup();
+    const onEnable = vi.fn();
+    const onSave = vi.fn();
+    render(
+      <MemoryRouter>
+        <SpaceSwitchDropdown
+          trigger={<button type="button">Current Space</button>}
+          activeSpaceId="space-1"
+          canRenameActiveSpace
+          onRenameSpace={vi.fn()}
+          savePointMenu={{
+            ...savePointMenu,
+            enabled: false,
+            unavailable: true,
+            pendingCount: 0,
+            onEnable,
+            onSave,
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Current Space' }));
+    const menu = await screen.findByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent?.trim())
+    ).toEqual(['Rename Space', 'Version history unavailable']);
+
+    await user.click(
+      within(menu).getByRole('menuitem', {
+        name: 'Version history unavailable',
+      })
+    );
+    expect(onEnable).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
 });

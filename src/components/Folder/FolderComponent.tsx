@@ -12,7 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { injectFontStyles } from '@/lib/htmlFontStyles';
+import { styleFileFragment } from '@/lib/htmlFontStyles';
 import DOMPurify from 'dompurify';
 import { useMemo } from 'react';
 
@@ -128,7 +128,7 @@ export default function FolderComponent({ selectedFile }: Props) {
     });
 
     // Inject font styles into sanitized HTML
-    return injectFontStyles(sanitized);
+    return styleFileFragment(sanitized);
   }, [selectedFile?.content]);
 
   return (

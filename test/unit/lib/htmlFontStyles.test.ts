@@ -12,8 +12,34 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { deferInlineScriptsUntilLoad } from '@/lib/htmlFontStyles';
+import {
+  deferInlineScriptsUntilLoad,
+  injectFontStyles,
+  styleFileFragment,
+} from '@/lib/htmlFontStyles';
 import { describe, expect, it } from 'vitest';
+
+describe('file preview typography', () => {
+  it('uses the live app fonts only inside the file fragment', () => {
+    const content = '<header>Report</header><pre><span>42</span></pre>';
+    const fragment = styleFileFragment(content);
+    expect(fragment).toContain('<div class="eigent-file-content">' + content);
+    expect(fragment).toContain('var(--ds-font-text,');
+    expect(fragment).toContain('var(--ds-font-code,');
+    expect(fragment).toContain(
+      '.eigent-file-content :is(code, pre, kbd, samp) *'
+    );
+    expect(fragment).not.toContain('*, *::before');
+  });
+
+  it('keeps standalone HTML reports independent of app preferences', () => {
+    const report = injectFontStyles(
+      '<html><head></head><body>Report</body></html>'
+    );
+    expect(report).toContain('<head><style data-eigent-fonts>');
+    expect(report).not.toContain('--ds-font');
+  });
+});
 
 describe('deferInlineScriptsUntilLoad', () => {
   it('keeps inline scripts after a parser-blocking external script in place', () => {

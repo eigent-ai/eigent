@@ -33,6 +33,12 @@ interface ElectronAPI {
   closeWindow: (isForceQuit?: boolean) => void;
   minimizeWindow: () => void;
   toggleMaximizeWindow: () => void;
+  setWindowChromeTheme: (
+    theme: import('@/shared/windowChrome').WindowChromeTheme
+  ) => void;
+  openWindowAppMenu: (
+    anchor: import('@/shared/windowChrome').WindowAppMenuAnchor
+  ) => void;
   isFullScreen: () => Promise<boolean>;
   selectFile: (options?: any) => Promise<{
     success: boolean;
@@ -74,6 +80,25 @@ interface ElectronAPI {
     fileName?: string;
     error?: string;
   }>;
+  /**
+   * Kind and a small thumbnail of a chat attachment, for the composer's inline
+   * chips. Only Space files and paths the user picked, dropped or pasted.
+   */
+  getAttachmentPreview?: (
+    filePath: string,
+    /** `message` asks for the larger thumbnail of a sent message. */
+    options?: { size?: 'chip' | 'message' }
+  ) => Promise<
+    | { success: true; kind: 'file' | 'directory'; thumbnail?: string }
+    | { success: false }
+  >;
+  /**
+   * The full image of a chat attachment, for the image viewer, as a data URL.
+   * Same grants as {@link getAttachmentPreview}; bounded in size.
+   */
+  getAttachmentImage?: (
+    filePath: string
+  ) => Promise<{ success: true; dataUrl: string } | { success: false }>;
   onAppCommand: (
     callback: (command: import('@/shared/appCommands').AppCommandId) => void
   ) => () => void;
@@ -89,6 +114,9 @@ interface ElectronAPI {
     callback: (
       failure: import('@/shared/subframeLoadFailure').SubframeLoadFailure
     ) => void
+  ) => () => void;
+  onPreviewGuestPointerDown: (
+    callback: (guestWebContentsId: number) => void
   ) => () => void;
   getPlatform: () => string;
   getHomeDir: () => Promise<string>;
@@ -245,15 +273,6 @@ interface ElectronAPI {
   subAgentProviderRemove: (
     request: import('@/shared/deviceSettings').SubAgentProviderLookup
   ) => Promise<void>;
-  executeCommand: (
-    command: string,
-    email: string
-  ) => Promise<{
-    success: boolean;
-    stdout?: string;
-    stderr?: string;
-    error?: string;
-  }>;
   readFile: (filePath: string) => Promise<any>;
   readFileAsDataUrl: (path: string) => Promise<string>;
   reviewListBackups: (filePaths: string[]) => Promise<
@@ -335,27 +354,31 @@ interface ElectronAPI {
   }>;
   restartApp: () => Promise<void>;
   readGlobalEnv: (key: string) => Promise<{ value: string | null }>;
-  codexSubscriptionStatus: (email: string) => Promise<{
-    connected: boolean;
-    status:
-      | 'connected'
-      | 'connected_non_refreshable'
-      | 'expired'
-      | 'revoked'
-      | 'plan_unavailable'
-      | 'quota_exceeded'
-      | 'error'
-      | 'not_connected';
-    account_label?: string | null;
-    expires_at?: string | null;
-    last_error_code?: string | null;
-  }>;
+  codexSubscriptionStatus: (
+    email: string
+  ) => Promise<import('@/types/codexSubscription').CodexSubscriptionStatus>;
+  /** Opens the ChatGPT sign-in. `add_account` asks for a fresh sign-in page. */
   codexSubscriptionLogin: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    options?: { add_account?: boolean }
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  /** Removes one saved login, or every login without an account id. */
   codexSubscriptionDisconnect: (
-    email: string
-  ) => Promise<{ success: boolean; error_code?: string; error?: string }>;
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionSetActive: (
+    email: string,
+    accountId: string
+  ) => Promise<import('@/types/codexSubscription').CodexIpcResult>;
+  codexSubscriptionModels: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexModelsResult>;
+  codexSubscriptionUsage: (
+    email: string,
+    accountId?: string
+  ) => Promise<import('@/types/codexSubscription').CodexUsageResult>;
   getProjectFolderPath: (
     email: string,
     projectId: string,

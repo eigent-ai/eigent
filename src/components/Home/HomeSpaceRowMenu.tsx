@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { SIDEBAR_ROW_ACTION_CLASS } from '@/components/Layout/AppSidebar/constants';
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '@/components/SpaceSidebar/constants';
 import { Button } from '@/components/ui/button';
 import {
@@ -112,7 +113,7 @@ export function HomeSpaceRowMenu({
             size="sm"
             buttonRadius="full"
             buttonContent="icon-only"
-            className="no-drag shrink-0"
+            className={cn('no-drag shrink-0', SIDEBAR_ROW_ACTION_CLASS)}
             aria-label={t('layout.space-more-actions', { name: spaceName })}
           >
             <DsIcon

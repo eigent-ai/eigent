@@ -1065,7 +1065,7 @@ export function WorkspaceConfigurationEditor({
               aria-label={t('layout.workspace-configuration-sections', {
                 defaultValue: 'Space settings sections',
               })}
-              className="w-full min-w-0 rounded-2xl bg-ds-neutral-default-default p-1"
+              className="w-full min-w-0 rounded-2xl bg-ds-neutral-subtle-default p-1"
             >
               <ul
                 data-workspace-settings-tab-list

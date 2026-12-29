@@ -23,6 +23,7 @@ import {
   recordUserIdentityAvailable,
   recordUserSessionCleared,
 } from '@/lib/events/appEvents';
+import { DEFAULT_CODE_FONT, DEFAULT_TEXT_FONT } from '@/lib/fontPreferences';
 import { clearAllCachedProjects } from '@/lib/projectCache';
 import {
   DEFAULT_COLOR_THEME_ID,
@@ -94,6 +95,8 @@ interface AuthState {
 
   /** Pattern behind the main workspace area (Workforce / Session). */
   workspaceMainBackground: WorkspaceMainBackground;
+  textFont: string;
+  codeFont: string;
 
   /** Role saved to the user's profile; `others` when skipped. */
   workProfile: WorkProfileId;
@@ -107,12 +110,24 @@ interface AuthState {
   // API/auth environment that issued the persisted auth state.
   authEnvironmentKey: string | null;
 
+  /**
+   * The server refused the saved token and no new sign-in has followed. Keeps
+   * the app on the sign-in page, which says why. Not persisted.
+   */
+  signInRejected: boolean;
+
   // worker list data
   workerListData: { [key: string]: Agent[] };
 
   // auth related methods
   setAuth: (auth: AuthInfo) => void;
   logout: () => void;
+  /**
+   * Sign out because the server refused `token`. Does nothing once that token
+   * is no longer the current one, so calls that fail together sign out once
+   * and a late answer cannot end a newer sign-in.
+   */
+  signOutRejectedToken: (token: string) => void;
   setLocalProxyValue: (value: string | null) => void;
 
   // set related methods
@@ -136,6 +151,8 @@ interface AuthState {
   setIsFirstLaunch: (isFirstLaunch: boolean) => void;
   setOnboardingCompleted: (completed: boolean) => void;
   setPreferredIDE: (ide: PreferredIDE) => void;
+  setTextFont: (value: string) => void;
+  setCodeFont: (value: string) => void;
   setWorkspaceMainBackground: (value: WorkspaceMainBackground) => void;
   setWorkProfile: (workProfile: WorkProfileId) => void;
 
@@ -175,6 +192,15 @@ const hydrateSpacesForUser = (userId: number | string | null | undefined) => {
   }
   useSpaceStore.getState().resetForUser(userId);
   void useSpaceStore.getState().hydrateFromServer(userId);
+};
+
+/** The account that signed out last while the app has been running. */
+let signedOutUserId: number | null = null;
+
+/** Leave the Session the previous account had open. */
+const closeActiveSession = async () => {
+  const { useProjectRuntimeStore } = await import('./projectRuntimeStore');
+  useProjectRuntimeStore.getState().setActiveProject(null);
 };
 
 const clearAuthForCurrentEnvironment = (
@@ -240,11 +266,14 @@ const authStore = create<AuthState>()(
       hasModelConfigured: false,
       preferredIDE: 'system',
       workspaceMainBackground: 'empty',
+      textFont: DEFAULT_TEXT_FONT,
+      codeFont: DEFAULT_CODE_FONT,
       workProfile: DEFAULT_WORK_PROFILE,
       initState: 'carousel',
       share_token: null,
       localProxyValue: null,
       authEnvironmentKey: getAuthEnvironmentKey(),
+      signInRejected: false,
       workerListData: {},
 
       // auth related methods
@@ -254,6 +283,12 @@ const authStore = create<AuthState>()(
         if (previousUserId != null && previousUserId !== resolvedUserId) {
           void clearAllCachedProjects(previousUserId);
         }
+        // The same account comes back to its open Session; another one must
+        // not see it.
+        if (signedOutUserId != null && signedOutUserId !== resolvedUserId) {
+          void closeActiveSession();
+        }
+        signedOutUserId = null;
         useSpaceStore.getState().resetForUser(resolvedUserId);
         set({
           token,
@@ -261,6 +296,7 @@ const authStore = create<AuthState>()(
           email,
           user_id: resolvedUserId,
           authEnvironmentKey: getAuthEnvironmentKey(),
+          signInRejected: false,
         });
         hydrateSpacesForUser(resolvedUserId);
         recordUserIdentityAvailable({ id: resolvedUserId, email, username });
@@ -273,6 +309,7 @@ const authStore = create<AuthState>()(
           // different user later doesn't see stale conversations. Fire-and-
           // forget — clearAllCachedProjects swallows its own errors.
           void clearAllCachedProjects(previousUserId);
+          signedOutUserId = previousUserId;
         }
         set({
           token: null,
@@ -285,6 +322,14 @@ const authStore = create<AuthState>()(
         });
         recordUserSessionCleared();
         useSpaceStore.getState().resetForUser(null);
+      },
+
+      signOutRejectedToken: (token) => {
+        if (!token || get().token !== token) return;
+        // Set first: once the token is gone, local mode would otherwise sign
+        // in again on its own and could repeat that forever.
+        set({ signInRejected: true });
+        get().logout();
       },
 
       // set related methods
@@ -394,6 +439,8 @@ const authStore = create<AuthState>()(
 
       setPreferredIDE: (preferredIDE) => set({ preferredIDE }),
 
+      setTextFont: (textFont) => set({ textFont }),
+      setCodeFont: (codeFont) => set({ codeFont }),
       setWorkspaceMainBackground: (workspaceMainBackground) =>
         set({ workspaceMainBackground }),
 
@@ -581,6 +628,8 @@ const authStore = create<AuthState>()(
         onboardingCompleted: state.onboardingCompleted,
         preferredIDE: state.preferredIDE,
         workspaceMainBackground: state.workspaceMainBackground,
+        textFont: state.textFont,
+        codeFont: state.codeFont,
         workProfile: state.workProfile,
         localProxyValue: state.localProxyValue,
         authEnvironmentKey: state.authEnvironmentKey,

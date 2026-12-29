@@ -491,7 +491,7 @@ export default function WorkspacePage() {
       case 'files':
         return (
           <div className={mainPanelContentClass}>
-            <Folder />
+            <Folder fullPage />
           </div>
         );
       case 'triggers':

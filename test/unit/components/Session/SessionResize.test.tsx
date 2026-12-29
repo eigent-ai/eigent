@@ -108,10 +108,12 @@ vi.mock('@/components/Session/HeaderBox', () => ({
   HeaderBox: ({
     totalTokens,
     projectName,
+    projectId,
     summary,
   }: {
     totalTokens?: number;
     projectName?: string | null;
+    projectId?: string | null;
     summary?: {
       open: boolean;
       onToggle: () => void;
@@ -123,6 +125,7 @@ vi.mock('@/components/Session/HeaderBox', () => ({
       data-testid="session-header"
       data-total-tokens={totalTokens ?? 'unset'}
       data-project-name={projectName ?? 'unset'}
+      data-project-id={projectId ?? 'unset'}
     >
       <button
         aria-label="Summary"
@@ -559,6 +562,33 @@ describe('Session preview resize', () => {
       'data-project-name',
       'Project 1'
     );
+  });
+
+  it('keeps the Automation title and Session id before the first Task, but redirects an empty draft', () => {
+    const task = mocks.chatState.tasks['task-1'];
+    mocks.chatState.tasks['task-1'] = {
+      ...task,
+      status: 'pending',
+      messages: [],
+      hasMessages: false,
+    };
+    mocks.pageState.setActiveWorkspaceTab.mockClear();
+    try {
+      mocks.projectMeta.name = 'Weekly digest';
+      const { rerender } = render(<Session />);
+      const header = screen.getByTestId('session-header');
+      expect(header).toHaveAttribute('data-project-name', 'Weekly digest');
+      expect(header).toHaveAttribute('data-project-id', 'project-1');
+      expect(mocks.pageState.setActiveWorkspaceTab).not.toHaveBeenCalled();
+
+      mocks.projectMeta.name = 'new project';
+      rerender(<Session />);
+      expect(mocks.pageState.setActiveWorkspaceTab).toHaveBeenCalledWith(
+        'workforce'
+      );
+    } finally {
+      mocks.chatState.tasks['task-1'] = task;
+    }
   });
 
   it('shows the same history title as the Session list for a default name', () => {

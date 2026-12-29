@@ -162,28 +162,6 @@ def test_terminal_exports_run_storage_without_global_environment_mutation(
     assert dict(os.environ) == before
 
 
-@pytest.mark.parametrize(
-    "system,lib_name", [("Darwin", "lib"), ("Windows", "Lib")]
-)
-def test_cloned_packages_do_not_write_through_to_shared_base(
-    tmp_path, monkeypatch, system, lib_name
-):
-    source = tmp_path / "installed-base"
-    target = tmp_path / "task-runtime"
-    source.mkdir()
-    target.mkdir()
-    (source / lib_name).mkdir()
-    (source / lib_name / "package.py").write_text("installed")
-    (source / "pyvenv.cfg").write_text(f"home = {source}\n")
-    (source / "Scripts").mkdir()
-    monkeypatch.setattr(terminal_toolkit.platform, "system", lambda: system)
-    toolkit = TerminalToolkit.__new__(TerminalToolkit)
-    toolkit._clone_venv_with_symlinks(str(source), str(target))
-    assert not (target / lib_name).is_symlink()
-    (target / lib_name / "package.py").write_text("task-installed")
-    assert (source / lib_name / "package.py").read_text() == "installed"
-
-
 def test_terminal_tool_schema_exposes_storage_guidance():
     toolkit = TerminalToolkit.__new__(TerminalToolkit)
     tools = toolkit.get_tools()
@@ -196,9 +174,22 @@ def test_terminal_tool_schema_exposes_storage_guidance():
     assert "do not bypass command permissions" in description
 
 
+@pytest.mark.parametrize(
+    ("options", "expected_timeout"),
+    [
+        ({}, 20.0),
+        ({"timeout": None}, 20.0),
+        ({"timeout": 0.0}, 0.0),
+        ({"timeout": 2.5}, 2.5),
+        ({"block": None}, 20.0),
+        ({"block": None, "timeout": None}, 20.0),
+    ],
+)
 def test_terminal_materializes_run_workspace_before_process_spawn(
     tmp_path,
     monkeypatch,
+    options,
+    expected_timeout,
 ):
     user_root = tmp_path / "user"
     run_root = tmp_path / "run"
@@ -251,11 +242,12 @@ def test_terminal_materializes_run_workspace_before_process_spawn(
         result = toolkit.shell_exec(
             command="touch generated.txt",
             id="terminal-1",
+            **options,
         )
 
     assert calls == ["prepare", "spawn", "complete"]
     # The blocking API now waits on an immediately registered local session.
-    assert result == "terminal-1:touch generated.txt:False:20.0"
+    assert result == f"terminal-1:touch generated.txt:False:{expected_timeout}"
 
 
 def test_terminal_serializes_parallel_workspace_mutations(

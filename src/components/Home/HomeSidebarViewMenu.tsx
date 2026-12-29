@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { SIDEBAR_CONTROL_STATE_CLASS } from '@/components/Layout/AppSidebar/constants';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -122,6 +123,7 @@ export function HomeSidebarViewMenu() {
               variant="ghost"
               size="xs"
               buttonContent="icon-only"
+              className={SIDEBAR_CONTROL_STATE_CLASS}
               aria-label={label}
             >
               <DsIcon icon={Ellipsis} aria-hidden />

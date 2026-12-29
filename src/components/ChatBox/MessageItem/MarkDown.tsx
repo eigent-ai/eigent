@@ -12,18 +12,35 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
 import { useHost } from '@/host';
 import { fileInfoFromPath } from '@/lib/fileInfo';
+import { toLocalPreviewUrl } from '@/lib/filePreviewLoader';
 import { isHtmlDocument } from '@/lib/htmlFontStyles';
+import {
+  absoluteLocalPath,
+  fileNameOfPath,
+  inlineCodeFilePath,
+  isImagePath,
+} from '@/lib/localImagePaths';
+import {
+  blockTextWithMathSource,
+  loadedTexRenderer,
+  loadTexRenderer,
+  markdownMathExtension,
+  mayContainMath,
+  type RenderTex,
+} from '@/lib/markdownMath';
 import { escapeHtml } from '@/lib/richText';
 import { cn } from '@/lib/utils';
+import { resolveWorkspaceFilePath } from '@/lib/workspaceRelativePath';
 import '@/style/markdown-styles.css';
 import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Tokens } from 'marked';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChatImageThumbnail } from './ChatImageThumbnail';
+import { ImageViewerDialog, type ChatImage } from './ImageViewerDialog';
 import {
   readRenderedMarkdown,
   renderedMarkdownKey,
@@ -58,6 +75,59 @@ function resolveRelativePath(basePath: string, relativePath: string): string {
   return baseParts.join('/');
 }
 
+/** Attribute text as marked wrote it: HTML-escaped and `encodeURI`-encoded. */
+function urlFromHtmlAttribute(value: string): string {
+  const unescaped = value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  try {
+    return decodeURI(unescaped);
+  } catch {
+    return unescaped;
+  }
+}
+
+/**
+ * The local file a link or image target names: an absolute path, or a path
+ * relative to `basePath` (the Space folder an Agent ran in, so `./out.png`
+ * is its file). A relative target never leaves `basePath`.
+ */
+function localPathOfTarget(target: string, basePath?: string): string | null {
+  return (
+    absoluteLocalPath(target) ??
+    (basePath ? resolveWorkspaceFilePath(basePath, target) || null : null)
+  );
+}
+
+/**
+ * A file the text names by absolute path in inline code (`/Users/me/out.png`)
+ * becomes a link to it, like a Markdown link would be. Code inside a block or
+ * an existing link stays as it is.
+ */
+function linkInlineCodeFilePaths(html: string): string {
+  if (!html.includes('<code')) return html;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  let changed = false;
+  for (const code of Array.from(template.content.querySelectorAll('code'))) {
+    if (code.closest('pre, a')) continue;
+    const filePath = inlineCodeFilePath(code.textContent ?? '');
+    if (!filePath) continue;
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', '#');
+    anchor.setAttribute('class', 'markdown-file-link');
+    anchor.setAttribute('data-file-path', filePath);
+    anchor.setAttribute('title', filePath);
+    code.replaceWith(anchor);
+    anchor.append(code);
+    changed = true;
+  }
+  return changed ? template.innerHTML : html;
+}
+
 export type MarkdownProfile = 'conversation' | 'compact' | 'document';
 
 const COLLAPSE_AFTER_LINES: Record<MarkdownProfile, number> = {
@@ -67,6 +137,8 @@ const COLLAPSE_AFTER_LINES: Record<MarkdownProfile, number> = {
 };
 
 const COPYABLE_TEXT_MIN_LENGTH = 120;
+/** Images an answer points to that show as thumbnails under it. */
+const MAX_IMAGE_PREVIEWS = 4;
 const WRAPPED_CODE_LANGUAGES = new Set([
   'text',
   'plaintext',
@@ -153,9 +225,13 @@ function codeBlockHtml(
 
 function createMarkdownParser(
   profile: MarkdownProfile,
-  labels: { code: string; copy: string; expand: string }
+  labels: { code: string; copy: string; expand: string },
+  renderTex: RenderTex | null
 ) {
   const parser = new Marked({ gfm: true, breaks: true, async: false });
+  // Math goes first so `\(` and `\[` reach KaTeX before Markdown unescapes
+  // them to plain brackets.
+  if (renderTex) parser.use(markdownMathExtension(renderTex));
   parser.use({
     renderer: {
       code(token: Tokens.Code) {
@@ -177,8 +253,10 @@ export const MarkDown = memo(
     onMarkdownRenderComplete,
     enableTypewriter = true,
     contentBasePath,
+    fileBasePath,
     profile = 'conversation',
     className,
+    showImagePreviews = false,
   }: {
     content: string;
     speed?: number;
@@ -190,9 +268,22 @@ export const MarkDown = memo(
     olPadding?: string;
     /** Base directory for resolving relative image paths (e.g. markdown file's directory). */
     contentBasePath?: string | null;
+    /**
+     * The Space folder an answer's relative file links and images point into
+     * (an Agent that ran there writes `./out.png`). Unlike `contentBasePath`,
+     * images stream through the local file protocol instead of being inlined,
+     * and a relative path never resolves above the folder.
+     */
+    fileBasePath?: string;
     /** Typography density for chat, tool-detail, and standalone document use. */
     profile?: MarkdownProfile;
     className?: string;
+    /**
+     * Show the local images the text links to or names by path as thumbnails
+     * under it (desktop only). For answers, where an agent reports the image
+     * it made by its path.
+     */
+    showImagePreviews?: boolean;
   }) => {
     const { t } = useTranslation();
     const host = useHost();
@@ -211,7 +302,8 @@ export const MarkDown = memo(
       content,
       profile,
       labels,
-      contentBasePath
+      contentBasePath,
+      fileBasePath
     );
     const [displayedContent, setDisplayedContent] = useState(
       enableTypewriter ? '' : content
@@ -219,7 +311,11 @@ export const MarkDown = memo(
     const [html, setHtml] = useState(() =>
       enableTypewriter ? '' : (readRenderedMarkdown(cacheKey) ?? '')
     );
-    const [previewImage, setPreviewImage] = useState<string | null>(null);
+    const [previewImage, setPreviewImage] = useState<ChatImage | null>(null);
+    const [imagePreviewPaths, setImagePreviewPaths] = useState<string[]>([]);
+    const [failedImagePaths, setFailedImagePaths] = useState<
+      ReadonlySet<string>
+    >(() => new Set());
     const contentRef = useRef<HTMLDivElement>(null);
     const rawCodeByElementRef = useRef(new WeakMap<Element, string>());
     const rawTextByElementRef = useRef(new WeakMap<Element, string>());
@@ -316,8 +412,16 @@ export const MarkDown = memo(
           return;
         }
 
+        // KaTeX loads the first time a reply might hold a formula; after
+        // that every parse stays synchronous.
+        let renderTex = loadedTexRenderer();
+        if (!renderTex && mayContainMath(displayedContent)) {
+          renderTex = await loadTexRenderer();
+          if (cancelled) return;
+        }
+
         // Parse markdown to HTML
-        const parser = createMarkdownParser(profile, labels);
+        const parser = createMarkdownParser(profile, labels, renderTex);
         // This parser has no async extensions. Keep the initial render in the
         // current effect tick so existing timeline and tool-detail surfaces do
         // not flash empty while waiting for an unnecessary microtask.
@@ -325,6 +429,27 @@ export const MarkDown = memo(
         if (cancelled) return;
         // Images become data URLs of files that can change, so skip those.
         let cacheable = displayedContent === content;
+
+        // Without a base path (chat answers), an image at a local path
+        // (absolute, or relative to the Space folder) streams through the
+        // app's local file protocol once the HTML is in place; the sanitizer
+        // would drop that URL from `src`.
+        if (!contentBasePath && electronAPI) {
+          const imgRegex = /<img([^>]*?)src=["']([^"']+)["']([^>]*?)>/gi;
+          for (const match of Array.from(rawHtml.matchAll(imgRegex))) {
+            const localPath = localPathOfTarget(
+              urlFromHtmlAttribute(match[2]),
+              fileBasePath
+            );
+            if (!localPath) continue;
+            rawHtml = rawHtml.replace(
+              match[0],
+              `<img${match[1]}data-local-image-path="${escapeHtml(
+                localPath
+              )}"${match[3]} class="cursor-pointer hover:opacity-90 transition-opacity" data-clickable="true" style="max-height: 320px; object-fit: contain;">`
+            );
+          }
+        }
 
         // Process images: replace relative paths with data URLs
         if (contentBasePath) {
@@ -347,7 +472,9 @@ export const MarkDown = memo(
 
             if (isRelative && contentBasePath) {
               try {
-                const resolvedPath = resolveRelativePath(contentBasePath, src);
+                const resolvedPath =
+                  absoluteLocalPath(urlFromHtmlAttribute(src)) ??
+                  resolveRelativePath(contentBasePath, src);
 
                 if (electronAPI?.readFileAsDataUrl) {
                   cacheable = false;
@@ -401,31 +528,38 @@ export const MarkDown = memo(
             href.includes('${');
           if (isExternalOrSpecial) continue;
 
-          let resolved = href;
-          if (href.startsWith('file://')) {
-            resolved = decodeURIComponent(href.replace(/^file:\/\//, ''));
-          } else {
-            const isRelative =
-              !href.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(href);
-            if (isRelative && contentBasePath) {
-              resolved = resolveRelativePath(contentBasePath, href);
-            }
-          }
+          // Marked writes the href HTML-escaped and URI-encoded; the file
+          // path is the decoded value (a folder named in Chinese stays so).
+          // An answer's relative link (`./out.png`) names a Space file.
+          const target = urlFromHtmlAttribute(href);
+          const resolved =
+            absoluteLocalPath(target) ??
+            (contentBasePath && !/^file:\/\//i.test(target)
+              ? resolveRelativePath(contentBasePath, target)
+              : localPathOfTarget(target, fileBasePath) || target);
 
           const newTag = fullTag.replace(
             /^<a/,
-            `<a data-file-path="${resolved.replace(/"/g, '&quot;')}"`
+            `<a data-file-path="${escapeHtml(resolved)}"`
           );
           rawHtml = rawHtml.replace(fullTag, newTag);
         }
 
+        rawHtml = linkInlineCodeFilePaths(rawHtml);
+
         // Sanitize HTML — explicitly allow class so syntax-highlighted code
         // blocks keep their language-* className after sanitization.
         const sanitized = DOMPurify.sanitize(rawHtml, {
+          // KaTeX's hidden MathML keeps the TeX source for screen readers.
+          ADD_TAGS: ['semantics', 'annotation'],
           ADD_ATTR: [
             'class',
+            'encoding',
+            'data-math-source',
+            'data-math-display',
             'data-clickable',
             'data-file-path',
+            'data-local-image-path',
             'data-markdown-code-copy',
             'data-markdown-code-expand',
             'data-markdown-text-copy',
@@ -449,29 +583,93 @@ export const MarkDown = memo(
       };
       // `cacheKey` covers `labels`, which is a new object every render.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [displayedContent, content, contentBasePath, electronAPI, cacheKey]);
+    }, [
+      displayedContent,
+      content,
+      contentBasePath,
+      fileBasePath,
+      electronAPI,
+      cacheKey,
+    ]);
 
     useEffect(() => {
       const root = contentRef.current;
       if (!root) return;
-      const tables = Array.from(
-        root.querySelectorAll<HTMLElement>('.markdown-table-scroll')
+      const scrollers = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          '.markdown-table-scroll, .markdown-math-scroll'
+        )
       );
       const updateOverflow = () => {
-        for (const table of tables) {
-          if (table.scrollWidth > table.clientWidth) table.tabIndex = 0;
-          else table.removeAttribute('tabindex');
+        for (const scroller of scrollers) {
+          if (scroller.scrollWidth > scroller.clientWidth)
+            scroller.tabIndex = 0;
+          else scroller.removeAttribute('tabindex');
         }
       };
       updateOverflow();
-      if (tables.length === 0 || typeof ResizeObserver === 'undefined') return;
+      if (scrollers.length === 0 || typeof ResizeObserver === 'undefined')
+        return;
       const observer = new ResizeObserver(updateOverflow);
-      for (const table of tables) {
-        observer.observe(table);
-        if (table.firstElementChild) observer.observe(table.firstElementChild);
+      for (const scroller of scrollers) {
+        observer.observe(scroller);
+        if (scroller.firstElementChild)
+          observer.observe(scroller.firstElementChild);
       }
       return () => observer.disconnect();
     }, [html]);
+
+    // Point answer images at the local file protocol (see processMarkdown).
+    useEffect(() => {
+      const root = contentRef.current;
+      if (!root) return;
+      for (const image of Array.from(
+        root.querySelectorAll<HTMLImageElement>('img[data-local-image-path]')
+      )) {
+        const localPath = image.dataset.localImagePath;
+        if (localPath && !image.getAttribute('src')) {
+          image.src = toLocalPreviewUrl(localPath);
+        }
+      }
+    }, [html]);
+
+    // Images the finished text points to (a link or an inline-code path)
+    // show as thumbnails under it, unless the text already shows them.
+    useEffect(() => {
+      const root = contentRef.current;
+      if (!showImagePreviews || !electronAPI || !root) {
+        setImagePreviewPaths([]);
+        return;
+      }
+      if (displayedContent !== content) return;
+      const shown = new Set(
+        Array.from(
+          root.querySelectorAll<HTMLImageElement>('img[data-local-image-path]')
+        ).map((image) => image.dataset.localImagePath)
+      );
+      const paths: string[] = [];
+      for (const anchor of Array.from(
+        root.querySelectorAll<HTMLElement>('a[data-file-path]')
+      )) {
+        const localPath = absoluteLocalPath(anchor.dataset.filePath ?? '');
+        if (
+          !localPath ||
+          !isImagePath(localPath) ||
+          shown.has(localPath) ||
+          paths.includes(localPath)
+        ) {
+          continue;
+        }
+        paths.push(localPath);
+        if (paths.length === MAX_IMAGE_PREVIEWS) break;
+      }
+      setImagePreviewPaths((previous) =>
+        previous.length === paths.length &&
+        previous.every((path, index) => path === paths[index])
+          ? previous
+          : paths
+      );
+    }, [content, displayedContent, electronAPI, html, showImagePreviews]);
 
     // Reuse the Monaco grammars already shipped for Source/Review. Highlight
     // only stable content so streaming responses stay cheap and responsive.
@@ -530,7 +728,8 @@ export const MarkDown = memo(
         if (block.querySelector(':scope > button[data-markdown-text-copy]')) {
           return;
         }
-        const raw = (block.innerText || block.textContent || '').trim();
+        // Formulas copy as their TeX source, not KaTeX's hidden layers.
+        const raw = blockTextWithMathSource(block).trim();
         if (raw.length < COPYABLE_TEXT_MIN_LENGTH) return;
 
         rawTextByElementRef.current.set(block, raw);
@@ -637,8 +836,17 @@ export const MarkDown = memo(
           target.tagName === 'IMG' &&
           target.getAttribute('data-clickable') === 'true'
         ) {
-          const src = (target as HTMLImageElement).src;
-          setPreviewImage(src);
+          const image = target as HTMLImageElement;
+          const localPath = image.dataset.localImagePath;
+          setPreviewImage({
+            src: image.src,
+            name:
+              (localPath ? fileNameOfPath(localPath) : '') ||
+              image.alt ||
+              fileNameOfPath(image.src.split(/[?#]/)[0]) ||
+              'image',
+            filePath: localPath,
+          });
           return;
         }
         // Local file links open the inline preview instead of navigating.
@@ -688,25 +896,44 @@ export const MarkDown = memo(
           dangerouslySetInnerHTML={{ __html: html }}
         />
 
-        {/* Image preview dialog */}
-        <Dialog
-          open={!!previewImage}
-          onOpenChange={() => setPreviewImage(null)}
-        >
-          <DialogContent
-            size="lg"
-            className="flex h-auto max-h-[95vh] w-auto max-w-[95vw] items-center justify-center p-2"
-            showCloseButton
+        {imagePreviewPaths.some((path) => !failedImagePaths.has(path)) ? (
+          <div
+            className="mt-ds-8 flex flex-wrap items-start gap-ds-8"
+            data-markdown-image-previews
           >
-            {previewImage && (
-              <img
-                src={previewImage}
-                alt="Preview"
-                className="h-auto max-h-[90vh] w-auto max-w-full rounded object-contain"
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+            {imagePreviewPaths
+              .filter((path) => !failedImagePaths.has(path))
+              .map((path) => {
+                const name = fileNameOfPath(path);
+                const src = toLocalPreviewUrl(path);
+                return (
+                  <ChatImageThumbnail
+                    key={path}
+                    src={src}
+                    name={name}
+                    size="result"
+                    onOpen={() =>
+                      setPreviewImage({ src, name, filePath: path })
+                    }
+                    // A path the agent named but did not write (or one
+                    // outside this Space) leaves no broken frame behind.
+                    onError={() =>
+                      setFailedImagePaths((previous) =>
+                        new Set(previous).add(path)
+                      )
+                    }
+                  />
+                );
+              })}
+          </div>
+        ) : null}
+
+        <ImageViewerDialog
+          image={previewImage}
+          onOpenChange={(open) => {
+            if (!open) setPreviewImage(null);
+          }}
+        />
       </>
     );
   }

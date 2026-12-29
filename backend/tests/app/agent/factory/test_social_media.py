@@ -45,7 +45,6 @@ async def test_social_media_agent_creation(sample_chat_data):
         patch(f"{mod}.LinkedInToolkit") as mock_linkedin_toolkit,
         patch(f"{mod}.RedditToolkit") as mock_reddit_toolkit,
         patch(f"{mod}.NotionMCPToolkit") as mock_notion_mcp_toolkit,
-        patch(f"{mod}.GoogleGmailMCPToolkit") as mock_gmail_toolkit,
         patch(f"{mod}.GoogleCalendarToolkit") as mock_calendar_toolkit,
         patch(f"{mod}.HumanToolkit") as mock_human_toolkit,
         patch(f"{mod}.TerminalToolkit") as mock_terminal_toolkit,
@@ -57,7 +56,6 @@ async def test_social_media_agent_creation(sample_chat_data):
         mock_linkedin_toolkit.get_can_use_tools.return_value = []
         mock_reddit_toolkit.get_can_use_tools.return_value = []
         mock_notion_mcp_toolkit.get_can_use_tools = AsyncMock(return_value=[])
-        mock_gmail_toolkit.get_can_use_tools = AsyncMock(return_value=[])
         mock_calendar_toolkit.get_can_use_tools.return_value = []
         mock_human_toolkit.get_can_use_tools.return_value = []
         mock_terminal_toolkit.return_value.get_tools.return_value = []

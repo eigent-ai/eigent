@@ -209,13 +209,20 @@ describe('PreviewPanel', () => {
     expect(screen.getByTestId('canvas-tab')).toBeInTheDocument();
   });
 
-  it('the + button adds a new chooser tab', async () => {
+  it('moves the add button to the right only while multiple tabs are open', async () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    const add = screen.getByRole('button', { name: 'New tab' });
+    expect(add).not.toHaveClass('ml-auto');
+    await user.click(add);
     expect(screen.getAllByRole('tab', { name: 'New tab' })).toHaveLength(2);
     expect(activeType()).toBe('chooser');
+    expect(add).toHaveClass('ml-auto');
+    expect(screen.getByRole('tablist')).not.toContainElement(add);
+    await user.click(screen.getAllByRole('button', { name: 'Close tab' })[1]);
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(add).not.toHaveClass('ml-auto');
   });
 
   it('drives back/forward/reload on the registered guest element', async () => {

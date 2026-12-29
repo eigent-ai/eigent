@@ -18,13 +18,7 @@ import {
   type SessionPanelRowVariant,
 } from '@/components/Session/SidePanel/sections/primitives';
 import { cn } from '@/lib/utils';
-import { motion, useReducedMotion } from 'framer-motion';
 import { type ReactNode, useState } from 'react';
-
-const CONTENT_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
-const LAYOUT_TRANSITION = {
-  layout: { duration: 0.28, ease: CONTENT_EASE },
-} as const;
 
 export type SidePanelAccordionRenderArgs = { open: boolean };
 
@@ -69,7 +63,6 @@ export function SidePanelAccordionBox({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const shouldReduceMotion = useReducedMotion();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const open = controlledOpen ?? uncontrolledOpen;
   const toggleOpen = () => {
@@ -83,14 +76,9 @@ export function SidePanelAccordionBox({
     : null;
   const stickyHeader = rowVariant === 'section';
 
+  // Only animate the collapse so sections move with Activity when Preview toggles.
   return (
-    <motion.div
-      layout={!shouldReduceMotion}
-      transition={
-        shouldReduceMotion ? { layout: { duration: 0 } } : LAYOUT_TRANSITION
-      }
-      className="z-10 flex min-w-0 shrink-0 flex-col overflow-visible"
-    >
+    <div className="z-10 flex min-w-0 shrink-0 flex-col overflow-visible">
       <div
         className={cn(
           'flex h-10 min-h-10 w-full shrink-0 items-center',
@@ -119,17 +107,7 @@ export function SidePanelAccordionBox({
 
       {isRenderProp ? (
         <SessionPanelCollapse open={dynamicBody != null}>
-          <motion.div
-            layout={!shouldReduceMotion}
-            transition={
-              shouldReduceMotion
-                ? { layout: { duration: 0 } }
-                : LAYOUT_TRANSITION
-            }
-            className={cn('w-full', contentClassName)}
-          >
-            {dynamicBody}
-          </motion.div>
+          <div className={cn('w-full', contentClassName)}>{dynamicBody}</div>
         </SessionPanelCollapse>
       ) : (
         <>
@@ -147,6 +125,6 @@ export function SidePanelAccordionBox({
           ) : null}
         </>
       )}
-    </motion.div>
+    </div>
   );
 }

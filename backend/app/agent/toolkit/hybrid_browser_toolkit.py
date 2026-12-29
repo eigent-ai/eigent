@@ -870,12 +870,40 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         await self._ws_wrapper.visit_page(sentinel_url)
         self._ws_wrapper._eigent_interim_shared_browser_primed = True
 
+    async def _open_own_browser_if_needed(self) -> None:
+        """Start Eigent's own Chrome at this toolkit's first browser action.
+
+        Without the desktop app, Eigent starts Chrome itself. It does so here
+        rather than when a Task starts, so a Task that never browses opens no
+        window, and the toolkit connects to the port Chrome really took: the
+        one asked for may be held by another program.
+        """
+
+        if self._ws_wrapper is not None or self._owned_target_url:
+            return
+        if env("EIGENT_RUNTIME", "").lower().strip() == "electron":
+            return
+        from app.utils.browser_launcher import (
+            ensure_cdp_browser_endpoint,
+            is_local_cdp_host,
+            normalize_cdp_url,
+        )
+
+        _, host, port = normalize_cdp_url(self._ws_cdp_url())
+        if not is_local_cdp_host(host):
+            return
+        endpoint = await asyncio.to_thread(ensure_cdp_browser_endpoint, port)
+        if endpoint:
+            self._ws_config["cdpUrl"] = endpoint
+
     async def _ensure_ws_wrapper(self):
         """Ensure WebSocket wrapper is initialized using connection pool."""
         logger.debug(
             f"[HybridBrowserToolkit] _ensure_ws_wrapper called for api_task_id: {getattr(self, 'api_task_id', 'NOT SET')}"
         )
         global websocket_connection_pool
+
+        await self._open_own_browser_if_needed()
 
         # Get session ID from config or use default
         session_id = self._ws_config.get("session_id", "default")

@@ -55,15 +55,54 @@ function readRecord(value: unknown): Record<string, unknown> {
 export function codexAccountMetadataFromAccessToken(token: string): {
   account_label: string | null;
   external_account_id: string | null;
+  external_user_id: string | null;
+  plan_type: string | null;
 } {
   const payload = decodeJwtPayload(token);
   const auth = readRecord(payload?.['https://api.openai.com/auth']);
   const profile = readRecord(payload?.['https://api.openai.com/profile']);
-  const email = profile.email;
-  const accountId = auth.chatgpt_account_id;
+  const text = (value: unknown) =>
+    typeof value === 'string' && value ? value : null;
   return {
-    account_label: typeof email === 'string' && email ? email : null,
+    account_label: text(profile.email),
+    external_account_id: text(auth.chatgpt_account_id),
+    external_user_id: text(auth.chatgpt_user_id) ?? text(auth.user_id),
+    plan_type: text(auth.chatgpt_plan_type),
+  };
+}
+
+/**
+ * Account details from the token response. The access token is read first;
+ * the ID token, when the response has one, fills what it leaves out.
+ */
+export function codexAccountMetadataFromTokenPayload(
+  payload: Record<string, unknown>
+): ReturnType<typeof codexAccountMetadataFromAccessToken> {
+  const fromAccess =
+    typeof payload.access_token === 'string'
+      ? codexAccountMetadataFromAccessToken(payload.access_token)
+      : null;
+  if (typeof payload.id_token !== 'string') {
+    return (
+      fromAccess ?? {
+        account_label: null,
+        external_account_id: null,
+        external_user_id: null,
+        plan_type: null,
+      }
+    );
+  }
+  const idClaims = decodeJwtPayload(payload.id_token);
+  const fromId = codexAccountMetadataFromAccessToken(payload.id_token);
+  const idEmail =
+    typeof idClaims?.email === 'string' && idClaims.email
+      ? idClaims.email
+      : null;
+  return {
+    account_label: fromAccess?.account_label ?? fromId.account_label ?? idEmail,
     external_account_id:
-      typeof accountId === 'string' && accountId ? accountId : null,
+      fromAccess?.external_account_id ?? fromId.external_account_id,
+    external_user_id: fromAccess?.external_user_id ?? fromId.external_user_id,
+    plan_type: fromAccess?.plan_type ?? fromId.plan_type,
   };
 }

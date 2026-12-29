@@ -610,8 +610,118 @@ describe('useTriggerTaskExecutor — hook behavior', () => {
     const project = useProjectStore
       .getState()
       .getProjectById('proj-placeholder');
-    expect(project?.name).toBe('Automation: Daily');
+    expect(project?.name).toBe('Daily');
     expect(project?.queuedMessages).toHaveLength(1);
+  });
+
+  it.each([
+    ['keeps a name the person edited', 'Finance digest', 'Finance digest'],
+    ['replaces the old generated name', 'Automation: Daily', 'Daily'],
+    ['names an unnamed Session after the Automation', '', 'Daily'],
+  ])(
+    'restoring a Session from history %s',
+    async (_case, savedName, expected) => {
+      const http = await import('@/api/http');
+      vi.mocked(http.proxyFetchGet).mockResolvedValueOnce({
+        project_name: savedName,
+        tasks: [{ id: 8, task_id: 'task-restored', question: 'Summarise' }],
+        last_prompt: 'Summarise',
+      });
+      const { result } = renderHook(() => useTriggerTaskExecutor());
+
+      await act(async () => {
+        await result.current.executeTask(
+          makeTask({
+            projectId: 'proj-restored',
+            triggerName: 'Daily',
+            executionId: `exec-restored-${expected}-${savedName}`,
+          })
+        );
+      });
+
+      expect(
+        useProjectStore.getState().getProjectById('proj-restored')?.name
+      ).toBe(expected);
+      useProjectStore.getState().removeProject('proj-restored');
+    }
+  );
+
+  it.each([
+    [
+      'keeps a name saved before the first run',
+      { project_name: 'Finance digest', tasks: [], last_prompt: null },
+      'Finance digest',
+    ],
+    [
+      'reads the server default name as no name',
+      {
+        project_name: 'Project proj-probe',
+        tasks: [{ id: 9, task_id: 'task-probe', question: 'Summarise' }],
+        last_prompt: 'Summarise',
+      },
+      'Daily',
+    ],
+    [
+      'reads "New project" as no name',
+      {
+        project_name: 'New Project',
+        tasks: [{ id: 9, task_id: 'task-probe', question: 'Summarise' }],
+        last_prompt: 'Summarise',
+      },
+      'Daily',
+    ],
+    [
+      'replaces the old generated name with no Task to replay',
+      { project_name: 'Automation: Daily', tasks: [], last_prompt: null },
+      'Daily',
+    ],
+  ])(
+    'restoring a Session from grouped history %s',
+    async (_case, historyProject, expected) => {
+      const http = await import('@/api/http');
+      vi.mocked(http.proxyFetchGet).mockResolvedValueOnce(historyProject);
+      const { result } = renderHook(() => useTriggerTaskExecutor());
+
+      await act(async () => {
+        await result.current.executeTask(
+          makeTask({
+            projectId: 'proj-probe',
+            triggerName: 'Daily',
+            executionId: `exec-probe-${_case}`,
+          })
+        );
+      });
+
+      const project = useProjectStore.getState().getProjectById('proj-probe');
+      expect(project?.name).toBe(expected);
+      expect(project?.queuedMessages).toHaveLength(1);
+      useProjectStore.getState().removeProject('proj-probe');
+    }
+  );
+
+  it('names a new Automation Session after the Automation, without a prefix', async () => {
+    const { result } = renderHook(() => useTriggerTaskExecutor());
+
+    await act(async () => {
+      await result.current.executeTask(
+        makeTask({
+          projectId: null,
+          triggerName: 'Weekly report',
+          executionId: 'exec-plain-name',
+        })
+      );
+    });
+
+    const project = Object.values(useProjectStore.getState().projects).find(
+      (candidate) => candidate.name === 'Weekly report'
+    );
+    expect(project).toBeDefined();
+    expect(
+      Object.values(useProjectStore.getState().projects).some((candidate) =>
+        candidate.name.startsWith('Automation:')
+      )
+    ).toBe(false);
+    if (project) useProjectStore.getState().removeProject(project.id);
   });
 
   // ╔═══════════════════════════════════════════════════════════════╗

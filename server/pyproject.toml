@@ -12,11 +12,14 @@ dependencies = [
     "click>=8.1.8",
     "fastapi>=0.115.12",
     "fastapi-babel>=1.0.0",
+    # fastapi-babel imports starlette.templating, which fails without jinja2
+    # since Starlette 1.0.
+    "jinja2>=3.1.6",
     "fastapi-pagination>=0.12.34",
     "passlib[bcrypt]>=1.7.4",
     "bcrypt==4.0.1",
     "pydantic-i18n>=0.4.5",
-    "pyjwt>=2.10.1",
+    "pyjwt>=2.15.1",
     "python-dotenv>=1.1.0",
     "sqlalchemy-utils>=0.41.2",
     "sqlmodel>=0.0.24",
@@ -26,12 +29,12 @@ dependencies = [
     "fastapi-filter>=2.0.1",
     "psycopg2-binary>=2.9.10",
     "convert-case>=1.2.3",
-    "python-multipart>=0.0.20",
+    "python-multipart>=0.0.31",
     "httpx>=0.28.1",
     "pydash>=8.0.5",
-    "requests>=2.32.4",
+    "requests>=2.33.0",
     "itsdangerous>=2.2.0",
-    "cryptography>=45.0.4",
+    "cryptography>=48.0.1",
     "sqids>=0.5.2",
     "exa-py>=1.14.16",
     "fastapi-limiter>=0.1.6,<0.2.0",
@@ -96,6 +99,14 @@ combine-as-imports = true
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[tool.uv]
+# Upper bounds that `uv lock --upgrade` must keep until the notes are resolved.
+constraint-dependencies = [
+    # 49.0.0 and later publish no macOS x86_64 wheel, so `uv sync` on an Intel
+    # Mac (start_server.sh) would need a Rust toolchain to build it.
+    "cryptography<49",
+]
 
 [tool.uv.sources]
 camel-ai = { git = "https://github.com/camel-ai/camel.git", rev = "feat-trigger" }

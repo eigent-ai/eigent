@@ -2,7 +2,7 @@
   "$description": "Reference typography seeds, generated roles, and weights. Sizes derive from the channel base at review time; CSS stores the 13px default scale.",
   "families": {
     "text": [
-      "Inter",
+      "Allo",
       "ui-sans-serif",
       "system-ui",
       "-apple-system",

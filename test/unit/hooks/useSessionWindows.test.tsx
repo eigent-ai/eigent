@@ -15,7 +15,11 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const channel = vi.hoisted(() => ({ post: vi.fn() }));
+const channel = vi.hoisted(() => ({
+  post: vi.fn(),
+  deliver: (_message: unknown) => {},
+}));
+const checkSignIn = vi.hoisted(() => vi.fn());
 const space = vi.hoisted(() => {
   type State = { projectIdIndex: Record<string, string> };
   let state: State = { projectIdIndex: {} };
@@ -36,9 +40,13 @@ const space = vi.hoisted(() => {
   };
 });
 
+vi.mock('@/api/http', () => ({ proxyFetchGet: checkSignIn }));
 vi.mock('@/lib/sessionWindows', () => ({
   listOpenSessionWindows: vi.fn().mockResolvedValue(null),
-  onSessionWindowMessage: vi.fn(() => () => undefined),
+  onSessionWindowMessage: (listener: (message: unknown) => void) => {
+    channel.deliver = listener;
+    return () => undefined;
+  },
   postSessionWindowMessage: channel.post,
 }));
 vi.mock('@/store/spaceStore', () => ({ useSpaceStore: space.store }));
@@ -108,5 +116,14 @@ describe('main window Session deletion', () => {
       spaceId: 'one',
       projectId: 'b',
     });
+  });
+});
+
+describe('a Session window whose token was refused', () => {
+  it('makes the main window check its own sign-in', () => {
+    checkSignIn.mockRejectedValue(new Error('refused'));
+    renderHook(() => useMainWindowSessionWindows());
+    act(() => channel.deliver({ type: 'sign-in-rejected' }));
+    expect(checkSignIn).toHaveBeenCalledTimes(1);
   });
 });

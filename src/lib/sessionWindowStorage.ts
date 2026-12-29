@@ -15,6 +15,7 @@
 import type { SessionWindowTarget } from '@/lib/sessionWindows';
 import { useAuthStore } from '@/store/authStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
+import { useCodexSubscriptionStore } from '@/store/codexSubscriptionStore';
 import { useGlobalStore } from '@/store/globalStore';
 import { useModelVisibilityStore } from '@/store/modelVisibilityStore';
 import { usePageTabStore } from '@/store/pageTabStore';
@@ -40,6 +41,7 @@ interface PersistedStore {
 const PERSISTED_STORES = [
   useAuthStore,
   useCloudModelStore,
+  useCodexSubscriptionStore,
   useGlobalStore,
   useModelVisibilityStore,
   usePageTabStore,

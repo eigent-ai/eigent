@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import {
   Brain,
   GitBranch,
+  Info,
   Loader2,
   Pencil,
   Pin,
@@ -44,6 +45,8 @@ export interface SpaceSwitchDropdownSavePointMenu {
   loading: boolean;
   saving: boolean;
   enabled: boolean;
+  /** Version history can't be turned on here; choosing the row says why. */
+  unavailable?: boolean;
   needsAttention: boolean;
   pendingCount: number;
   pendingTruncated: boolean;
@@ -63,6 +66,7 @@ export interface SpaceSwitchDropdownProps {
   canRenameActiveSpace: boolean;
   onRenameSpace: () => void;
   onOpenSpaceSettings?: () => void;
+  spaceSettingsShortcut?: string;
   onOpenMemorySettings?: () => void;
   /** Pin Space / Unpin Space for the active Space. */
   pinMenu?: SpaceSwitchDropdownPinMenu;
@@ -86,6 +90,7 @@ export function SpaceSwitchDropdown({
   canRenameActiveSpace,
   onRenameSpace,
   onOpenSpaceSettings,
+  spaceSettingsShortcut,
   onOpenMemorySettings,
   pinMenu,
   onDeleteSpace,
@@ -137,19 +142,6 @@ export function SpaceSwitchDropdown({
           </DropdownMenuItem>
         ) : null}
 
-        {onDeleteSpace ? (
-          <DropdownMenuItem
-            className={DESTRUCTIVE_MENU_ITEM_CLASS}
-            onSelect={() => {
-              setOpen(false);
-              onDeleteSpace();
-            }}
-          >
-            <DsIcon icon={Trash2} aria-hidden />
-            <span>{t('layout.delete-space')}</span>
-          </DropdownMenuItem>
-        ) : null}
-
         {onOpenSpaceSettings ? (
           <DropdownMenuItem
             className="gap-2"
@@ -160,9 +152,14 @@ export function SpaceSwitchDropdown({
             }}
           >
             <DsIcon icon={Settings} aria-hidden />
-            <span>
+            <span className="min-w-0 flex-1">
               {t('layout.space-settings', { defaultValue: 'Space settings' })}
             </span>
+            {spaceSettingsShortcut ? (
+              <ShortcutKeycap aria-hidden>
+                {spaceSettingsShortcut}
+              </ShortcutKeycap>
+            ) : null}
           </DropdownMenuItem>
         ) : null}
 
@@ -202,6 +199,12 @@ export function SpaceSwitchDropdown({
                 (savePointMenu.enabled && savePointMenu.pendingCount === 0)
               }
               onSelect={(event) => {
+                if (savePointMenu.unavailable) {
+                  // Nothing to wait for in the menu: the reason is a toast.
+                  setOpen(false);
+                  void savePointMenu.onEnable();
+                  return;
+                }
                 event.preventDefault();
                 if (savePointMenu.enabled) {
                   void savePointMenu.onSave();
@@ -218,6 +221,8 @@ export function SpaceSwitchDropdown({
                 />
               ) : savePointMenu.needsAttention ? (
                 <DsIcon icon={TriangleAlert} className="shrink-0" aria-hidden />
+              ) : savePointMenu.unavailable ? (
+                <DsIcon icon={Info} className="shrink-0" aria-hidden />
               ) : (
                 <DsIcon icon={Save} className="shrink-0" aria-hidden />
               )}
@@ -233,7 +238,9 @@ export function SpaceSwitchDropdown({
                             count: savePointMenu.pendingCount,
                             suffix: savePointMenu.pendingTruncated ? '+' : '',
                           })
-                        : t('layout.workspace-enable-version-history')}
+                        : savePointMenu.unavailable
+                          ? t('layout.workspace-version-unavailable')
+                          : t('layout.workspace-enable-version-history')}
               </span>
               {savePointMenu.enabled ? (
                 <ShortcutKeycap aria-hidden>
@@ -257,6 +264,22 @@ export function SpaceSwitchDropdown({
                 })}
               </DropdownMenuItem>
             ) : null}
+          </>
+        ) : null}
+
+        {onDeleteSpace ? (
+          <>
+            <DropdownMenuSeparator className="mx-2" />
+            <DropdownMenuItem
+              className={DESTRUCTIVE_MENU_ITEM_CLASS}
+              onSelect={() => {
+                setOpen(false);
+                onDeleteSpace();
+              }}
+            >
+              <DsIcon icon={Trash2} aria-hidden />
+              <span>{t('layout.delete-space')}</span>
+            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>
