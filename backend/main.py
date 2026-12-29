@@ -123,7 +123,17 @@ if os.environ.get("ENABLE_PYTHON_DEBUG") == "true":
         app_logger.error(f"Failed to start debugpy: {e}")
 
 dir = pathlib.Path(__file__).parent / "runtime"
-dir.mkdir(parents=True, exist_ok=True)
+
+
+def uses_pid_file(project_root: pathlib.Path) -> bool:
+    """Whether this backend runs from a source checkout.
+
+    The only reader of the PID file is the dev server's Ctrl-C handler in
+    vite.config.ts. The packaged macOS app must not write it: the backend sits
+    inside the signed app bundle, and any file added there breaks the
+    signature, so macOS can ask for the keychain password again.
+    """
+    return (project_root / "vite.config.ts").is_file()
 
 
 # Write PID file asynchronously
@@ -131,6 +141,7 @@ async def write_pid_file():
     r"""Write PID file asynchronously"""
     import aiofiles
 
+    dir.mkdir(parents=True, exist_ok=True)
     async with aiofiles.open(dir / "run.pid", "w") as f:
         await f.write(str(os.getpid()))
     app_logger.info(f"PID file written: {os.getpid()}")
@@ -275,8 +286,9 @@ async def _reconcile_durable_state(journal) -> None:
 async def startup_event():
     global pid_task, deferred_reconciliation
     set_main_event_loop(asyncio.get_running_loop())
-    pid_task = asyncio.create_task(write_pid_file())
-    app_logger.info("PID write task created")
+    if uses_pid_file(_project_root):
+        pid_task = asyncio.create_task(write_pid_file())
+        app_logger.info("PID write task created")
 
     from app.auth.cli_access import initialize_cli_access
     from app.run_journal.instance_lock import (

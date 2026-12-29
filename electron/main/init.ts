@@ -43,6 +43,7 @@ import {
   getCachePath,
   getPrebuiltPythonDir,
   getUvEnv,
+  getUvSyncProjectPath,
   getVenvPath,
   getVenvPythonPath,
   isBinaryExists,
@@ -513,7 +514,7 @@ export async function startBackend(
         log.info('Step 2: Syncing dependencies...');
         const syncArgs = ['sync', '--no-dev', ...proxyArgs];
         await execAsync(`${uv_path} ${syncArgs.join(' ')}`, {
-          cwd: backendPath,
+          cwd: getUvSyncProjectPath(),
           env: env,
         });
 

@@ -452,8 +452,25 @@ function ensureVenvPythonSymlink(venvPath: string): boolean {
 }
 
 /**
+ * Points a venv copied out of the app bundle at the Python in the bundle.
+ *
+ * The order matters. pyvenv.cfg says where Python is, and bin/python is a
+ * relative link that is broken after the copy. The shebang fix gives up while
+ * bin/python is broken, so it has to come last.
+ */
+function fixCopiedVenvPaths(venvPath: string): void {
+  fixPyvenvCfgPlaceholder(path.join(venvPath, 'pyvenv.cfg'));
+  ensureVenvPythonSymlink(venvPath);
+  fixVenvScriptShebangs(venvPath);
+}
+
+/**
  * Get path to prebuilt venv (if available in packaged app)
  * All platforms use prebuilt/venv directory.
+ *
+ * This fixes the venv's paths in place, inside the app bundle, which breaks
+ * the macOS signature. It is only the last resort for a failed copy to
+ * ~/.eigent, so that the app still starts.
  */
 export function getPrebuiltVenvPath(): string | null {
   if (!app.isPackaged) {
@@ -543,6 +560,38 @@ function findPythonForTerminalVenv(): string | null {
 const TERMINAL_VENV_VERSION_FILE = '.terminal_venv_version';
 const BACKEND_VENV_VERSION_FILE = '.backend_venv_version';
 
+/** What `uv sync` reads from the backend folder. */
+const UV_PROJECT_FILES = ['pyproject.toml', '.python-version', 'uv.lock'];
+
+/**
+ * The folder to run `uv sync` in for the backend's packages.
+ *
+ * `uv sync` rewrites uv.lock when it is given other package indexes, as it is
+ * in China. In a packaged app the backend folder is inside the signed bundle,
+ * where a changed file breaks the macOS signature, so uv gets a copy of the
+ * project files under ~/.eigent instead.
+ */
+export function getUvSyncProjectPath(): string {
+  const backendPath = getBackendPath();
+  if (!app.isPackaged) return backendPath;
+
+  const copiesDir = path.join(os.homedir(), '.eigent', 'cache', 'uv_sync');
+  const projectPath = path.join(copiesDir, app.getVersion());
+  // uv.lock is copied last, so it is only there once the copy is complete.
+  if (fs.existsSync(path.join(projectPath, 'uv.lock'))) return projectPath;
+
+  // Also removes the copies that earlier versions left behind.
+  fs.rmSync(copiesDir, { recursive: true, force: true });
+  fs.mkdirSync(projectPath, { recursive: true });
+  for (const file of UV_PROJECT_FILES) {
+    const source = path.join(backendPath, file);
+    if (fs.existsSync(source)) {
+      fs.copyFileSync(source, path.join(projectPath, file));
+    }
+  }
+  return projectPath;
+}
+
 let _optionalDepsSyncStarted = false;
 
 /** Background uv sync to install deps excluded from bundle (yt_dlp, etc). Does not block startup. */
@@ -562,11 +611,22 @@ function runBackgroundUvSyncForOptionalDeps(userBackendVenv: string): void {
     return;
   }
 
+  let projectPath: string;
+  try {
+    projectPath = getUvSyncProjectPath();
+  } catch (error) {
+    log.warn(`[VENV] Skipping background uv sync: ${error}`);
+    return;
+  }
+
   const prebuiltPython = getPrebuiltPythonDir();
   const uvEnv = {
     ...process.env,
     UV_PROJECT_ENVIRONMENT: userBackendVenv,
     UV_PYTHON_INSTALL_DIR: prebuiltPython || getCachePath('uv_python'),
+    // The bundled Python is the one the project asks for. If they ever differ,
+    // uv must not download another one into the app bundle.
+    UV_PYTHON_DOWNLOADS: 'never',
     UV_TOOL_DIR: getCachePath('uv_tool'),
     UV_HTTP_TIMEOUT: '300',
   } as NodeJS.ProcessEnv;
@@ -586,7 +646,7 @@ function runBackgroundUvSyncForOptionalDeps(userBackendVenv: string): void {
     '[VENV] Starting background uv sync to install optional deps (e.g. yt_dlp); app will not wait.'
   );
   const child = spawn(uvPath, syncArgs, {
-    cwd: backendPath,
+    cwd: projectPath,
     env: uvEnv,
     stdio: 'ignore',
     detached: true,
@@ -726,13 +786,7 @@ async function copyBackendVenvToUserPath(version: string): Promise<void> {
 
     await copyDirectoryTree(sourceVenvPath, userBackendVenv);
 
-    // Fix paths after copying (source venv paths don't match user venv location)
-    // - pyvenv.cfg: update home path to point to correct Python location
-    // - shebangs: update #! paths in bin/* scripts to point to correct Python
-    // - python symlink: ensure bin/python exists and points to correct Python
-    fixPyvenvCfgPlaceholder(pyvenvCfgPath);
-    fixVenvScriptShebangs(userBackendVenv);
-    ensureVenvPythonSymlink(userBackendVenv);
+    fixCopiedVenvPaths(userBackendVenv);
 
     await clearExtendedAttributes(userBackendVenv);
 
@@ -816,13 +870,7 @@ async function copyTerminalVenvToUserPath(version: string): Promise<void> {
 
     await copyDirectoryTree(prebuiltTerminalVenv, userTerminalVenv);
 
-    // Fix paths after copying (source venv paths don't match user venv location)
-    // - pyvenv.cfg: update home path to point to correct Python location
-    // - shebangs: update #! paths in bin/* scripts to point to correct Python
-    // - python symlink: ensure bin/python exists and points to correct Python
-    fixPyvenvCfgPlaceholder(path.join(userTerminalVenv, 'pyvenv.cfg'));
-    fixVenvScriptShebangs(userTerminalVenv);
-    ensureVenvPythonSymlink(userTerminalVenv);
+    fixCopiedVenvPaths(userTerminalVenv);
 
     await clearExtendedAttributes(userTerminalVenv);
 
@@ -835,6 +883,11 @@ async function copyTerminalVenvToUserPath(version: string): Promise<void> {
 
 /**
  * Get path to prebuilt terminal venv (if available in packaged app)
+ *
+ * It is the source for the copy under ~/.eigent and is never run from here, so
+ * its paths still hold placeholders. Do not fix them in place: a changed file
+ * in the app bundle breaks the macOS signature, and the keychain can then ask
+ * for the password again.
  */
 export function getPrebuiltTerminalVenvPath(): string | null {
   if (!app.isPackaged) {
@@ -846,75 +899,22 @@ export function getPrebuiltTerminalVenvPath(): string | null {
     'prebuilt',
     'terminal_venv'
   );
-  if (!fs.existsSync(prebuiltTerminalVenvPath)) {
+  const isComplete = ['pyvenv.cfg', '.packages_installed'].every((file) =>
+    fs.existsSync(path.join(prebuiltTerminalVenvPath, file))
+  );
+  if (!isComplete) return null;
+
+  // On macOS and Linux the copy gets a new link to the bundled Python.
+  // Windows has no such link, so python.exe has to be there already.
+  if (
+    process.platform === 'win32' &&
+    !fs.existsSync(getVenvPythonPath(prebuiltTerminalVenvPath))
+  ) {
+    log.warn('[VENV] Prebuilt terminal venv has no python.exe');
     return null;
   }
 
-  const pyvenvCfgPath = path.join(prebuiltTerminalVenvPath, 'pyvenv.cfg');
-  const installedMarker = path.join(
-    prebuiltTerminalVenvPath,
-    '.packages_installed'
-  );
-  if (!fs.existsSync(pyvenvCfgPath) || !fs.existsSync(installedMarker)) {
-    return null;
-  }
-
-  // Check if already fixed for this version (avoid repeated fixes)
-  const fixedMarkerPath = path.join(
-    process.resourcesPath,
-    'prebuilt',
-    '.terminal_venv_fixed'
-  );
-  const currentVersion = app.getVersion();
-  const needsFix =
-    !fs.existsSync(fixedMarkerPath) ||
-    fs.readFileSync(fixedMarkerPath, 'utf-8').trim() !== currentVersion;
-
-  if (needsFix) {
-    fixPyvenvCfgPlaceholder(pyvenvCfgPath);
-    ensureVenvPythonSymlink(prebuiltTerminalVenvPath);
-    fixVenvScriptShebangs(prebuiltTerminalVenvPath);
-    fs.writeFileSync(fixedMarkerPath, currentVersion, 'utf-8');
-  }
-
-  const pythonExePath = getVenvPythonPath(prebuiltTerminalVenvPath);
-
-  if (fs.existsSync(pythonExePath)) {
-    return prebuiltTerminalVenvPath;
-  }
-
-  // Try to fix the missing Python executable by creating a symlink to prebuilt Python
-  const prebuiltPython = findPythonForTerminalVenv();
-  if (prebuiltPython && fs.existsSync(prebuiltPython)) {
-    try {
-      const binDir = path.join(
-        prebuiltTerminalVenvPath,
-        process.platform === 'win32' ? 'Scripts' : 'bin'
-      );
-
-      if (!fs.existsSync(binDir)) {
-        fs.mkdirSync(binDir, { recursive: true });
-      }
-
-      if (fs.existsSync(pythonExePath)) {
-        fs.unlinkSync(pythonExePath);
-      }
-
-      const relativePath = path.relative(binDir, prebuiltPython);
-      fs.symlinkSync(relativePath, pythonExePath);
-      log.info(
-        `[VENV] Fixed terminal venv Python symlink: ${pythonExePath} -> ${prebuiltPython}`
-      );
-      return prebuiltTerminalVenvPath;
-    } catch (error) {
-      log.warn(`[VENV] Failed to fix terminal venv Python symlink: ${error}`);
-    }
-  }
-
-  log.warn(
-    `[VENV] Prebuilt terminal venv Python missing, falling back to user venv`
-  );
-  return null;
+  return prebuiltTerminalVenvPath;
 }
 
 /**
@@ -1176,17 +1176,10 @@ export const TERMINAL_BASE_PACKAGES = [
 /**
  * Get path to the terminal base venv.
  * This is a lightweight venv with common packages for terminal tasks,
- * separate from the backend venv.
+ * separate from the backend venv. It is always under ~/.eigent, never in the
+ * app bundle, because packages may be installed into it.
  */
 export function getTerminalVenvPath(version: string): string {
-  // First check for prebuilt terminal venv in packaged app
-  if (app.isPackaged) {
-    const prebuiltTerminalVenv = getPrebuiltTerminalVenvPath();
-    if (prebuiltTerminalVenv) {
-      return prebuiltTerminalVenv;
-    }
-  }
-
   const venvDir = path.join(
     os.homedir(),
     '.eigent',

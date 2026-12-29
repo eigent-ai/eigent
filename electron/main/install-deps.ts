@@ -21,6 +21,7 @@ import path from 'node:path';
 import {
   cleanupOldVenvs,
   ensureBackendVenvAtUserPath,
+  ensureTerminalVenvAtUserPath,
   getBackendPath,
   getBinaryPath,
   getCachePath,
@@ -598,6 +599,8 @@ function findPrebuiltPythonExecutable(): string | null {
 async function installTerminalBaseVenv(
   version: string
 ): Promise<PromiseReturnType> {
+  // Uses the prebuilt terminal venv, if there is one, instead of building it
+  await ensureTerminalVenvAtUserPath(version);
   const terminalVenvPath = getTerminalVenvPath(version);
   const pythonPath =
     process.platform === 'win32'
