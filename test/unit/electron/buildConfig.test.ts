@@ -107,6 +107,7 @@ function copyElectronSources(root: string) {
     'src/shared',
     'src/i18n/locales',
     'src/lib/workspaceRelativePath.ts',
+    'src/assets/logo/eigent.svg',
   ]) {
     cpSync(path.join(repository, dir), path.join(root, dir), {
       recursive: true,
