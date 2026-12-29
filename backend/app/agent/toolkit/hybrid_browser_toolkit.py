@@ -43,7 +43,11 @@ from app.utils.listen.toolkit_listen import auto_listen_toolkit
 logger = logging.getLogger("hybrid_browser_toolkit")
 
 _camel_browser_setup = camel_ws_wrapper.check_and_install_dependencies
+_camel_browser_dir = os.path.join(
+    os.path.dirname(camel_ws_wrapper.__file__), "ts"
+)
 _browser_setup_lock = threading.Lock()
+_browser_set_up = threading.Event()
 
 
 async def _set_up_browser_in_a_thread(ts_dir: str) -> tuple[str, str]:
@@ -57,7 +61,9 @@ async def _set_up_browser_in_a_thread(ts_dir: str) -> tuple[str, str]:
 
     def set_up() -> tuple[str, str]:
         with _browser_setup_lock:
-            return asyncio.run(_camel_browser_setup(ts_dir))
+            commands = asyncio.run(_camel_browser_setup(ts_dir))
+            _browser_set_up.set()
+            return commands
 
     return await asyncio.to_thread(set_up)
 
@@ -930,6 +936,11 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         global websocket_connection_pool
 
         await self._open_own_browser_if_needed()
+
+        if not _browser_set_up.is_set():
+            # The first setup can outlast the wait for the bring-up lock
+            # below, so finish it before any session holds that lock.
+            await _set_up_browser_in_a_thread(_camel_browser_dir)
 
         # Get session ID from config or use default
         session_id = self._ws_config.get("session_id", "default")

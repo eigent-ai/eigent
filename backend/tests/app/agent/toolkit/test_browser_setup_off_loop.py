@@ -18,11 +18,15 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
 import pytest
 
 from app.agent.toolkit import hybrid_browser_toolkit
-from app.agent.toolkit.hybrid_browser_toolkit import WebSocketBrowserWrapper
+from app.agent.toolkit.hybrid_browser_toolkit import (
+    HybridBrowserToolkit,
+    WebSocketBrowserWrapper,
+)
 
 
 class _SetupDone(Exception):
@@ -103,3 +107,50 @@ async def test_a_stopped_task_does_not_let_two_setups_overlap(setup):
     with pytest.raises(_SetupDone):
         await second
     assert setup.calls == 2 and not setup.overlapped
+
+
+@pytest.mark.asyncio
+async def test_a_second_session_outwaits_a_long_first_setup(monkeypatch):
+    """The first setup can take longer than the wait for a shared browser."""
+
+    setups: list[str] = []
+
+    async def first_one_is_slow(ts_dir: str) -> tuple[str, str]:
+        setups.append(ts_dir)
+        if len(setups) == 1:
+            time.sleep(0.6)
+        return "npm", "node"
+
+    class Pool:
+        async def get_connection(self, _session_id, _config):
+            wrapper = WebSocketBrowserWrapper({})
+            # What CAMEL does first when it starts a connection.
+            await hybrid_browser_toolkit._set_up_browser_in_a_thread(
+                wrapper.ts_dir
+            )
+            wrapper.websocket = object()
+            wrapper._eigent_interim_shared_browser_primed = True
+            return wrapper
+
+    monkeypatch.setattr(
+        hybrid_browser_toolkit, "_camel_browser_setup", first_one_is_slow
+    )
+    monkeypatch.setattr(
+        hybrid_browser_toolkit, "_browser_set_up", threading.Event()
+    )
+    monkeypatch.setattr(
+        hybrid_browser_toolkit, "websocket_connection_pool", Pool()
+    )
+    monkeypatch.setenv("BROWSER_BRINGUP_LOCK_TIMEOUT_SECONDS", "0.2")
+    sessions = [
+        HybridBrowserToolkit(
+            "project-1", cdp_url="http://browser-host:9222", session_id=name
+        )
+        for name in ("one", "two")
+    ]
+
+    await asyncio.gather(*(s._ensure_ws_wrapper() for s in sessions))
+
+    assert all(s._ws_wrapper is not None for s in sessions)
+    # Every setup is for the folder CAMEL starts its browser server from.
+    assert len(set(setups)) == 1
