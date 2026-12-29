@@ -165,7 +165,8 @@ eigent brain stop                                    # Stop the background Eigen
   model settings, resend the same message and attachments in the same
   Session with `--request-id TASK_ID` to confirm the current settings.
 - Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
-  uses it (with CLI access on) instead of starting a second one.
+  uses it (with CLI access on) instead of starting a second one. If the app
+  is still starting, `run` waits for it.
 
 ### Scripts
 
