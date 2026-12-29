@@ -618,5 +618,14 @@
   "notice-space-folder-home": "Eigent はホームフォルダで直接作業できません。",
   "notice-space-folder-app-data": "Eigent は自身のアプリデータを含むフォルダでは作業できません。",
   "notice-space-folder-description": "ホームフォルダ内のフォルダ（「書類」など）からスペースを作成してください。",
-  "model-key-needed": "このモデルのキーはこのデバイスに保存されていません。設定 > モデルでもう一度入力してください。"
+  "model-key-needed": "このモデルのキーはこのデバイスに保存されていません。設定 > モデルでもう一度入力してください。",
+  "image-copy": "画像をコピー",
+  "image-copied": "画像をコピーしました",
+  "image-copy-failed": "画像をコピーできませんでした",
+  "image-download-failed": "画像をダウンロードできませんでした",
+  "image-load-failed": "この画像を読み込めませんでした。",
+  "image-open": "{{name}} を開く",
+  "image-open-in-preview": "プレビューで開く",
+  "image-viewer-fit": "ウィンドウに合わせる",
+  "image-zoom-level": "拡大率"
 }

@@ -84,6 +84,7 @@
   "afterSign": "./config/notarize.cjs",
   "mac": {
     "icon": "build/icon.icns",
+    "minimumSystemVersion": "13.0",
     "target": ["dmg", "zip"],
     "entitlements": "entitlements.mac.plist",
     "entitlementsInherit": "entitlements.mac.plist",

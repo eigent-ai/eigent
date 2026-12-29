@@ -53,6 +53,10 @@ import {
   type NativeMenuLocale,
 } from '../../src/shared/nativeMenu';
 import {
+  isGuestWebContentsId,
+  PREVIEW_GUEST_POINTER_DOWN_CHANNEL,
+} from '../../src/shared/previewGuestPointer';
+import {
   isSubframeLoadFailure,
   SUBFRAME_LOAD_FAILED_CHANNEL,
   type SubframeLoadFailure,
@@ -154,8 +158,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('process-dropped-files', fileData),
   savePastedFile: (fileName: string, data: ArrayBuffer) =>
     ipcRenderer.invoke('save-pasted-file', fileName, data),
-  getAttachmentPreview: (filePath: string) =>
-    ipcRenderer.invoke('get-attachment-preview', filePath),
+  getAttachmentPreview: (
+    filePath: string,
+    options?: { size?: 'chip' | 'message' }
+  ) => ipcRenderer.invoke('get-attachment-preview', filePath, options),
+  getAttachmentImage: (filePath: string) =>
+    ipcRenderer.invoke('get-attachment-image', filePath),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   onAppCommand: (callback: (command: AppCommandId) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, request: unknown) => {
@@ -202,6 +210,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on(SUBFRAME_LOAD_FAILED_CHANNEL, listener);
     return () => {
       ipcRenderer.off(SUBFRAME_LOAD_FAILED_CHANNEL, listener);
+    };
+  },
+  onPreviewGuestPointerDown: (
+    callback: (guestWebContentsId: number) => void
+  ) => {
+    const listener = (_event: Electron.IpcRendererEvent, guestId: unknown) => {
+      if (isGuestWebContentsId(guestId)) callback(guestId);
+    };
+    ipcRenderer.on(PREVIEW_GUEST_POINTER_DOWN_CHANNEL, listener);
+    return () => {
+      ipcRenderer.off(PREVIEW_GUEST_POINTER_DOWN_CHANNEL, listener);
     };
   },
   setNativeMenuLocale: (locale: NativeMenuLocale) =>
@@ -299,9 +318,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('device-settings:sub-agent-save', request),
   subAgentProviderRemove: (request: SubAgentProviderLookup) =>
     ipcRenderer.invoke('device-settings:sub-agent-remove', request),
-  // command execution
-  executeCommand: (command: string, email: string) =>
-    ipcRenderer.invoke('execute-command', command, email),
   // file operations
   readFile: (filePath: string) => ipcRenderer.invoke('read-file', filePath),
   readFileAsDataUrl: (path: string) =>

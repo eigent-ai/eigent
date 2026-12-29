@@ -43,6 +43,7 @@ function fixture() {
     'package.json',
     // Local modules the config imports.
     'scripts/vite-emoji-data.ts',
+    'scripts/vite-katex-fonts.ts',
     'src/shared/emojiData.ts',
   ]) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -106,6 +107,7 @@ function copyElectronSources(root: string) {
     'src/shared',
     'src/i18n/locales',
     'src/lib/workspaceRelativePath.ts',
+    'src/assets/logo/eigent.svg',
   ]) {
     cpSync(path.join(repository, dir), path.join(root, dir), {
       recursive: true,

@@ -11,78 +11,91 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
+"""The Google search proxy sends the query as one encoded parameter."""
 
-from urllib.parse import parse_qs, quote_plus, urlparse
+import json
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+import requests
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.domains.mcp.api import proxy_controller
+from app.shared.auth.user_auth import key_must
+
+TEST_KEY = "TEST_KEY"
+TEST_CX = "TEST_CX"
 
 
-class TestGoogleSearchUrlEncoding:
-    """Tests for Google Search query URL encoding.
+@pytest.fixture
+def sent_params(monkeypatch):
+    """Run a search through the real route and return the parameters sent to Google."""
+    monkeypatch.setenv("GOOGLE_API_KEY", TEST_KEY)
+    monkeypatch.setenv("SEARCH_ENGINE_ID", TEST_CX)
+    sent = []
 
-    Validates that the query parameter is properly URL-encoded to prevent
-    broken URLs and parameter injection when queries contain special characters.
-    """
+    def fake_get(url):
+        sent.append(url)
+        reply = requests.Response()
+        reply.status_code = 200
+        reply._content = json.dumps({"items": []}).encode()
+        return reply
 
-    def _build_url(self, query: str) -> str:
-        """Replicate the URL construction logic from proxy_controller."""
-        google_api_key = "TEST_KEY"
-        search_engine_id = "TEST_CX"
-        start_page_idx = 1
-        search_language = "en"
-        num_result_pages = 10
+    monkeypatch.setattr(proxy_controller.requests, "get", fake_get)
+    app = FastAPI()
+    app.include_router(proxy_controller.router)
+    app.dependency_overrides[key_must] = lambda: SimpleNamespace(user_id=1)
 
-        return (
-            f"https://www.googleapis.com/customsearch/v1?"
-            f"key={google_api_key}&cx={search_engine_id}&q={quote_plus(query)}&start="
-            f"{start_page_idx}&lr={search_language}&num={num_result_pages}"
-        )
+    with TestClient(app) as client:
 
-    def test_simple_query_encoded_correctly(self):
-        """A simple query should pass through without issues."""
-        url = self._build_url("python tutorial")
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        assert params["q"] == ["python tutorial"]
+        def search(query: str, **params) -> dict:
+            response = client.get("/proxy/google", params={"query": query, **params})
+            assert response.status_code == 200
+            assert len(sent) == 1
+            parsed = urlparse(sent.pop())
+            assert parsed.fragment == ""
+            return parse_qs(parsed.query)
 
-    def test_special_characters_encoded(self):
-        """Queries with ampersands and equals signs must be encoded."""
-        url = self._build_url("key=value&other=test")
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        # The query should be a single value, not split into multiple params
-        assert params["q"] == ["key=value&other=test"]
-        # Verify the original params are preserved
-        assert params["key"] == ["TEST_KEY"]
-        assert params["cx"] == ["TEST_CX"]
+        yield search
 
-    def test_hash_character_encoded(self):
-        """Hash characters must not truncate the URL."""
-        url = self._build_url("C# programming")
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        assert params["q"] == ["C# programming"]
 
-    def test_unicode_characters_encoded(self):
-        """Non-ASCII characters must be properly encoded."""
-        url = self._build_url("eigent AI asistan")
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        assert params["q"] == ["eigent AI asistan"]
+@pytest.mark.parametrize(
+    "query",
+    [
+        "python tutorial",
+        "key=value&other=test",
+        "AT&T earnings",
+        "C# programming",
+        "C++ templates",
+        "eigent AI asistan",
+        "100% sure?",
+        "café",
+    ],
+)
+def test_the_query_arrives_whole(sent_params, query):
+    params = sent_params(query)
 
-    def test_plus_signs_in_query(self):
-        """Plus signs should be encoded (not treated as spaces)."""
-        url = self._build_url("C++ templates")
-        assert "C%2B%2B" in url or "C%2B%2B+templates" in url
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        assert params["q"] == ["C++ templates"]
+    assert params["q"] == [query]
+    assert params["key"] == [TEST_KEY]
+    assert params["cx"] == [TEST_CX]
+    assert params["num"] == ["10"]
 
-    def test_parameter_injection_prevented(self):
-        """A malicious query must not inject extra URL parameters."""
-        url = self._build_url("test&key=STOLEN_KEY&cx=STOLEN_CX")
-        parsed = urlparse(url)
-        params = parse_qs(parsed.query)
-        # The injected key/cx must not overwrite the real ones
-        assert params["key"] == ["TEST_KEY"]
-        assert params["cx"] == ["TEST_CX"]
-        # The malicious string should be the query value
-        assert params["q"] == ["test&key=STOLEN_KEY&cx=STOLEN_CX"]
+
+def test_a_query_cannot_add_or_replace_parameters(sent_params):
+    query = "test&key=STOLEN_KEY&cx=STOLEN_CX&searchType=image"
+
+    params = sent_params(query)
+
+    assert params["key"] == [TEST_KEY]
+    assert params["cx"] == [TEST_CX]
+    assert params["q"] == [query]
+    assert "searchType" not in params
+
+
+def test_image_search_still_adds_its_parameter(sent_params):
+    params = sent_params("cats", search_type="image")
+
+    assert params["q"] == ["cats"]
+    assert params["searchType"] == ["image"]

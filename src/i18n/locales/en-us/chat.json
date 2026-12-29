@@ -622,5 +622,14 @@
   "notice-space-folder-home": "Eigent can’t work directly in your home folder.",
   "notice-space-folder-app-data": "Eigent can’t work in a folder that holds its own app data.",
   "notice-space-folder-description": "Create a Space from a folder inside your home folder, such as Documents.",
-  "model-key-needed": "The key for this model is not saved on this device. Enter it again in Settings > Models."
+  "model-key-needed": "The key for this model is not saved on this device. Enter it again in Settings > Models.",
+  "image-copy": "Copy image",
+  "image-copied": "Image copied",
+  "image-copy-failed": "Could not copy the image",
+  "image-download-failed": "Could not download the image",
+  "image-load-failed": "This image could not be loaded.",
+  "image-open": "Open {{name}}",
+  "image-open-in-preview": "Open in preview",
+  "image-viewer-fit": "Fit to window",
+  "image-zoom-level": "Zoom level"
 }

@@ -13,6 +13,12 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { useHost } from '@/host';
+import {
+  countFileTokens,
+  fileTokenLabel,
+  isImageFileName,
+  type InlineFileKind,
+} from '@/lib/inlineFileTokens';
 import { cn } from '@/lib/utils';
 import {
   Check,
@@ -23,15 +29,33 @@ import {
   Image,
   Pencil,
 } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '../../ui/button';
 import { DsIcon } from '../../ui/ds-icon';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover';
-import { UserMessageRichContent } from './UserMessageRichContent';
+import { useInlineFileChips } from '../BottomBox/useInlineFileChips';
+import { ChatImageThumbnail } from './ChatImageThumbnail';
+import { ImageViewerDialog, type ChatImage } from './ImageViewerDialog';
+import {
+  UserMessageRichContent,
+  type UserMessageInlineFiles,
+} from './UserMessageRichContent';
 
 const COPIED_RESET_MS = 2000;
+
+/** Image thumbnails shown above the text before the rest fold into "N+". */
+const MAX_VISIBLE_THUMBNAILS = 4;
+/** File chips shown above the text before the rest fold into "N+". */
+const MAX_VISIBLE_FILE_CHIPS = 2;
 
 /** Four lines at `body-sm` line height — same tokens as `text-ds-text-base` (13px / 20px). */
 const USER_MESSAGE_COLLAPSED_MAX = 'calc(4 * var(--lineHeight-14, 20px))';
@@ -94,6 +118,44 @@ export function UserMessageCard({
   const contentId = useId();
   const hoverCloseTimerRef = useRef<number | null>(null);
   const { t, i18n } = useTranslation();
+  const getAttachmentImage: ElectronAPI['getAttachmentImage'] =
+    host?.electronAPI?.getAttachmentImage;
+  const [viewerImage, setViewerImage] = useState<ChatImage | null>(null);
+  const viewerRequestRef = useRef(0);
+
+  // Thumbnails and folder kinds come from the same main-process preview the
+  // composer uses, under the same grants (Space files, paths the user picked).
+  const localAttachments = useMemo(
+    () =>
+      (attaches ?? []).flatMap((file) =>
+        file.filePath
+          ? [{ fileName: file.fileName, filePath: file.filePath }]
+          : []
+      ),
+    [attaches]
+  );
+  const chipViews = useInlineFileChips(localAttachments, 'message');
+  const attachmentByLabel = useMemo(() => {
+    const byLabel = new Map<string, UserMessageAttachment>();
+    for (const file of attaches ?? []) {
+      const label = fileTokenLabel(file.fileName);
+      if (!byLabel.has(label)) byLabel.set(label, file);
+    }
+    return byLabel;
+  }, [attaches]);
+  // Labels the prompt names inline as `[label]`; those files are already in
+  // the sentence, so only their image thumbnails repeat above it.
+  const inlineLabels = useMemo(() => {
+    if (!attaches?.length) return new Set<string>();
+    const labels = new Set(
+      attaches.map((file) => fileTokenLabel(file.fileName))
+    );
+    return new Set(countFileTokens(content, labels).keys());
+  }, [attaches, content]);
+  const thumbnailFor = (file: UserMessageAttachment) =>
+    file.filePath
+      ? chipViews.get(fileTokenLabel(file.fileName))?.thumbnailUrl
+      : undefined;
   const date = createdAt
     ? new Date(
         typeof createdAt === 'number' && createdAt < 1e12
@@ -169,6 +231,52 @@ export function UserMessageCard({
     [ipcRenderer, t]
   );
 
+  /** Opens the viewer on the thumbnail, then swaps in the full image. */
+  const openAttachmentImage = useCallback(
+    (file: UserMessageAttachment, thumbnail: string) => {
+      const request = ++viewerRequestRef.current;
+      setViewerImage({
+        src: thumbnail,
+        name: file.fileName,
+        filePath: file.filePath,
+      });
+      if (!file.filePath || !getAttachmentImage) return;
+      void getAttachmentImage(file.filePath)
+        .then((result) => {
+          if (viewerRequestRef.current !== request || !result.success) return;
+          setViewerImage((current) =>
+            current ? { ...current, src: result.dataUrl } : current
+          );
+        })
+        .catch(() => {
+          // The thumbnail stays in the viewer.
+        });
+    },
+    [getAttachmentImage]
+  );
+
+  const inlineFiles = useMemo<UserMessageInlineFiles | undefined>(() => {
+    if (attachmentByLabel.size === 0) return undefined;
+    const kinds = new Map<string, InlineFileKind>();
+    for (const [label, file] of attachmentByLabel) {
+      kinds.set(
+        label,
+        chipViews.get(label)?.kind ??
+          (isImageFileName(file.fileName) ? 'image' : 'file')
+      );
+    }
+    return {
+      kinds,
+      onOpen: (label) => {
+        const file = attachmentByLabel.get(label);
+        if (!file?.filePath) return;
+        const thumbnail = chipViews.get(label)?.thumbnailUrl;
+        if (thumbnail) openAttachmentImage(file, thumbnail);
+        else void revealAttachment(file.filePath);
+      },
+    };
+  }, [attachmentByLabel, chipViews, openAttachmentImage, revealAttachment]);
+
   // Popover handles outside clicks; no manual listener needed
   const openRemainingPopover = () => {
     if (hoverCloseTimerRef.current) {
@@ -205,18 +313,40 @@ export function UserMessageCard({
     >
       <div className="w-full overflow-visible rounded-xl rounded-br-sm bg-ds-neutral-strong-default px-4 py-2">
         {attaches && attaches.length > 0 && (
-          <div className="relative mb-2 box-border flex w-full flex-wrap items-start gap-1">
+          <div className="relative mb-2 box-border flex w-full flex-wrap items-end gap-1">
             {(() => {
-              // Show max 2 files + count indicator
-              const maxVisibleFiles = 2;
-              const visibleFiles = attaches.slice(0, maxVisibleFiles);
-              const remainingCount =
-                attaches.length > maxVisibleFiles
-                  ? attaches.length - maxVisibleFiles
-                  : 0;
+              // Images show as thumbnails. Other files show as chips unless
+              // the prompt already names them inline as a `[label]` chip.
+              const thumbnails = attaches.filter((file) => thumbnailFor(file));
+              const chips = attaches.filter(
+                (file) =>
+                  !thumbnailFor(file) &&
+                  !inlineLabels.has(fileTokenLabel(file.fileName))
+              );
+              const visibleThumbnails = thumbnails.slice(
+                0,
+                MAX_VISIBLE_THUMBNAILS
+              );
+              const visibleFiles = chips.slice(0, MAX_VISIBLE_FILE_CHIPS);
+              const remaining = [
+                ...thumbnails.slice(MAX_VISIBLE_THUMBNAILS),
+                ...chips.slice(MAX_VISIBLE_FILE_CHIPS),
+              ];
+              const remainingCount = remaining.length;
 
               return (
                 <>
+                  {visibleThumbnails.map((file) => (
+                    <ChatImageThumbnail
+                      key={`attache-image-${file.filePath || file.fileName}`}
+                      src={thumbnailFor(file)!}
+                      name={file.fileName}
+                      size="attachment"
+                      onOpen={() =>
+                        openAttachmentImage(file, thumbnailFor(file)!)
+                      }
+                    />
+                  ))}
                   {visibleFiles.map((file) => {
                     const canReveal = Boolean(file.filePath);
                     return (
@@ -296,8 +426,9 @@ export function UserMessageCard({
                         onMouseLeave={scheduleCloseRemainingPopover}
                       >
                         <div className="scrollbar-hide flex max-h-[176px] flex-col gap-1 overflow-auto">
-                          {attaches.slice(maxVisibleFiles).map((file) => {
+                          {remaining.map((file) => {
                             const canReveal = Boolean(file.filePath);
+                            const thumbnail = thumbnailFor(file);
                             return (
                               <div
                                 key={file.filePath || file.fileName}
@@ -318,8 +449,12 @@ export function UserMessageCard({
                                   file.filePath
                                     ? (e) => {
                                         e.stopPropagation();
-                                        void revealAttachment(file.filePath!);
                                         setIsRemainingOpen(false);
+                                        if (thumbnail) {
+                                          openAttachmentImage(file, thumbnail);
+                                        } else {
+                                          void revealAttachment(file.filePath!);
+                                        }
                                       }
                                     : undefined
                                 }
@@ -351,7 +486,11 @@ export function UserMessageCard({
             }
             className={cn('relative', !expanded && 'overflow-hidden')}
           >
-            <UserMessageRichContent content={content} variant="card" />
+            <UserMessageRichContent
+              content={content}
+              variant="card"
+              files={inlineFiles}
+            />
             {canClamp && !expanded && (
               <div
                 className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-14 bg-ds-neutral-strong-default"
@@ -437,6 +576,15 @@ export function UserMessageCard({
           ) : null}
         </div>
       </div>
+      <ImageViewerDialog
+        image={viewerImage}
+        onOpenChange={(open) => {
+          if (!open) {
+            viewerRequestRef.current += 1;
+            setViewerImage(null);
+          }
+        }}
+      />
     </div>
   );
 }

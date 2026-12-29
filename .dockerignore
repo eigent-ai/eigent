@@ -44,8 +44,11 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Local env (the image must not bake host secrets).
+# Local env (the image must not bake host secrets). The patterns match from the
+# context root only, so server/.env (secret_key, database password) needs its
+# own line. Compose passes its values at run time through env_file.
 .env
+server/.env
 .env.local
 .env.development.local
 .env.test.local

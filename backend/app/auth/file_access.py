@@ -169,6 +169,7 @@ async def require_file_stream_access(
     """Require a grant for exactly this file root on Desktop.
 
     A Brain without the Desktop boundary keeps its router-level auth alone.
+    With an access token, brain_access.py accepts the grant in its place.
     """
 
     if not desktop_control_configured(request):

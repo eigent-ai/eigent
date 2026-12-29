@@ -30,6 +30,7 @@ export interface PreviewWebviewElement extends HTMLElement {
   goForward?: () => void;
   reload?: () => void;
   stop?: () => void;
+  getWebContentsId?: () => number;
 }
 
 /**

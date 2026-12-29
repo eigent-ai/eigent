@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
   };
 });
 
+vi.mock('@/api/http', () => ({ proxyFetchGet: vi.fn() }));
 vi.mock('@/lib/sessionWindows', () => ({
   listOpenSessionWindows: vi.fn().mockResolvedValue(null),
   onSessionWindowMessage: (listener: (message: unknown) => void) => {

@@ -22,6 +22,8 @@ src/components/ui/colorPicker.tsx
 #
 # Electron shell surfaces use fixed native colors in preload HTML and BrowserWindow options.
 electron/main/index.ts
+# The sign-in callback page opens in the user's browser, where app tokens are not loaded.
+electron/main/authCallbackPage.ts
 electron/main/fileReader.ts
 electron/preload/index.ts
 #

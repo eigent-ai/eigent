@@ -622,5 +622,14 @@
   "notice-space-folder-home": "Eigent kann nicht direkt in deinem Benutzerordner arbeiten.",
   "notice-space-folder-app-data": "Eigent kann nicht in einem Ordner arbeiten, der seine eigenen App-Daten enthält.",
   "notice-space-folder-description": "Erstelle einen Bereich aus einem Ordner in deinem Benutzerordner, zum Beispiel Dokumente.",
-  "model-key-needed": "Der Schlüssel für dieses Modell ist nicht auf diesem Gerät gespeichert. Geben Sie ihn unter Einstellungen > Modelle erneut ein."
+  "model-key-needed": "Der Schlüssel für dieses Modell ist nicht auf diesem Gerät gespeichert. Geben Sie ihn unter Einstellungen > Modelle erneut ein.",
+  "image-copy": "Bild kopieren",
+  "image-copied": "Bild kopiert",
+  "image-copy-failed": "Das Bild konnte nicht kopiert werden",
+  "image-download-failed": "Das Bild konnte nicht heruntergeladen werden",
+  "image-load-failed": "Dieses Bild konnte nicht geladen werden.",
+  "image-open": "{{name}} öffnen",
+  "image-open-in-preview": "In der Vorschau öffnen",
+  "image-viewer-fit": "An Fenster anpassen",
+  "image-zoom-level": "Zoomstufe"
 }
