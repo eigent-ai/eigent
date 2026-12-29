@@ -99,11 +99,16 @@ jobs:
         with:
           version: '0.9.26'
 
+      # Keep in sync with BUN_VERSION in scripts/preinstall-deps.js
       - name: Install bun
-        run: npm install -g bun
+        run: npm install -g bun@1.4.5
 
       - name: Install Dependencies
         run: npm ci
+
+      # Electron 42 and later no longer download their binary during install
+      - name: Install Electron binary
+        run: npx install-electron --no
 
       # Verify Electron installation on macOS
       - name: Verify Electron Installation (macOS)
@@ -326,6 +331,23 @@ jobs:
           else
             find temp-linux-x64 \( -name "*.AppImage" -o -name "latest*.yml" \) -exec mv {} release/linux-x64/ \; || true
           fi
+
+      # Electron 44 and later need macOS 13 (Darwin 22); keep in step with
+      # mac.minimumSystemVersion in electron-builder.json. The app's updater
+      # compares minimumSystemVersion with os.release(), which is the Darwin
+      # version, so Macs on macOS 11 or 12 keep their working version instead
+      # of installing one that will not open.
+      - name: Set the minimum macOS version in the update manifests
+        shell: bash
+        run: |
+          for manifest in release/mac-arm64/latest*.yml release/mac-intel/latest*.yml; do
+            [ -f "$manifest" ] || continue
+            sed -i '/^minimumSystemVersion:/d' "$manifest"
+            [ -z "$(tail -c1 "$manifest")" ] || echo >> "$manifest"
+            echo 'minimumSystemVersion: 22.0.0' >> "$manifest"
+            echo "== $manifest"
+            cat "$manifest"
+          done
 
       # Create GitHub Release
       - name: Prepare GitHub Release assets

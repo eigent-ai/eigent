@@ -1687,5 +1687,6 @@
   "workspace-version-unavailable-nested": "この Space のフォルダは別の Git リポジトリ内にあるため、バージョン履歴は利用できません。",
   "log-in-to-your-account": "アカウントにログイン",
   "continue-in-browser": "ブラウザで続ける",
-  "redirecting-to-login": "リダイレクト中…"
+  "redirecting-to-login": "リダイレクト中…",
+  "login-no-longer-valid": "ログインが無効になりました。続けるには、もう一度ログインしてください。"
 }

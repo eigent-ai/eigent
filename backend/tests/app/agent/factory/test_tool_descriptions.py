@@ -16,7 +16,7 @@ import asyncio
 import importlib
 import inspect
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -422,13 +422,6 @@ async def test_default_workforce_worker_tools_have_descriptions(
     monkeypatch.setattr(
         module, "get_working_directory", lambda options: str(tmp_path)
     )
-    if module_name == "app.agent.factory.document":
-        monkeypatch.setattr(
-            module.GoogleDriveMCPToolkit,
-            "get_can_use_tools",
-            AsyncMock(return_value=[]),
-        )
-
     result = getattr(module, factory_name)(options, hands=None)
     if inspect.isawaitable(result):
         await result

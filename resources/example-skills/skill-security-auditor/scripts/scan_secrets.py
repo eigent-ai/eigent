@@ -121,6 +121,11 @@ def is_false_positive(line: str) -> bool:
     return any(indicator in lower for indicator in FALSE_POSITIVE_INDICATORS)
 
 
+def redact(value: str) -> str:
+    """Return the first 4 characters of value and its length."""
+    return f"{value[:4]}... ({len(value)} characters)"
+
+
 def scan_file(filepath: Path, root: Path, include_tests: bool = False) -> list:
     """Scan a single file for hardcoded secrets.
 
@@ -154,12 +159,12 @@ def scan_file(filepath: Path, root: Path, include_tests: bool = False) -> list:
             continue
 
         for label, pattern in PATTERNS:
-            if re.search(pattern, line):
+            for match in re.finditer(pattern, line):
                 findings.append({
                     "type": label,
                     "file": str(filepath),
                     "line": line_num,
-                    "snippet": line.strip()[:120],
+                    "snippet": redact(match.group(0)),
                 })
 
     return findings

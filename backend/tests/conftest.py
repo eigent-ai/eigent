@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.auth import cli_access, local_control
+from app.auth import brain_access, brain_auth, cli_access, local_control
 
 # Load environment variables
 load_dotenv()
@@ -42,6 +42,9 @@ def reset_local_control_process_boundary(monkeypatch):
         local_control._CAPABILITY_UNSET,
     )
     monkeypatch.setattr(cli_access, "_process_cli_token", None)
+    monkeypatch.setattr(brain_access, "_process_brain_access", None)
+    monkeypatch.setattr(brain_auth, "_auth_provider", brain_auth.NoneAuth())
+    monkeypatch.delenv(brain_access.BRAIN_ACCESS_TOKEN_ENV, raising=False)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

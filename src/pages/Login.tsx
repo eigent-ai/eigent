@@ -49,6 +49,7 @@ export default function Login() {
     setLocalProxyValue,
     setInitState,
     setIsFirstLaunch,
+    signInRejected,
   } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
@@ -386,6 +387,11 @@ export default function Login() {
   };
 
   const handleLogin = IS_LOCAL_MODE ? handleAutoLogin : handleExternalLogin;
+  const alertMessage =
+    generalError ||
+    (signInRejected && loginState === 'idle'
+      ? t('layout.login-no-longer-valid')
+      : '');
   const browserLabel = t('layout.continue-in-browser');
   const loginLabel = {
     idle: IS_LOCAL_MODE
@@ -466,12 +472,12 @@ export default function Login() {
               {loginState === 'retry' && <DsIcon icon={ExternalLink} />}
               <span aria-live="polite">{loginLabel}</span>
             </Button>
-            {generalError && (
+            {alertMessage && (
               <p
                 role="alert"
                 className="m-0 text-ds-text-base break-words text-ds-text-status-error-strong-default"
               >
-                {generalError}
+                {alertMessage}
               </p>
             )}
           </div>

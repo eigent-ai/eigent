@@ -38,6 +38,17 @@ dev = [
     "pytest-asyncio>=1.1.0",
 ]
 
+[tool.uv]
+# Upper bounds that `uv lock --upgrade` must keep until the notes are resolved.
+constraint-dependencies = [
+    # 49.0.0 and later publish no macOS x86_64 wheel. The Intel Mac app runs
+    # `uv sync` on the user's machine, so a newer version would need Rust there.
+    "cryptography<49",
+    # 0.137 and later nest app.routes; app/auth/cli_background.py walks it as a
+    # flat list, so every eigent CLI request would get a 403.
+    "fastapi<0.137",
+]
+
 [tool.ruff]
 line-length = 79
 target-version = "py311"
