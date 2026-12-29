@@ -644,6 +644,70 @@ describe('ChatBox timeline modes', () => {
     expect(group()).not.toHaveTextContent('private');
   });
 
+  it('keeps Python runs apart from the commands around them', () => {
+    const command = (id: string, runSequence: number, input: string) =>
+      normalToolActivity({
+        id,
+        runSequence,
+        status: 'completed',
+        toolkitName: 'Terminal Toolkit',
+        methodName: 'shell_exec',
+        title: 'Ran command',
+        input: `Command: ${input}`,
+      });
+    const work = [
+      command('list', 1, 'ls'),
+      command('where', 2, 'pwd'),
+      command('python-1', 3, 'python3 -c "print(1)"'),
+      command('python-2', 4, "python3 - <<'PY'\nprint(2)\nPY"),
+      command('list-again', 5, 'ls -la'),
+      runningRunStatus(6),
+    ];
+    usePageTabStore.setState({ narrativeInformationDensity: 'compact' });
+    const { container } = render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns(work)}
+        sessionMode={SessionMode.SINGLE_AGENT}
+      />
+    );
+
+    expect(
+      [...container.querySelectorAll('[data-narrative-segment-trigger]')].map(
+        (node) => node.textContent?.trim()
+      )
+    ).toEqual(['Ran a command · 2 events', 'Ran Python · 2 events']);
+  });
+
+  it('shows code in Dev mode as plain text', () => {
+    const script = "python3 - <<'PY'\n# Not a heading\n    print(1)\nPY";
+    const { container } = render(
+      <TimelineModeRenderer
+        detailLevel="trajectory"
+        runs={composeTimelineRuns([
+          normalToolActivity({
+            id: 'python',
+            runSequence: 1,
+            status: 'completed',
+            toolkitName: 'Terminal Toolkit',
+            methodName: 'shell_exec',
+            title: 'Ran command',
+            input: `Command: ${script}`,
+            output: '1\n\n    2\n',
+          }),
+        ])}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Ran command/ }));
+
+    expect(container.querySelector('[data-tool-input] code')?.textContent).toBe(
+      `Command: ${script}`
+    );
+    expect(
+      container.querySelector('[data-tool-output] code')?.textContent
+    ).toBe('1\n\n    2\n');
+  });
+
   it('uses a command description instead of a long script in Moderate rows', () => {
     const longCommand = `Command: python3 -c "${'import urllib.request '.repeat(20)}"`;
     const terminal = (
@@ -689,10 +753,10 @@ describe('ChatBox timeline modes', () => {
       [...container.querySelectorAll('[data-timeline-call-trigger]')].map(
         (node) => node.textContent?.trim()
       )
-    ).toEqual(['Ran command · Fetching Anthropic news page', 'Read notes']);
+    ).toEqual(['Ran Python · Fetching Anthropic news page', 'Read notes']);
     const group = container.querySelector('[data-narrative-segment-trigger]');
     expect(group).toHaveTextContent(
-      'Ran command · Summarizing Anthropic news page · 2 events'
+      'Ran Python · Summarizing Anthropic news page · 2 events'
     );
     expect(group).not.toHaveTextContent('python3');
   });

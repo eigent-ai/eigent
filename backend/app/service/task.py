@@ -298,6 +298,22 @@ class ActionTerminalData(BaseModel):
     action: Literal[Action.terminal] = Action.terminal
     process_task_id: str
     data: str
+    tool_call_id: str | None = None
+    command_echo: bool = False
+
+
+def terminal_event_payload(item: ActionTerminalData) -> dict[str, Any]:
+    """Return one line of terminal text and the tool call it belongs to."""
+
+    payload: dict[str, Any] = {
+        "output": item.data,
+        "process_task_id": item.process_task_id,
+    }
+    if item.tool_call_id:
+        payload["tool_call_id"] = item.tool_call_id
+    if item.command_echo:
+        payload["command_echo"] = True
+    return payload
 
 
 class ActionTodoStateData(BaseModel):

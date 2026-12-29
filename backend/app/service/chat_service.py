@@ -94,6 +94,7 @@ from app.service.task import (
     delete_task_lock,
     notice_event_payload,
     set_current_task_id,
+    terminal_event_payload,
     write_file_event_payload,
 )
 from app.utils.agent_memory import (
@@ -1956,13 +1957,7 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 task = asyncio.create_task(install_mcp(mcp, item))
                 task_lock.add_background_task(task)
             elif item.action == Action.terminal:
-                yield sse_json(
-                    "terminal",
-                    {
-                        "output": item.data,
-                        "process_task_id": item.process_task_id,
-                    },
-                )
+                yield sse_json("terminal", terminal_event_payload(item))
             elif item.action == Action.pause:
                 if workforce is not None:
                     workforce.pause()

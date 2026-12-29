@@ -24,6 +24,7 @@ import {
   callDescription,
   callSubject,
   resolveSubagentPresentationIdentity,
+  runsInlinePython,
   segmentTimelineRun,
   type TimelineCall,
   timelineCallTitle,
@@ -247,7 +248,8 @@ function NarrativeWorkLogSummary({
 
 /**
  * Identity for collapsing consecutive repeats of one toolkit method. Human
- * calls own their question/answer receipt and always stay separate.
+ * calls own their question/answer receipt and always stay separate. A Python
+ * run has its own title, so it never disappears into a group of commands.
  */
 function repeatedCallKey(call: TimelineCall): string | null {
   if (call.executor !== 'toolkit') return null;
@@ -260,7 +262,9 @@ function repeatedCallKey(call: TimelineCall): string | null {
     toolkit,
     toolkit === 'searchtoolkit' && method.startsWith('search')
       ? 'search'
-      : method,
+      : runsInlinePython(call)
+        ? 'python'
+        : method,
   ]);
 }
 

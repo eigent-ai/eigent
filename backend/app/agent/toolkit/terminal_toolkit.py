@@ -132,6 +132,11 @@ _LOCAL_PROCESS_GROUP_BOOTSTRAP = (
     "import os,sys; os.setsid(); "
     'os.execv("/bin/sh", ["/bin/sh", "-c", sys.argv[1]])'
 )
+# What ``shlex.quote`` returns for text that needs quoting.
+_SHELL_QUOTED_WORD = r"""'[^']*'(?:"'"'[^']*')*"""
+_COMMAND_ECHO_PATTERN = re.compile(
+    r"(?:--- Starting non-blocking session at [^\n]* ---\n)?> "
+)
 _LOCAL_PROCESS_GROUP_GRACE_SECONDS = 0.35
 _WORKSPACE_LEASE_RETRY_INTERVAL_SECONDS = 0.1
 _WORKSPACE_LEASE_WAIT_MAX_SECONDS = 5.0
@@ -449,16 +454,17 @@ def _original_isolated_local_command(command: str) -> str | None:
 def _restore_isolated_commands_for_log(content: str) -> str:
     """Keep the process bootstrap and local Python path out of durable logs."""
 
-    restored: list[str] = []
-    for line in content.splitlines(keepends=True):
-        line_body = line.rstrip("\r\n")
-        line_ending = line[len(line_body) :]
-        if line_body.startswith("> "):
-            original = _original_isolated_local_command(line_body[2:])
-            if original is not None:
-                line_body = f"> {original}"
-        restored.append(line_body + line_ending)
-    return "".join(restored)
+    if _LOCAL_PROCESS_GROUP_BOOTSTRAP not in content:
+        return content
+    # A quoted command can span lines, so match the whole shell word instead
+    # of parsing the echo line by line.
+    bootstrap = re.escape(_isolated_local_command("").removesuffix("''"))
+    return re.sub(
+        rf"^> {bootstrap}(?P<command>{_SHELL_QUOTED_WORD}|[^\s'\"]+)(?=\s|$)",
+        lambda match: "> " + shlex.split(match["command"])[0],
+        content,
+        flags=re.MULTILINE,
+    )
 
 
 @auto_listen_toolkit(BaseTerminalToolkit)
@@ -1277,7 +1283,14 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 "content_length": len(content),
             },
         )
-        self._update_terminal_output(content, log_file=log_file)
+        self._update_terminal_output(
+            content,
+            log_file=log_file,
+            # CAMEL logs a command before its output; process output itself
+            # always arrives through ``preserve_chunk``.
+            command_echo=not preserve_chunk
+            and _COMMAND_ECHO_PATTERN.match(content) is not None,
+        )
         process_id = getattr(self, "_preview_log_processes", {}).get(log_file)
         if process_id:
             terminal_processes.append(process_id, content)
@@ -1288,11 +1301,13 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         *,
         log_file: str | None = None,
         final: bool = False,
+        command_echo: bool = False,
     ):
         task_lock = get_task_lock_if_exists(self.api_task_id)
         if task_lock is None:
             return
         events = [output]
+        pending = ""
         if log_file is not None:
             if not hasattr(self, "_legacy_terminal_output_buffers"):
                 self._legacy_terminal_output_buffers = {}
@@ -1315,13 +1330,20 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                         f"{line}\n" for line in complete[:-1].split("\n")
                     ]
         process_task_id = process_task.get("")
-        for event in events:
+        checkpoint = get_current_tool_checkpoint()
+        for index, event in enumerate(events):
             _safe_put_queue(
                 task_lock,
                 ActionTerminalData(
                     action=Action.terminal,
                     process_task_id=process_task_id,
                     data=event,
+                    tool_call_id=checkpoint.tool_call_id
+                    if checkpoint is not None
+                    else None,
+                    # Output that was waiting for its line ending shares the
+                    # first event with the echo, so that event stays output.
+                    command_echo=command_echo and not (pending and index == 0),
                 ),
             )
 
