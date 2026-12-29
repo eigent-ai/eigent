@@ -29,6 +29,7 @@ import https from 'https';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { copyPythonInstalls } from './bundled-python.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -274,46 +275,6 @@ async function downloadFileWithValidation(
   }
 
   throw new Error(`Failed to download ${fileType} from all sources`);
-}
-
-/**
- * Recursively copy directory, handling symlinks properly
- */
-function copyDirRecursiveSync(src, dest) {
-  if (!fs.existsSync(src)) {
-    return;
-  }
-
-  // Create destination directory
-  fs.mkdirSync(dest, { recursive: true });
-
-  // Get all files and directories
-  const entries = fs.readdirSync(src, { withFileTypes: true });
-
-  for (const entry of entries) {
-    const srcPath = path.join(src, entry.name);
-    const destPath = path.join(dest, entry.name);
-
-    if (entry.isDirectory()) {
-      copyDirRecursiveSync(srcPath, destPath);
-    } else if (entry.isSymbolicLink()) {
-      try {
-        const realPath = fs.realpathSync(srcPath);
-        const realStat = fs.statSync(realPath);
-        if (realStat.isDirectory()) {
-          copyDirRecursiveSync(realPath, destPath);
-        } else {
-          fs.copyFileSync(realPath, destPath);
-        }
-      } catch (err) {
-        console.error(`Error copying file: ${err}`);
-        // If symlink target doesn't exist, skip it
-        console.log(`   Skipping broken symlink: ${srcPath}`);
-      }
-    } else {
-      fs.copyFileSync(srcPath, destPath);
-    }
-  }
 }
 
 /**
@@ -1001,7 +962,7 @@ async function installPythonDeps(uvPath) {
       }
 
       // Copy the Python installation
-      copyDirRecursiveSync(uvPythonDir, prebuiltPythonDir);
+      copyPythonInstalls(uvPythonDir, prebuiltPythonDir);
       console.log('✅ Python installation bundled');
     } else {
       console.log('⚠️  UV Python cache not found, venv may not be portable');
