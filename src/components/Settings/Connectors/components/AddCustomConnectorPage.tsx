@@ -23,11 +23,11 @@ import {
   TOOL_SERVER_REMOTE,
   type ToolServerView,
 } from '@/lib/deviceSettings';
+import * as monaco from '@/lib/monaco';
 import { ensureMonacoWorkers } from '@/lib/monacoWorkers';
 import loader from '@monaco-editor/loader';
 import MonacoEditor from '@monaco-editor/react';
 import { Server, Wrench } from 'lucide-react';
-import * as monaco from 'monaco-editor';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
