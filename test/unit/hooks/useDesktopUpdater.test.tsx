@@ -17,6 +17,7 @@ import {
   backgroundUpdateSchedule,
   installDesktopUpdate,
   startDesktopUpdateDownload,
+  UPDATE_NOTICE_MS,
   useDesktopUpdater,
 } from '@/hooks/useDesktopUpdater';
 import { HostProvider } from '@/host';
@@ -204,6 +205,50 @@ describe('useDesktopUpdater', () => {
       errorMessage: 'installer failed',
     });
   });
+
+  describe('on macOS', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      useDesktopUpdateStore.getState().setDownloaded();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('leaves time to read the notice before Eigent closes', async () => {
+      const install = installDesktopUpdate(ipcRenderer, 'darwin');
+      expect(useDesktopUpdateStore.getState().phase).toBe('installing');
+
+      await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS - 1);
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(install).resolves.toBe(true);
+      expect(ipcRenderer.invoke.mock.calls).toEqual([['quit-and-install']]);
+    });
+
+    it('does not close Eigent when the update fails during the notice', async () => {
+      const install = installDesktopUpdate(ipcRenderer, 'darwin');
+      useDesktopUpdateStore.getState().setError('staging failed');
+
+      await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS);
+      await expect(install).resolves.toBe(false);
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+      expect(useDesktopUpdateStore.getState()).toMatchObject({
+        phase: 'error',
+        errorMessage: 'staging failed',
+      });
+    });
+  });
+
+  it.each(['win32', 'linux'])(
+    'installs without a notice on %s',
+    async (platform) => {
+      useDesktopUpdateStore.getState().setDownloaded();
+      await installDesktopUpdate(ipcRenderer, platform);
+      expect(ipcRenderer.invoke).toHaveBeenCalledWith('quit-and-install');
+    }
+  );
 
   it('keeps the downloaded phase when the app-level listener remounts', () => {
     const first = renderHook(() => useDesktopUpdater(), { wrapper });

@@ -22,6 +22,7 @@ import {
   persistWindowState,
   readWindowState,
   resolveWindowStartupState,
+  showRestoredWindow,
   WINDOW_STATE_VERSION,
   type PersistedWindowStateV2,
   type WindowDisplayLike,
@@ -398,5 +399,35 @@ describe('window state persistence', () => {
     expect(memory.files.get(statePath)).toBe('original-state');
     expect(memory.files.has(`${statePath}.tmp`)).toBe(false);
     expect(memory.operations.at(-1)).toBe(`remove:${statePath}.tmp`);
+  });
+});
+
+describe('showRestoredWindow', () => {
+  const show = (shouldMaximize: boolean, platform: NodeJS.Platform) => {
+    const calls: string[] = [];
+    showRestoredWindow(
+      {
+        maximize: () => calls.push('maximize'),
+        show: () => calls.push('show'),
+      },
+      shouldMaximize,
+      platform
+    );
+    return calls;
+  };
+
+  it('shows a normal window on every platform', () => {
+    expect(show(false, 'darwin')).toEqual(['show']);
+    expect(show(false, 'win32')).toEqual(['show']);
+    expect(show(false, 'linux')).toEqual(['show']);
+  });
+
+  it('activates a maximized window on macOS, where maximize() does not', () => {
+    expect(show(true, 'darwin')).toEqual(['maximize', 'show']);
+  });
+
+  it('leaves a maximized window to maximize() elsewhere', () => {
+    expect(show(true, 'win32')).toEqual(['maximize']);
+    expect(show(true, 'linux')).toEqual(['maximize']);
   });
 });
