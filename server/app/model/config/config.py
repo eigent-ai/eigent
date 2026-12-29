@@ -44,7 +44,8 @@ class ConfigOut(SQLModel):
     user_id: int
     config_name: str
     config_value: str
-    config_group: ConfigGroup
+    # Text, not ConfigGroup: a saved row can name a group that is no longer offered.
+    config_group: str
 
 
 class ConfigInfo:
