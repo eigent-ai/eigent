@@ -17,6 +17,7 @@ export * from './callSubject';
 export * from './callTitle';
 export * from './chronology';
 export * from './composeTimelineRuns';
+export * from './plannerStream';
 export * from './reconcileProjectedRuns';
 export * from './segmentTimeline';
 export * from './subagentIdentity';
