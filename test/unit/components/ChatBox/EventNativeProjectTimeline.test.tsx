@@ -434,8 +434,7 @@ describe('EventNativeProjectTimeline', () => {
       );
       expect(container.textContent).not.toContain('budget_exceeded');
       expect(container.textContent).not.toContain('param');
-      if (detailLevel === 'narrative')
-        fireEvent.click(screen.getByRole('button', { name: /Failed after/ }));
+      // The reason needs no click: it stays in view next to "Failed after".
       await waitFor(() =>
         expect(container.textContent).toContain('You’re out of Eigent credits.')
       );
