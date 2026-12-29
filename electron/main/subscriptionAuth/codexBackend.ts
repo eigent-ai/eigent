@@ -16,21 +16,17 @@
 // Codex backend, the same service runs call. These endpoints are not a public
 // API: parse defensively and let callers fall back when they change.
 
+import { codexClientVersion } from './codexClientVersion';
 import { codexOAuthOriginator } from './codexOAuth';
 import { codexAccountMetadataFromAccessToken } from './oauthToken';
 import type { CodexModelInfo, CodexUsage, CodexUsageWindow } from './types';
 
 const CODEX_MODEL_API_URL_ENV = 'CODEX_MODEL_API_URL';
 const CODEX_USAGE_URL_ENV = 'CODEX_USAGE_URL';
-const CODEX_CLIENT_VERSION_ENV = 'CODEX_CLIENT_VERSION';
 
 export const DEFAULT_CODEX_API_URL = 'https://chatgpt.com/backend-api/codex';
 export const DEFAULT_CODEX_USAGE_URL =
   'https://chatgpt.com/backend-api/wham/usage';
-// The models endpoint leaves out models that need a newer Codex client than
-// the version a caller names. This is the Codex CLI release of December 2026;
-// set CODEX_CLIENT_VERSION to name another.
-export const DEFAULT_CODEX_CLIENT_VERSION = '0.178.0';
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export class CodexBackendError extends Error {
@@ -58,14 +54,11 @@ function finiteNumber(value: unknown): number | null {
   return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : null;
 }
 
-export function codexModelsUrl(): string {
+export function codexModelsUrl(clientVersion: string): string {
   const base = (
     process.env[CODEX_MODEL_API_URL_ENV]?.trim() || DEFAULT_CODEX_API_URL
   ).replace(/\/+$/, '');
-  const version =
-    process.env[CODEX_CLIENT_VERSION_ENV]?.trim() ||
-    DEFAULT_CODEX_CLIENT_VERSION;
-  return `${base}/models?client_version=${encodeURIComponent(version)}`;
+  return `${base}/models?client_version=${encodeURIComponent(clientVersion)}`;
 }
 
 export function codexUsageUrl(): string {
@@ -225,7 +218,8 @@ export function parseCodexUsage(
 export async function fetchCodexModels(
   accessToken: string
 ): Promise<CodexModelInfo[]> {
-  return parseCodexModels(await getJson(codexModelsUrl(), accessToken));
+  const url = codexModelsUrl(await codexClientVersion());
+  return parseCodexModels(await getJson(url, accessToken));
 }
 
 export async function fetchCodexUsage(

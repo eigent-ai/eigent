@@ -3771,6 +3771,16 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           pinnedModelSelection?.codex_model_type ||
           codex_model_type ||
           'gpt-5.5';
+        // A Session or Space can still name a Codex model after Codex was
+        // disconnected. Say so here instead of failing inside the run.
+        const codexStatus = await getHostElectronAPI()
+          ?.codexSubscriptionStatus?.(email ?? '')
+          ?.catch(() => null);
+        assertAdmissionCurrent();
+        if (codexStatus && !codexStatus.connected) {
+          finishStartupFailure();
+          throw createLocalError(i18next.t('chat.codex-not-connected'));
+        }
         apiModel = {
           api_key: '',
           model_type: codexModelId,

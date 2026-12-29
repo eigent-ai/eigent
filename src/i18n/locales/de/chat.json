@@ -622,6 +622,7 @@
   "notice-space-folder-home": "Eigent kann nicht direkt in deinem Benutzerordner arbeiten.",
   "notice-space-folder-app-data": "Eigent kann nicht in einem Ordner arbeiten, der seine eigenen App-Daten enthält.",
   "notice-space-folder-description": "Erstelle einen Bereich aus einem Ordner in deinem Benutzerordner, zum Beispiel Dokumente.",
+  "codex-not-connected": "Codex ist auf diesem Gerät nicht verbunden. Verbinden Sie es unter Einstellungen > Modelle oder wählen Sie ein anderes Modell.",
   "model-key-needed": "Der Schlüssel für dieses Modell ist nicht auf diesem Gerät gespeichert. Geben Sie ihn unter Einstellungen > Modelle erneut ein.",
   "image-copy": "Bild kopieren",
   "image-copied": "Bild kopiert",

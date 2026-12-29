@@ -626,6 +626,7 @@
   "notice-space-folder-home": "Eigent no puede trabajar directamente en tu carpeta personal.",
   "notice-space-folder-app-data": "Eigent no puede trabajar en una carpeta que contiene sus propios datos de la app.",
   "notice-space-folder-description": "Crea un espacio a partir de una carpeta dentro de tu carpeta personal, como Documentos.",
+  "codex-not-connected": "Codex no está conectado en este dispositivo. Conéctalo en Ajustes > Modelos o elige otro modelo.",
   "model-key-needed": "La clave de este modelo no está guardada en este dispositivo. Vuelve a introducirla en Ajustes > Modelos.",
   "image-copy": "Copiar imagen",
   "image-copied": "Imagen copiada",

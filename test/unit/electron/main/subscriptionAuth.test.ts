@@ -39,12 +39,17 @@ vi.mock('electron-log', () => ({
 
 import {
   CodexBackendError,
-  DEFAULT_CODEX_CLIENT_VERSION,
   fetchCodexModels,
   fetchCodexUsage,
   parseCodexModels,
   parseCodexUsage,
 } from '../../../../electron/main/subscriptionAuth/codexBackend';
+import {
+  CODEX_CLIENT_RELEASE_URL,
+  DEFAULT_CODEX_CLIENT_VERSION,
+  codexClientVersion,
+  resetCodexClientVersion,
+} from '../../../../electron/main/subscriptionAuth/codexClientVersion';
 import {
   DEFAULT_CODEX_OAUTH_AUTH_URL,
   DEFAULT_CODEX_OAUTH_CLIENT_ID,
@@ -54,10 +59,14 @@ import {
   codexOAuthAuthUrl,
   codexOAuthClientId,
   codexOAuthRedirectUri,
+  codexOAuthRevokeUrl,
   codexOAuthScopes,
   codexOAuthTokenUrl,
 } from '../../../../electron/main/subscriptionAuth/codexOAuth';
-import { getUsableCodexCredential } from '../../../../electron/main/subscriptionAuth/credentialAccess';
+import {
+  disconnectCodexAccount,
+  getUsableCodexCredential,
+} from '../../../../electron/main/subscriptionAuth/credentialAccess';
 import {
   clearCodexCredential,
   getCodexAccountStatus,
@@ -121,6 +130,14 @@ describe('codexOAuth', () => {
     expect(codexOAuthClientId()).toBe(DEFAULT_CODEX_OAUTH_CLIENT_ID);
     expect(codexOAuthScopes()).toBe(DEFAULT_CODEX_OAUTH_SCOPES);
     expect(codexOAuthRedirectUri()).toBe(DEFAULT_CODEX_OAUTH_REDIRECT_URI);
+    expect(codexOAuthRevokeUrl()).toBe('https://auth.openai.com/oauth/revoke');
+  });
+
+  it('revokes at the server that issued the token', () => {
+    vi.stubEnv('CODEX_OAUTH_TOKEN_URL', 'https://codex.example/oauth/token');
+    expect(codexOAuthRevokeUrl()).toBe('https://codex.example/oauth/revoke');
+    vi.stubEnv('CODEX_OAUTH_REVOKE_URL', 'https://codex.example/end');
+    expect(codexOAuthRevokeUrl()).toBe('https://codex.example/end');
   });
 });
 
@@ -446,6 +463,91 @@ describe('credentialAccess', () => {
     expect(getCodexAccountStatus(email).accounts).toHaveLength(1);
   });
 
+  const saved = (label: string, token: string): CodexCredential => ({
+    access_token: token,
+    refresh_token: `${token}-refresh`,
+    token_type: 'Bearer',
+    expires_at: null,
+    account_label: label,
+    status: 'connected',
+  });
+  const revokedTokens = (calls: unknown[][]) =>
+    calls
+      .filter(([url]) => String(url).endsWith('/oauth/revoke'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  it('disconnects one login and revokes its token', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(null, { status: 200 }));
+    const work = saveCodexCredential(email, saved('me@work.test', 'work'));
+    const home = saveCodexCredential(email, saved('me@home.test', 'home'));
+
+    const { revoked } = disconnectCodexAccount(email, work);
+    // Gone from this device at once, before OpenAI answers.
+    expect(getCodexAccountStatus(email).accounts?.map(({ id }) => id)).toEqual([
+      home,
+    ]);
+    expect(await revoked).toEqual([true]);
+    expect(revokedTokens(fetchMock.mock.calls)).toEqual([
+      {
+        token: 'work-refresh',
+        token_type_hint: 'refresh_token',
+        client_id: DEFAULT_CODEX_OAUTH_CLIENT_ID,
+      },
+    ]);
+  });
+
+  it('disconnects every login while offline', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    saveCodexCredential(email, saved('me@work.test', 'work'));
+    saveCodexCredential(email, {
+      ...saved('me@home.test', 'home'),
+      refresh_token: null,
+    });
+
+    const { revoked } = disconnectCodexAccount(email);
+    expect(getCodexAccountStatus(email).connected).toBe(false);
+    expect(fs.existsSync(getCodexAuthFilePath(email))).toBe(false);
+    expect(await revoked).toEqual([false, false]);
+  });
+
+  it('does not bring a login back when a refresh ends after it is disconnected', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) => {
+        if (String(input).endsWith('/oauth/revoke'))
+          return new Response(null, { status: 200 });
+        await gate;
+        return new Response(
+          JSON.stringify({
+            access_token: 'fresh',
+            refresh_token: 'fresh-refresh',
+            expires_in: 3600,
+          }),
+          { status: 200 }
+        );
+      });
+    const id = saveCodexCredential(email, {
+      ...saved('me@work.test', 'old'),
+      expires_at: '2000-01-01T00:00:00Z',
+    });
+
+    const refresh = getUsableCodexCredential(email, { accountId: id });
+    disconnectCodexAccount(email, id);
+    release();
+
+    expect((await refresh).ok).toBe(false);
+    expect(getCodexAccountStatus(email).connected).toBe(false);
+    expect(
+      revokedTokens(fetchMock.mock.calls).map(({ token }) => token)
+    ).toEqual(['old-refresh', 'fresh-refresh']);
+  });
+
   it('reports a login that is not saved', async () => {
     expect(await getUsableCodexCredential(email, { accountId: 'x' })).toEqual({
       ok: false,
@@ -456,8 +558,13 @@ describe('credentialAccess', () => {
 });
 
 describe('codexBackend', () => {
+  beforeEach(() => {
+    resetCodexClientVersion();
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -552,17 +659,26 @@ describe('codexBackend', () => {
     const token = jwt({
       'https://api.openai.com/auth': { chatgpt_account_id: 'ws-123' },
     });
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ models: [{ slug: 'gpt-main' }] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    );
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async (input) =>
+          new Response(
+            JSON.stringify(
+              String(input) === CODEX_CLIENT_RELEASE_URL
+                ? { version: '9.0.1' }
+                : { models: [{ slug: 'gpt-main' }] }
+            ),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          )
+      );
     const models = await fetchCodexModels(token);
     expect(models.map((model) => model.slug)).toEqual(['gpt-main']);
-    const [url, init] = fetchMock.mock.calls[0];
+    // The release lookup carries nothing about the account.
+    expect(JSON.stringify(fetchMock.mock.calls[0])).not.toContain(token);
+    const [url, init] = fetchMock.mock.calls[1];
     expect(String(url)).toBe(
-      `https://chatgpt.com/backend-api/codex/models?client_version=${DEFAULT_CODEX_CLIENT_VERSION}`
+      'https://chatgpt.com/backend-api/codex/models?client_version=9.0.1'
     );
     const headers = init?.headers as Record<string, string>;
     expect(headers.authorization).toBe(`Bearer ${token}`);
@@ -586,6 +702,41 @@ describe('codexBackend', () => {
       'https://proxy.example/codex/models?client_version=1.2.3',
       'https://proxy.example/usage',
     ]);
+  });
+
+  it('names the newest Codex release, looked up once a day', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-29T12:00:00Z') });
+    let version = '9.0.0';
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ version }), { status: 200 })
+      );
+    expect(
+      await Promise.all([codexClientVersion(), codexClientVersion()])
+    ).toEqual(['9.0.0', '9.0.0']);
+    version = '9.1.0';
+    vi.advanceTimersByTime(23 * 60 * 60 * 1000);
+    expect(await codexClientVersion()).toBe('9.0.0');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+    expect(await codexClientVersion()).toBe('9.1.0');
+  });
+
+  it.each([
+    ['the registry is unreachable', () => Promise.reject(new Error('blocked'))],
+    ['it answers an error', async () => new Response('', { status: 503 })],
+    [
+      'it names a pre-release',
+      async () => new Response(JSON.stringify({ version: '9.0.0-alpha.1' })),
+    ],
+    [
+      'it names an older release',
+      async () => new Response(JSON.stringify({ version: '0.9.0' })),
+    ],
+  ])('uses the known Codex release when %s', async (_case, answer) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(answer);
+    expect(await codexClientVersion()).toBe(DEFAULT_CODEX_CLIENT_VERSION);
   });
 
   it('reports a refused token as unauthorized', async () => {
