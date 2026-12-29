@@ -14,8 +14,10 @@
 
 import asyncio
 import os
+import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 from unittest.mock import MagicMock
@@ -368,6 +370,86 @@ class TestTerminalToolkit:
             assert result == "finished\n"
             assert (tmp_path / "marker.txt").read_text() == "ran\n"
             assert toolkit.shell_sessions["null-options"]["running"] is False
+        finally:
+            toolkit.cleanup(remove_venv=False)
+            task_locks.pop(task_id, None)
+
+    @pytest.mark.parametrize(
+        ("program", "expected", "logged"),
+        [
+            pytest.param(
+                "write(b'one\\r\\ntwo\\r\\n')",
+                "one\ntwo\n",
+                "one\ntwo\n",
+                id="windows-lines",
+            ),
+            pytest.param(
+                "write(b'not found\\r\\n'); sys.exit(1)",
+                "Error: Command exited with code 1.\nnot found\n",
+                "not found\n",
+                id="failed-command",
+            ),
+            pytest.param(
+                "write(b'one\\ntwo\\r'); time.sleep(0.5); "
+                "write(b'\\nthree\\r\\n')",
+                "one\ntwo\nthree\n",
+                "one\ntwo\nthree\n",
+                id="crlf-split-between-reads",
+            ),
+            pytest.param(
+                "write(b'10%\\r'); time.sleep(0.5); "
+                "write(b'50%\\r100%\\r\\ndone\\r')",
+                "100%\ndone",
+                "100%\ndone",
+                id="progress-bar",
+            ),
+        ],
+    )
+    def test_output_with_carriage_returns_is_kept(
+        self, tmp_path, monkeypatch, program, expected, logged
+    ):
+        """A Windows program ends each line in CRLF; none may be lost."""
+        script = tmp_path / "program.py"
+        script.write_text(
+            "import sys, time\n"
+            "def write(data):\n"
+            "    sys.stdout.buffer.write(data)\n"
+            "    sys.stdout.buffer.flush()\n"
+            f"{program}\n",
+            encoding="utf-8",
+        )
+        argv = [sys.executable, str(script)]
+        command = (
+            subprocess.list2cmdline(argv)
+            if os.name == "nt"
+            else shlex.join(argv)
+        )
+        live = []
+        monkeypatch.setattr(
+            terminal_toolkit_module,
+            "_safe_put_queue",
+            lambda _lock, event: live.append(event.data),
+        )
+        task_id = "terminal-carriage-returns"
+        task_locks[task_id] = TaskLock(
+            id=task_id,
+            queue=asyncio.Queue(),
+            human_input={},
+        )
+        toolkit = TerminalToolkit(
+            task_id,
+            working_directory=str(tmp_path),
+            session_logs_dir=str(tmp_path / "logs"),
+            safe_mode=False,
+        )
+        try:
+            result = toolkit.shell_exec(command=command, id="carriage-returns")
+
+            assert result == expected
+            log_file = toolkit.shell_sessions["carriage-returns"]["log_file"]
+            with open(log_file, encoding="utf-8") as log:
+                assert log.read().endswith(f"{command}\n\n{logged}")
+            assert "".join(live).endswith(f"{command}\n{logged}")
         finally:
             toolkit.cleanup(remove_venv=False)
             task_locks.pop(task_id, None)

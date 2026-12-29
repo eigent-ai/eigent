@@ -398,6 +398,33 @@ class _PathLocks:
 _VENV_SETUP_LOCKS = _PathLocks()
 
 
+def _plain_output(text: str) -> str:
+    """Convert command output to plain text, keeping lines that end in CRLF.
+
+    CAMEL's converter keeps only what follows the last carriage return of a
+    line. That is right for a progress bar, but it empties every line that a
+    Windows program writes, because those end in CRLF.
+    """
+
+    return _to_plain("\n".join(line.rstrip("\r") for line in text.split("\n")))
+
+
+def _hold_carriage_return(text: str) -> tuple[str, str]:
+    """Split output into what can be converted now and what has to wait.
+
+    One read can end between the two characters of a CRLF. Until the next
+    read shows what follows, a last line that ends in a carriage return is
+    either finished or about to be drawn over.
+    """
+
+    if not text.endswith("\r"):
+        return text, ""
+    start = text.rfind("\n") + 1
+    # Earlier redraws of the same line can no longer be shown.
+    line = text[start:].rstrip("\r").rsplit("\r", 1)[-1]
+    return text[:start], f"{line}\r"
+
+
 def _shell_command_argv(
     command: str,
     *,
@@ -860,10 +887,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             if timed_out:
                 return self._scrub_runtime_output(
                     "Error: Protected Bundle command exceeded the timeout "
-                    "and was terminated.\n" + _to_plain(output)
+                    "and was terminated.\n" + _plain_output(output)
                 )
             if output.strip():
-                return self._scrub_runtime_output(_to_plain(output))
+                return self._scrub_runtime_output(_plain_output(output))
             return "Command executed successfully (no output)."
         except Exception as exc:
             message = self._scrub_runtime_output(
@@ -1263,7 +1290,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         # ANSI controls can split one secret into fragments. Normalize first,
         # then scrub the exact runtime values before logging or SSE emission.
         content = _restore_isolated_commands_for_log(content)
-        content = self._scrub_runtime_output(_to_plain(content))
+        content = self._scrub_runtime_output(_plain_output(content))
         # CAMEL's line-oriented writer appends a newline for every call. Local
         # readers now deliver arbitrary chunks, so write the normalized chunk
         # exactly or partial writes become separate lines.
@@ -1678,7 +1705,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         if session.get("error"):
             raise RuntimeError(session["error"])
         exit_code = session["process"].poll()
-        text = _to_plain("".join(output))
+        text = _plain_output("".join(output))
         if exit_code != 0:
             return f"Error: Command exited with code {exit_code}.\n{text}"
         return text
@@ -1777,16 +1804,23 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     if tail:
                         yield tail
 
+                held = ""
                 for line in chunks():
-                    self._write_to_log(
-                        session["log_file"], line, preserve_chunk=True
-                    )
+                    ready, held = _hold_carriage_return(held + line)
+                    if ready:
+                        self._write_to_log(
+                            session["log_file"], ready, preserve_chunk=True
+                        )
                     try:
                         session["output_stream"].put_nowait(line)
                     except Full:
                         pass
                     with self._output_condition:
                         self._output_condition.notify_all()
+                if held:
+                    self._write_to_log(
+                        session["log_file"], held, preserve_chunk=True
+                    )
                 process.wait()
                 self._close_local_stdin(session)
             except Exception as error:
