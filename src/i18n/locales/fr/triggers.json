@@ -435,5 +435,6 @@
   "action-pause": "Suspendre",
   "action-resume": "Reprendre",
   "action-run-queued": "Exécution demandée",
+  "action-run-queued-elsewhere": "Envoyé à l’ordinateur où se trouve cet espace. L’exécution démarre si Eigent y est ouvert.",
   "action-run-failed": "Impossible de démarrer cette exécution. Réessayez."
 }

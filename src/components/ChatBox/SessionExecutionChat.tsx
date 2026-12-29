@@ -19,12 +19,14 @@ import {
   SessionLoadingHalo,
   useReportSessionLoading,
 } from '@/components/ChatBox/SessionLoadingHalo';
+import { SpaceHomeNotice } from '@/components/SpaceHome/SpaceHomeNotice';
 import { Button } from '@/components/ui/button';
 import { DsText } from '@/components/ui/ds-text';
 import { useProjectEventRuntime } from '@/hooks/useProjectEventRuntime';
 import { useSessionDraft } from '@/hooks/useSessionDraft';
 import { useSessionExecution } from '@/hooks/useSessionExecution';
 import { useSessionPageTabStore } from '@/hooks/useSessionPageTabStore';
+import { useSpaceHome } from '@/lib/spaceHome';
 import {
   assertExecutionScope,
   cancelSessionExecution,
@@ -40,6 +42,7 @@ import {
   loadMoreSessionExecutions,
   refreshSessionExecution,
 } from '@/store/sessionExecutionStore';
+import { useSpaceStore } from '@/store/spaceStore';
 import { SessionMode } from '@/types/constants';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -85,6 +88,10 @@ export function SessionExecutionChat({ projectId }: { projectId: string }) {
   const { scope, state } = useSessionExecution(projectId);
   const { t } = useTranslation();
   const runtime = useProjectEventRuntime();
+  const sessionSpace = useSpaceStore((store) =>
+    store.getSpaceById(store.getProjectMeta(projectId)?.spaceId)
+  );
+  const sessionSpaceHome = useSpaceHome(sessionSpace);
   // Switching Sessions remounts this composer; keep each Session's draft.
   const { text: message, setText: setMessage } = useSessionDraft(
     scope.accountKey,
@@ -120,6 +127,9 @@ export function SessionExecutionChat({ projectId }: { projectId: string }) {
     (request) =>
       request.status !== 'cancelled' && request.settlement !== 'settled'
   );
+  // A Task still running here keeps its queue and controls.
+  const isSpaceIdleElsewhere =
+    sessionSpaceHome.place === 'elsewhere' && active.length === 0;
   const queue = active.map((request) => ({
     id: request.request_id,
     content: request.content || t('chat.parallel-pending'),
@@ -302,40 +312,45 @@ export function SessionExecutionChat({ projectId }: { projectId: string }) {
               {t('chat.parallel-more')}
             </Button>
           )}
-          <BottomBox
-            state="input"
-            resourcePickersEnabled={false}
-            queuedMessages={queue}
-            queueContext={{ sessionId: projectId, busy: active.length > 0 }}
-            onRemoveQueuedMessage={(id) => control(id, 'cancel')}
-            onSendQueuedMessageNow={(id) => {
-              void control(id, 'now');
-            }}
-            sessionMode={SessionMode.SINGLE_AGENT}
-            modelSelectProjectId={projectId}
-            modelSelectDisabled={
-              busy || Boolean(intent.current?.deliveryAttempted)
-            }
-            inputProps={{
-              value: message,
-              onChange: setMessage,
-              onSend: () => {
-                void send();
-              },
-              queuesFollowUp: active.length > 0,
-              files: [],
-              allowDragDrop: false,
-              attachmentsEnabled: false,
-              onUnsupportedAttachment: () => setUnsupportedInput(true),
-              textareaRef: textarea,
-              placeholder: t('chat.parallel-placeholder'),
-              disabled:
-                busy ||
-                Boolean(unsupportedHandoff) ||
-                Boolean(intent.current?.deliveryAttempted) ||
-                !state.route?.entry_enabled,
-            }}
-          />
+          {sessionSpace && isSpaceIdleElsewhere && (
+            <SpaceHomeNotice space={sessionSpace} />
+          )}
+          {!isSpaceIdleElsewhere && (
+            <BottomBox
+              state="input"
+              resourcePickersEnabled={false}
+              queuedMessages={queue}
+              queueContext={{ sessionId: projectId, busy: active.length > 0 }}
+              onRemoveQueuedMessage={(id) => control(id, 'cancel')}
+              onSendQueuedMessageNow={(id) => {
+                void control(id, 'now');
+              }}
+              sessionMode={SessionMode.SINGLE_AGENT}
+              modelSelectProjectId={projectId}
+              modelSelectDisabled={
+                busy || Boolean(intent.current?.deliveryAttempted)
+              }
+              inputProps={{
+                value: message,
+                onChange: setMessage,
+                onSend: () => {
+                  void send();
+                },
+                queuesFollowUp: active.length > 0,
+                files: [],
+                allowDragDrop: false,
+                attachmentsEnabled: false,
+                onUnsupportedAttachment: () => setUnsupportedInput(true),
+                textareaRef: textarea,
+                placeholder: t('chat.parallel-placeholder'),
+                disabled:
+                  busy ||
+                  Boolean(unsupportedHandoff) ||
+                  Boolean(intent.current?.deliveryAttempted) ||
+                  !state.route?.entry_enabled,
+              }}
+            />
+          )}
         </div>
       </div>
     </SessionArtifactPreview>

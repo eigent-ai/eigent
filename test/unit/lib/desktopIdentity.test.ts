@@ -17,6 +17,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocked = vi.hoisted(() => ({
   electronAPI: null as null | {
     getDesktopInstanceId: ReturnType<typeof vi.fn>;
+    getDesktopDeviceName?: ReturnType<typeof vi.fn>;
+    getPlatform?: () => string;
   },
 }));
 
@@ -26,6 +28,7 @@ vi.mock('@/host/createHost', () => ({
 
 import {
   __desktopIdentityTestHooks,
+  getDesktopDevice,
   getDesktopInstanceId,
 } from '@/lib/desktopIdentity';
 
@@ -67,5 +70,27 @@ describe('desktop identity ownership', () => {
     ]);
     expect(getIdentity).toHaveBeenCalledOnce();
     expect(getIdentity).toHaveBeenCalledWith('desk_legacyrendereridentity1234');
+  });
+
+  it('describes this computer, and works without a name', async () => {
+    await expect(getDesktopDevice()).resolves.toBeNull();
+
+    const readName = vi.fn(async () => 'Studio iMac');
+    mocked.electronAPI = {
+      getDesktopInstanceId: vi.fn(async () => 'desk_mainprocessidentity123456'),
+      getDesktopDeviceName: readName,
+      getPlatform: () => 'darwin',
+    };
+    await expect(getDesktopDevice()).resolves.toEqual({
+      id: 'desk_mainprocessidentity123456',
+      name: 'Studio iMac',
+      platform: 'darwin',
+    });
+
+    readName.mockRejectedValue(new Error('no such handler'));
+    await expect(getDesktopDevice()).resolves.toMatchObject({
+      id: 'desk_mainprocessidentity123456',
+      name: '',
+    });
   });
 });

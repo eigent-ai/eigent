@@ -435,5 +435,6 @@
   "action-pause": "暂停",
   "action-resume": "恢复",
   "action-run-queued": "已请求运行",
+  "action-run-queued-elsewhere": "已发送到此空间所在的电脑。如果那里已打开 Eigent，就会运行。",
   "action-run-failed": "无法启动此次运行。请重试。"
 }

@@ -34,6 +34,7 @@ import {
   revokeRemoteControlSession,
   waitForRemoteControlBridgeConnected,
 } from '@/lib/remoteControl';
+import { useSpaceHome } from '@/lib/spaceHome';
 import { canUseRemoteControlInSpace } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { getConnectionConfig } from '@/store/connectionStore';
@@ -312,8 +313,11 @@ export function WorkspaceDispatch() {
     s.activeSpaceId ? s.spaces[s.activeSpaceId] : null
   );
   const activeProjectId = useProjectRuntimeStore((s) => s.activeProjectId);
+  // The Tasks it steers run on the computer the Space is on.
+  const isSpaceElsewhere = useSpaceHome(activeSpace).place === 'elsewhere';
   const remoteControlUnsupportedForSpace =
-    activeSpace !== null && !canUseRemoteControlInSpace(activeSpace);
+    activeSpace !== null &&
+    (isSpaceElsewhere || !canUseRemoteControlInSpace(activeSpace));
 
   const activeSessions = useTriggerStore((s) => s.activeRemoteControlSessions);
   const logs = useTriggerStore((s) => s.remoteControlLogs);
@@ -405,6 +409,10 @@ export function WorkspaceDispatch() {
           defaultValue: 'Open a Space before starting remote control.',
         })
       );
+      return;
+    }
+    if (isSpaceElsewhere) {
+      toast.error(t('layout.remote-control-space-elsewhere'));
       return;
     }
     if (!activeSpace || !canUseRemoteControlInSpace(activeSpace)) {
@@ -523,6 +531,7 @@ export function WorkspaceDispatch() {
     addRemoteControlSession,
     addRemoteControlLog,
     t,
+    isSpaceElsewhere,
   ]);
 
   const handleStopSession = useCallback(
@@ -701,15 +710,17 @@ export function WorkspaceDispatch() {
                   role="body-large"
                   className="text-ds-ink-muted-default"
                 >
-                  {remoteControlUnsupportedForSpace
-                    ? t('layout.remote-control-legacy-space-unsupported', {
-                        defaultValue:
-                          'Legacy Spaces do not support remote control.',
-                      })
-                    : t('layout.dispatch-remote-control-description', {
-                        defaultValue:
-                          'Follow and steer the tasks in this Space from your phone or another browser with a private link. The tasks keep running on this desktop.',
-                      })}
+                  {isSpaceElsewhere
+                    ? t('layout.remote-control-space-elsewhere')
+                    : remoteControlUnsupportedForSpace
+                      ? t('layout.remote-control-legacy-space-unsupported', {
+                          defaultValue:
+                            'Legacy Spaces do not support remote control.',
+                        })
+                      : t('layout.dispatch-remote-control-description', {
+                          defaultValue:
+                            'Follow and steer the tasks in this Space from your phone or another browser with a private link. The tasks keep running on this desktop.',
+                        })}
                 </DsText>
                 <Button
                   type="button"
