@@ -18,7 +18,9 @@ charged from that record. A Session the Brain starts has no app, so the Brain
 reports its Tasks to the Eigent server instead: ``ongoing`` when a Task
 starts and ``done`` when it stops. Every Task of a Session names the Session
 as the model service's end user, so the server charges what the Session's
-total has grown by since its last charge.
+total has grown by since its last charge. The model service counts a Task's
+calls a little after they are made, so a Task is usually charged by the
+server's regular check, within a few minutes of its ``done``.
 
 A report never stops or fails a Task. It holds the Session's id and the
 model, and nothing the Task read or wrote. When a report does not arrive,
@@ -193,8 +195,13 @@ async def _report(
             )
             return
         if status == "done":
+            # The model service counts a Task's last calls a little later,
+            # so most of the charge usually comes from the server's regular
+            # check, a few minutes after this report.
             logger.info(
-                "Task %s stopped; the Eigent account was charged %s credits",
+                "Task %s stopped and was reported to the Eigent account "
+                "(charged now: %s credits; usage the account counts later "
+                "is charged within a few minutes)",
                 task.run_id,
                 charged,
             )

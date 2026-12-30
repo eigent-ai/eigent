@@ -185,10 +185,10 @@ without the app open. Use your Eigent account, or your own model key.
 
 After `eigent login`, a new Session runs on your account's cloud models and
 uses its credits, like Tasks in the app. Eigent tells your account when each
-Task starts and stops, so the credits it used are taken when it stops. That
-report holds the Session's ID and the model, never your request or the
-Task's files. Your account's usage page lists these charges as "Command
-line".
+Task starts and stops, and the credits it used are taken within a few minutes
+after it stops. That report holds the Session's ID and the model, never your
+request or the Task's files. Your account's usage page lists these charges as
+"Command line".
 
 ```bash
 eigent models                                      # Models you can use
