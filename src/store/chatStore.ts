@@ -484,7 +484,9 @@ export function stampAgentMessageTimeline(
  *
  * Single-agent continuations start with CONFIRMED. Workforce continuations
  * finish the preceding Run first, then emit NEW_TASK_STATE with the prepared
- * Run id; simple workforce answers may never emit CONFIRMED at all.
+ * Run id; simple workforce answers may never emit CONFIRMED at all. A model
+ * error while Workforce reads the message is the first and only frame of its
+ * Run, so an ERROR that names the prepared Run starts it too.
  */
 export function resolveLegacyChatProjectionRunId(input: {
   step: unknown;
@@ -497,7 +499,8 @@ export function resolveLegacyChatProjectionRunId(input: {
   }
   if (input.step === AgentStep.CONFIRMED) return input.nextRunId;
   if (
-    input.step === AgentStep.NEW_TASK_STATE &&
+    (input.step === AgentStep.NEW_TASK_STATE ||
+      input.step === AgentStep.ERROR) &&
     input.eventTaskId === input.nextRunId
   ) {
     return input.nextRunId;

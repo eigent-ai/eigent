@@ -26,6 +26,7 @@ from camel.tasks import Task
 from app.controller.chat_controller import _EXPLICIT_RESUME_INSTRUCTION
 from app.model.chat import Chat
 from app.run_journal import SQLiteRunJournal
+from app.run_journal.context_projection import ResumeContextError
 from app.run_journal.models import RunEventDraft
 from app.run_policy import ToolSafetyClass
 from app.service import chat_service
@@ -226,11 +227,14 @@ async def run_entry(
             options, SimpleNamespace(state=SimpleNamespace(hands=None)), lock
         )
         frames = []
+        failure = None
         try:
             while True:
                 frames.append(await anext(stream))
         except asyncio.CancelledError:
             pass
+        except ResumeContextError as error:
+            failure = error
         finally:
             await stream.aclose()
         return SimpleNamespace(
@@ -240,6 +244,7 @@ async def run_entry(
             projection_count=projector.call_count,
             factory_count=factory.await_count,
             summary_count=summary_factory.call_count,
+            failure=failure,
             errors=[
                 frame["data"]
                 for frame in (
@@ -321,6 +326,8 @@ async def test_resume_budget_gate_prevents_all_inference(
     assert [error["reason"] for error in result.errors] == [
         "context_budget_exhausted"
     ]
+    # The rejected turn ends, so the Run is recorded as failed.
+    assert result.failure.reason == "context_budget_exhausted"
 
 
 def test_unreadable_attempt_keeps_ordinary_routing(checkpoint):
