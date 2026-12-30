@@ -52,6 +52,7 @@ from app.service.task import (
     delete_task_lock,
     notice_event_payload,
     set_current_task_id,
+    terminal_event_payload,
     write_file_event_payload,
 )
 from app.utils.agent_memory import (
@@ -403,13 +404,7 @@ def _action_to_sse(item: ActionData) -> str | None:
     if item.action == Action.notice:
         return sse_json("notice", notice_event_payload(item))
     if item.action == Action.terminal:
-        return sse_json(
-            "terminal",
-            {
-                "output": item.data,
-                "process_task_id": item.process_task_id,
-            },
-        )
+        return sse_json("terminal", terminal_event_payload(item))
     if item.action == Action.todo_state:
         return sse_json("todo_state", item.data)
     if item.action == Action.budget_not_enough:

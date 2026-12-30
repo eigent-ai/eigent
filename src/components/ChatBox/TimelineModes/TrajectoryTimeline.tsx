@@ -337,6 +337,10 @@ function ToolTraceDetails({
         </span>
       ) : null}
       <ToolInputOutputDetails
+        // Code and terminal output are plain text, never Markdown.
+        appearance={
+          invocation.actionKind === 'command' ? 'code-scroll' : 'default'
+        }
         input={invocation.input}
         output={invocation.output}
         inputLabel={t('chat.input', { defaultValue: 'Input' })}

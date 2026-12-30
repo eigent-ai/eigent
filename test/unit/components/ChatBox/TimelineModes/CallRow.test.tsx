@@ -310,6 +310,38 @@ describe('CallRow', () => {
     });
   });
 
+  it('names a Python run in every state without quoting its code', () => {
+    const python = (
+      status: TimelineCall['status'],
+      title = 'Ran command'
+    ): TimelineCall =>
+      toolCall(status, {
+        toolkitName: 'Terminal Toolkit',
+        methodName: 'shell_exec',
+        title,
+        actionKind: 'command',
+        input: `Command: python3 - <<'PY'\nprint('hi')\nPY`,
+      });
+    const title = (call: TimelineCall, description?: string) =>
+      timelineCallTitle(call, { subject: 'python3 - <<', description }).text;
+
+    expect(title(python('running'))).toBe('Running Python');
+    expect(title(python('completed'))).toBe('Ran Python');
+    expect(title(python('failed'))).toBe('Failed to run Python');
+    expect(title(python('cancelled'))).toBe('Stopped Python');
+    expect(title(python('completed', 'Terminal Toolkit · shell_exec'))).toBe(
+      'Ran Python'
+    );
+    expect(title(python('completed'), 'Checking the chart library')).toBe(
+      'Ran Python · Checking the chart library'
+    );
+    // Words written for this one call still win.
+    expect(title(python('completed', 'Drew the chart'))).toBe(
+      'Drew the chart · python3 - <<'
+    );
+    expect(title(python('outcome_unknown'))).toBe('Ran command · python3 - <<');
+  });
+
   it('does not claim an outcome it does not know', () => {
     const unknown = toolCall('outcome_unknown', {
       toolkitName: 'File Toolkit',

@@ -255,6 +255,8 @@ export interface ChatActivityNode extends ChatProjectionNodeBase {
   input?: string;
   /** Redacted, presentation-safe response text. Typed events must opt in. */
   output?: string;
+  /** This terminal line repeats the command instead of showing its output. */
+  commandEcho?: boolean;
   /** Duration supplied by the backend when it is safe and authoritative. */
   durationMs?: number;
   agentId?: string;

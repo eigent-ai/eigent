@@ -26,7 +26,9 @@ const SUBJECT_FIELDS: Partial<Record<TimelineActionKind, readonly string[]>> = {
 };
 
 /** A collapsed row must not promote a long payload or credential-like text. */
-export function conciseRowText(value: string | undefined): string | null {
+export function conciseRowText(
+  value: string | null | undefined
+): string | null {
   const text = value?.trim();
   if (
     !text ||
@@ -107,13 +109,12 @@ function parseFormattedArgs(input: string): FormattedArgs | null {
   return args;
 }
 
-/** Only promote short, display-safe request text to a row. */
-export function callSubject(
+/** The query, command, path, or address a request names, as it was written. */
+function requestedSubject(
   call: Pick<TimelineCall, 'input' | 'actionKind'>
 ): string | null {
   const input = call.input?.trim();
-  if (!input || input.length > 1_000 || /^parameters:/i.test(input))
-    return null;
+  if (!input || /^parameters:/i.test(input)) return null;
   const fields = SUBJECT_FIELDS[call.actionKind] ?? [];
 
   let subject: string | undefined;
@@ -158,8 +159,49 @@ export function callSubject(
     );
   }
   if (!subject) return null;
-  if (call.actionKind === 'command') subject = subject.replace(/^\$\s+/, '');
-  return conciseRowText(subject);
+  return call.actionKind === 'command'
+    ? subject.replace(/^\$\s+/, '')
+    : subject;
+}
+
+/** Only promote short, display-safe request text to a row. */
+export function callSubject(
+  call: Pick<TimelineCall, 'input' | 'actionKind'>
+): string | null {
+  const input = call.input?.trim() ?? '';
+  if (input.length > 1_000) return null;
+  const subject = requestedSubject(call);
+  // A typed command keeps its line breaks for the opened row; its title has
+  // only one line.
+  return conciseRowText(
+    /^command:/i.test(input) ? subject?.replace(/\s+/g, ' ') : subject
+  );
+}
+
+/**
+ * A command that is itself a piece of Python: `python -c "…"` or a heredoc.
+ * Running a script file still reads best by its name.
+ */
+const INLINE_PYTHON = new RegExp(
+  [
+    // Where it runs and with which variables.
+    String.raw`^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)?(?:\w+=\S*\s+)*`,
+    // The interpreter, with or without a path.
+    String.raw`(?:"(?:[^"]*[\\/])?|'(?:[^']*[\\/])?|[^\s"']*[\\/])?`,
+    String.raw`(?:python|py)[\d.]*(?:\.exe)?["']?`,
+    // Its options, then the code: -c, - or a heredoc.
+    String.raw`(?:\s+-[a-z\d.]+)*?(?:\s+-[a-z]*c[\s"']|\s+-(?:\s|$)|\s*<<)`,
+  ].join(''),
+  'i'
+);
+
+export function runsInlinePython(
+  call: Pick<TimelineCall, 'input' | 'actionKind'>
+): boolean {
+  return (
+    call.actionKind === 'command' &&
+    INLINE_PYTHON.test(requestedSubject(call) ?? '')
+  );
 }
 
 /** The call detail is the human-readable work description, when supplied. */
