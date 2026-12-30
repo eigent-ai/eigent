@@ -326,8 +326,7 @@ current Task before retrying.
 (mode `0600`, in a folder with mode `0700`). Windows has no such file mode:
 there the file is protected by the permissions of your user profile folder,
 which normally allow your account, SYSTEM and Administrators. Like the rest of
-`~/.eigent/cli`, it is on the protected list that agent tools refuse: a Task's
-file tools and terminal do not read it, however the path is written.
+`~/.eigent/cli`, it is on the protected list that agent tools refuse.
 
 The account's model key is not in any of these files. It is fetched when each
 Task starts and kept in memory only.
