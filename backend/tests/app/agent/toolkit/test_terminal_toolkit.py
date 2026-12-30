@@ -247,6 +247,23 @@ class TestTerminalToolkit:
         assert "os.setsid" not in restored
         assert "sys.executable" not in restored
 
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "pwd",
+            "",
+            "python3 -c \"print('hello')\"",
+            "python3 - <<'PY'\nname = 'Ada'\n\nprint(f'hi {name}')\nPY",
+            "python3 -c '\nimport os\nprint(os.name)\n'\n",
+        ],
+    )
+    def test_command_of_any_shape_is_restored_in_durable_log(self, command):
+        restored = _restore_isolated_commands_for_log(
+            f"--- Starting ---\n> {_isolated_local_command(command)}\nok\n"
+        )
+
+        assert restored == f"--- Starting ---\n> {command}\nok\n"
+
     @pytest.mark.skipif(os.name == "nt", reason="POSIX process groups only")
     def test_process_group_force_kill_reaps_direct_child(self, monkeypatch):
         toolkit = TerminalToolkit.__new__(TerminalToolkit)

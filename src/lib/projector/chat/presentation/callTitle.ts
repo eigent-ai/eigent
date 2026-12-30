@@ -14,6 +14,7 @@
 
 import i18next from 'i18next';
 import type { ChatActivityStatus } from '../types';
+import { runsInlinePython } from './callSubject';
 import type { TimelineCall } from './timelineCalls';
 import type { TimelineActionKind } from './types';
 
@@ -216,7 +217,13 @@ interface TimelineCallTitleOptions {
 
 type TitledCall = Pick<
   TimelineCall,
-  'executor' | 'actionKind' | 'status' | 'title' | 'toolkitName' | 'methodName'
+  | 'executor'
+  | 'actionKind'
+  | 'status'
+  | 'title'
+  | 'toolkitName'
+  | 'methodName'
+  | 'input'
 >;
 
 function identity(value: string | undefined): string {
@@ -268,7 +275,24 @@ export function timelineCallTitle(
   }
 
   const phase = timelineCallPhase(call.status);
-  if (!phase || !isFallbackTitle(call)) {
+  const fallbackTitle = isFallbackTitle(call);
+  // "Ran command" is all the backend says about any command. Python code is
+  // the one command a row can name without quoting it.
+  if (
+    phase &&
+    (fallbackTitle || identity(call.title) === 'rancommand') &&
+    runsInlinePython(call)
+  ) {
+    return {
+      text: joinTitle(
+        i18next.t(TITLE_KEYS.command[phase].target!, { target: 'Python' }),
+        description
+      ),
+      statesStatus: call.status === 'failed',
+      outcomeTense: true,
+    };
+  }
+  if (!phase || !fallbackTitle) {
     return {
       text: joinTitle(call.title, summary),
       statesStatus: false,

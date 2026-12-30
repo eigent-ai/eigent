@@ -1087,9 +1087,10 @@ function activityOutput(
     );
   }
   if (base.legacyStep === 'terminal') {
-    return unwrapTaskProtocolEnvelope(
-      firstText(payload.output, payload.result, payload.response)
-    );
+    // One line of a stream: blank lines and indentation belong to the text.
+    return typeof payload.output === 'string'
+      ? payload.output
+      : firstText(payload.result, payload.response);
   }
   return unwrapTaskProtocolEnvelope(
     base.legacyStep === 'deactivate_toolkit'
@@ -1408,6 +1409,9 @@ function activityNode(
       : { detail: activityDetail(payload, isTypedActivity) || undefined }),
     input: input || undefined,
     output: output || undefined,
+    commandEcho:
+      (base.legacyStep === 'terminal' && payload.command_echo === true) ||
+      undefined,
     durationMs: activityDurationMs(payload),
     agentId:
       firstText(payload.agent_id, payload.agentId, semanticActor?.id) ||
