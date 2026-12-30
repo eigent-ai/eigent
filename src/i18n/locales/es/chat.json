@@ -628,6 +628,7 @@
   "notice-space-folder-description": "Crea un espacio a partir de una carpeta dentro de tu carpeta personal, como Documentos.",
   "notice-space-folder-missing": "Eigent no encuentra la carpeta de este espacio en este ordenador.",
   "notice-space-folder-missing-description": "Puede que se haya movido o eliminado, o que esté en otro ordenador.",
+  "codex-not-connected": "Codex no está conectado en este dispositivo. Conéctalo en Ajustes > Modelos o elige otro modelo.",
   "model-key-needed": "La clave de este modelo no está guardada en este dispositivo. Vuelve a introducirla en Ajustes > Modelos.",
   "image-copy": "Copiar imagen",
   "image-copied": "Imagen copiada",

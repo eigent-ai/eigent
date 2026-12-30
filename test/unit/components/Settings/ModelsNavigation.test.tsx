@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   validate: vi.fn(),
   toastInfo: vi.fn(),
+  electronAPI: undefined as Record<string, unknown> | undefined,
   auth: {
     user_id: 1,
     email: '',
@@ -106,7 +107,10 @@ vi.mock('@/store/cloudModelStore', () => ({
     selector(mocks.cloud),
 }));
 vi.mock('@/host/createHost', () => ({
-  createHost: () => ({ ipcRenderer: { on: vi.fn(), off: vi.fn() } }),
+  createHost: () => ({
+    ipcRenderer: { on: vi.fn(), off: vi.fn() },
+    electronAPI: mocks.electronAPI,
+  }),
 }));
 vi.mock('@/lib/workspaceConfigurationNavigationGuard', () => ({
   runAfterWorkspaceConfigurationSave: async (action: () => void) => {
@@ -322,6 +326,47 @@ describe('Models collections and configuration dialogs', () => {
     expect(screen.queryByText(/Configuration #/)).not.toBeInTheDocument();
     expect(screen.queryByText('Anthropic')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  it('loads every Codex model by itself and says when the list is not here', async () => {
+    const user = userEvent.setup();
+    const models = vi
+      .fn()
+      .mockResolvedValueOnce({ success: false, error_code: 'x' })
+      .mockResolvedValue({
+        success: true,
+        account_id: 'work',
+        models: [
+          { slug: 'gpt', display_name: 'Codex Main' },
+          { slug: 'gpt-new', display_name: 'Codex New' },
+        ],
+      });
+    mocks.auth.email = 'me@eigent.test';
+    mocks.electronAPI = {
+      codexSubscriptionStatus: async () => ({
+        connected: true,
+        active_account_id: 'work',
+        accounts: [{ id: 'work', active: true, connected: true }],
+      }),
+      codexSubscriptionModels: models,
+    };
+    try {
+      renderPage();
+      const codex = await screen.findByRole('region', { name: 'Codex' });
+      expect(
+        await within(codex).findByText(/Couldn't load this account's models/)
+      ).toBeInTheDocument();
+      expect(within(codex).queryByText('Codex New')).not.toBeInTheDocument();
+
+      await user.click(within(codex).getByRole('button', { name: 'Refresh' }));
+      expect(await within(codex).findByText('Codex New')).toBeInTheDocument();
+      expect(within(codex).getByText('Codex Main')).toBeInTheDocument();
+      expect(
+        within(codex).queryByRole('button', { name: 'Refresh' })
+      ).not.toBeInTheDocument();
+    } finally {
+      mocks.auth.email = '';
+      mocks.electronAPI = undefined;
+    }
   });
   it('shows all provider icons above a Memory-style default model selector', async () => {
     const user = userEvent.setup();

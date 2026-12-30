@@ -628,6 +628,7 @@
   "notice-space-folder-description": "Crea uno spazio da una cartella all’interno della tua cartella home, ad esempio Documenti.",
   "notice-space-folder-missing": "Eigent non trova la cartella di questo spazio su questo computer.",
   "notice-space-folder-missing-description": "Potrebbe essere stata spostata o eliminata, oppure trovarsi su un altro computer.",
+  "codex-not-connected": "Codex non è connesso su questo dispositivo. Connettilo in Impostazioni > Modelli oppure scegli un altro modello.",
   "model-key-needed": "La chiave di questo modello non è salvata su questo dispositivo. Inseriscila di nuovo in Impostazioni > Modelli.",
   "image-copy": "Copia immagine",
   "image-copied": "Immagine copiata",

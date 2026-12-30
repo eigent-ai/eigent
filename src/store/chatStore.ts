@@ -79,6 +79,7 @@ import {
   runProjectionStore,
   type RunDomainEvent,
 } from '@/lib/runEvents';
+import { rememberRunModel } from '@/lib/runModelSelection';
 import { runTerminalReasonText } from '@/lib/runTerminalReason';
 import { buildSearchRuntimeConfig } from '@/lib/searchConfig';
 import { hasSessionPane } from '@/lib/sessionPaneLifetime';
@@ -3802,6 +3803,16 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           pinnedModelSelection?.codex_model_type ||
           codex_model_type ||
           'gpt-5.5';
+        // A Session or Space can still name a Codex model after Codex was
+        // disconnected. Say so here instead of failing inside the run.
+        const codexStatus = await getHostElectronAPI()
+          ?.codexSubscriptionStatus?.(email ?? '')
+          ?.catch(() => null);
+        assertAdmissionCurrent();
+        if (codexStatus && !codexStatus.connected) {
+          finishStartupFailure();
+          throw createLocalError(i18next.t('chat.codex-not-connected'));
+        }
         apiModel = {
           api_key: '',
           model_type: codexModelId,
@@ -3871,6 +3882,8 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           initialSessionModel = modelSelection;
           commitSpaceModelPin = commitModel;
         } else commitModel();
+        // Its warm follow-ups keep this model; see runModelSelection.ts.
+        rememberRunModel(project_id, modelSelection);
       }
 
       // Resolve the user-selected search path for this Run. Querit may use

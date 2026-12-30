@@ -12,14 +12,15 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import type { AppHost } from '@/host/types';
 import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { claimSpaceHome, refreshSpaceHome } from '@/lib/spaceHomeClaims';
-import { useChatStore } from '@/store/chatStore';
+import { injectHost, useChatStore } from '@/store/chatStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { ChatTaskStatus } from '@/types/constants';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelCredential } from '../helpers/localModels';
 const mocks = vi.hoisted(() => ({
   auth: {} as any,
@@ -1016,6 +1017,44 @@ describe('Space default through the real Chat start path', () => {
     expect(mocks.sse).not.toHaveBeenCalled();
     expect(providerRouteCalls()).toEqual([]);
   });
+  describe('a Session that names a Codex model', () => {
+    const codexStatus = vi.fn();
+    beforeEach(() => {
+      project.metadata = {
+        modelSelection: {
+          modelType: 'codex_subscription',
+          codex_model_type: 'gpt-codex',
+        },
+      };
+      injectHost({
+        electronAPI: { codexSubscriptionStatus: codexStatus },
+      } as unknown as AppHost);
+    });
+    afterEach(() => injectHost(null));
+
+    it('says Codex is not connected instead of starting the run', async () => {
+      codexStatus.mockResolvedValue({ connected: false });
+      await expect(start()).rejects.toThrow(/Codex isn't connected/);
+      expect(codexStatus).toHaveBeenCalledWith('a@example.test');
+      expect(mocks.sse).not.toHaveBeenCalled();
+      expect(
+        chat.getState().tasks[chat.getState().activeTaskId!]
+      ).toMatchObject({ isPending: false, status: ChatTaskStatus.FINISHED });
+    });
+
+    it.each([
+      ['Codex is connected', async () => ({ connected: true })],
+      ['the status is unknown', () => Promise.reject(new Error('no answer'))],
+    ])('starts the run when %s', async (_case, answer) => {
+      codexStatus.mockImplementation(answer);
+      await start();
+      expect(request()).toMatchObject({
+        model_type: 'gpt-codex',
+        auth_source: 'codex_subscription',
+      });
+    });
+  });
+
   it('stops a pinned Session when its saved configuration cannot be loaded', async () => {
     mocks.savedModels.error = new Error('unreadable');
     pinConfiguration(42);
