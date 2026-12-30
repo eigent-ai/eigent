@@ -79,6 +79,8 @@ export const READ_ONLY_CODE_OPTIONS: Monaco.editor.IStandaloneEditorConstruction
       verticalScrollbarSize: 10,
     },
     contextmenu: false,
+    // Newer Monaco versions add a swatch before each color in CSS by default.
+    defaultColorDecorators: 'never',
     folding: false,
     fontFamily: CODE_FONT_FAMILY,
     fontSize: CODE_FONT_SIZE,
@@ -104,7 +106,7 @@ export const READ_ONLY_CODE_OPTIONS: Monaco.editor.IStandaloneEditorConstruction
     padding: { top: 8, bottom: 8 },
   };
 
-type MonacoApi = typeof Monaco;
+type MonacoApi = Pick<typeof Monaco, 'editor'>;
 
 /**
  * Register scoped GitHub/Primer-inspired themes on the supplied Monaco API.
