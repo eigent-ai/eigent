@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import UpdateNoticeDialog from '@/components/Dialog/UpdateNoticeDialog';
 import { InstallDependencies } from '@/components/InstallStep/InstallDependencies';
 import { AppRail, shouldShowAppRail } from '@/components/Layout/AppRail';
 import TopBar from '@/components/TopBar';
@@ -198,6 +199,7 @@ const Layout = () => {
         {showTopBar ? <TopBar searchEnabled={shouldShowMainContent} /> : null}
       </div>
       <SettingsRouteBridge />
+      <UpdateNoticeDialog />
       <div className="relative flex h-full min-h-0 flex-1 flex-row overflow-hidden">
         {/* Rendered once here, so it doesn't remount as pages change. */}
         {showRail ? <AppRail /> : null}

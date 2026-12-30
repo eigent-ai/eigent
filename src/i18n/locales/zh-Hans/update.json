@@ -11,5 +11,7 @@
   "install": "安装",
   "downloading": "正在下载更新",
   "launch-new-version": "启动新版本",
-  "update-failed-retry": "更新失败——点击重试"
+  "update-failed-retry": "更新失败——点击重试",
+  "installing-title": "正在更新 Eigent",
+  "installing-description": "Eigent 将关闭，并在大约一分钟后自动重新打开。在此之前，请不要自行打开。"
 }

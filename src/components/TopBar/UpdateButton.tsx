@@ -27,7 +27,8 @@ import { useTranslation } from 'react-i18next';
 /** Keeps an available update visible while users navigate between app screens. */
 export default function UpdateButton() {
   const { t } = useTranslation();
-  const ipc = useHost()?.ipcRenderer;
+  const host = useHost();
+  const ipc = host?.ipcRenderer;
   const phase = useDesktopUpdateStore((state) => state.phase);
   const progress = useDesktopUpdateStore((state) => state.progress);
   const newVersion = useDesktopUpdateStore((state) => state.newVersion);
@@ -84,7 +85,9 @@ export default function UpdateButton() {
           size="sm"
           className="no-drag shrink-0 rounded-full px-3"
           disabled={phase === 'installing'}
-          onClick={() => void installDesktopUpdate(ipc)}
+          onClick={() =>
+            void installDesktopUpdate(ipc, host?.electronAPI?.getPlatform?.())
+          }
           aria-label={label}
         >
           {label}

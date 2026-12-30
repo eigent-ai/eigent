@@ -11,5 +11,7 @@
   "install": "설치",
   "downloading": "업데이트 다운로드 중",
   "launch-new-version": "새 버전 실행",
-  "update-failed-retry": "업데이트 실패 — 클릭하여 다시 시도하세요"
+  "update-failed-retry": "업데이트 실패 — 클릭하여 다시 시도하세요",
+  "installing-title": "Eigent 업데이트 중",
+  "installing-description": "Eigent가 종료된 후 약 1분 안에 자동으로 다시 열립니다. 그 전에는 직접 열지 마세요."
 }

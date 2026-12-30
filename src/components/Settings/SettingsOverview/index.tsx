@@ -107,7 +107,12 @@ export function AboutSettings() {
           variant="primary"
           size="sm"
           disabled={phase === 'installing'}
-          onClick={() => void installDesktopUpdate(ipcRenderer)}
+          onClick={() =>
+            void installDesktopUpdate(
+              ipcRenderer,
+              host?.electronAPI?.getPlatform?.()
+            )
+          }
           aria-label={label}
         >
           {label}

@@ -183,6 +183,7 @@ import {
   loadWindowStartupState,
   persistWindowState,
   resolveWindowStartupState,
+  showRestoredWindow,
   type PersistedWindowStateV2,
 } from './windowState';
 import {
@@ -701,8 +702,7 @@ function createSessionAppWindow(
         log.error('[MacOS] Failed to apply rounded corners:', error);
       }
     }
-    if (placement.shouldMaximize) sessionWindow.maximize();
-    else sessionWindow.show();
+    showRestoredWindow(sessionWindow, placement.shouldMaximize);
   });
 
   const route = sessionWindowRoute(target);
@@ -3891,8 +3891,7 @@ async function createWindowInternal() {
 
   // Show window now that content is loaded (or timeout reached)
   if (win && !win.isDestroyed()) {
-    if (startupWindowState.shouldMaximize) win.maximize();
-    else win.show();
+    showRestoredWindow(win, startupWindowState.shouldMaximize);
     log.info('Window shown after content loaded');
   }
 
