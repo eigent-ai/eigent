@@ -1,8 +1,10 @@
 const path = require('path');
 const fs = require('fs');
+const { precompileBundledPython } = require('./precompile-python.cjs');
 
 /**
- * After pack hook - clean invalid symlinks after packing, before signing
+ * After pack hook - clean invalid symlinks after packing and precompile the
+ * bundled Python, before signing
  */
 exports.default = async function afterPack(context) {
   if (process.platform !== 'darwin') {
@@ -223,4 +225,7 @@ exports.default = async function afterPack(context) {
   }
 
   console.log('✅ Symlink cleanup completed');
+
+  // Last, so the caches belong to exactly the files that get signed.
+  precompileBundledPython(resourcesPath);
 };
