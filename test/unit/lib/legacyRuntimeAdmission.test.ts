@@ -17,6 +17,7 @@ import {
   prepareColdAdmission,
   prepareFollowUpAdmission,
 } from '@/lib/legacyRuntimeAdmission';
+import { clearRunModels, rememberRunModel } from '@/lib/runModelSelection';
 import {
   closeIdleSSEConnectionsForTasks,
   getIdleSSETransportTaskId,
@@ -25,6 +26,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/api/http', () => ({ fetchGet: vi.fn(), fetchPost: vi.fn() }));
+const codexSubscriptionStatus = vi.fn();
+vi.mock('@/host/createHost', () => ({
+  createHost: () => ({ electronAPI: { codexSubscriptionStatus } }),
+}));
+vi.mock('@/store/authStore', () => ({
+  getAuthStore: () => ({ email: 'tester@example.com' }),
+}));
 vi.mock('@/store/chatStore', () => ({
   closeIdleSSEConnectionsForTasks: vi.fn(),
   getIdleSSETransportTaskId: vi.fn(),
@@ -107,6 +115,84 @@ describe('prepareFollowUpAdmission', () => {
       prepareFollowUpAdmission('project-1', project)
     ).rejects.toThrow();
     expect(closeIdleSSEConnectionsForTasks).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepareFollowUpAdmission with a model change', () => {
+  const codexRun = {
+    modelType: 'codex_subscription' as const,
+    codex_model_type: 'gpt-5.5',
+  };
+  const cloudPick = {
+    modelType: 'cloud' as const,
+    cloud_model_type: 'gemini-3-flash',
+  };
+  const sessionOn = (modelSelection: object) =>
+    ({ ...project, metadata: { modelSelection } }) as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearRunModels();
+    vi.mocked(getIdleSSETransportTaskId).mockReturnValue('run-1');
+    vi.mocked(waitForIdleSSEDisplayTail).mockResolvedValue(undefined);
+    vi.mocked(fetchGet).mockResolvedValue({
+      ...idleConsumer,
+      subscriber_count: 1,
+    });
+    vi.mocked(fetchPost).mockResolvedValue({
+      retired: true,
+      consumer_alive: false,
+    });
+    codexSubscriptionStatus.mockResolvedValue({ connected: true });
+  });
+
+  it('stays warm while the Session keeps the model its Run started with', async () => {
+    rememberRunModel('project-1', codexRun);
+
+    await expect(
+      prepareFollowUpAdmission('project-1', sessionOn(codexRun))
+    ).resolves.toBe('warm');
+    expect(fetchPost).not.toHaveBeenCalled();
+  });
+
+  it('starts a new Run when another model was picked after the Run started', async () => {
+    // The warm Run would keep its first model: the follow-up names none.
+    rememberRunModel('project-1', codexRun);
+
+    await expect(
+      prepareFollowUpAdmission('project-1', sessionOn(cloudPick))
+    ).resolves.toBe('cold');
+    expect(fetchPost).toHaveBeenCalledWith(
+      '/chat/project-1/runtime/retire-idle',
+      { run_id: 'run-1' },
+      undefined,
+      { signal: undefined }
+    );
+    expect(closeIdleSSEConnectionsForTasks).toHaveBeenCalledWith(['run-1']);
+  });
+
+  it('starts a new Run for a Codex Session after Codex was disconnected', async () => {
+    // The new Run checks Codex and tells the person, instead of the warm Run
+    // failing inside Brain.
+    rememberRunModel('project-1', codexRun);
+    codexSubscriptionStatus.mockResolvedValue({
+      connected: false,
+      status: 'not_connected',
+    });
+
+    await expect(
+      prepareFollowUpAdmission('project-1', sessionOn(codexRun))
+    ).resolves.toBe('cold');
+    expect(codexSubscriptionStatus).toHaveBeenCalledWith('tester@example.com');
+  });
+
+  it('does not ask about Codex for a Session on another model', async () => {
+    rememberRunModel('project-1', cloudPick);
+
+    await expect(
+      prepareFollowUpAdmission('project-1', sessionOn(cloudPick))
+    ).resolves.toBe('warm');
+    expect(codexSubscriptionStatus).not.toHaveBeenCalled();
   });
 });
 
