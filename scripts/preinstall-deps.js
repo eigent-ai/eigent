@@ -573,8 +573,9 @@ async function installUv() {
       );
     }
   } else {
-    const tar = await import('tar');
-    await tar.extract({ file: tempFilename, cwd: BIN_DIR });
+    const { extractTarGz } =
+      await import('../resources/scripts/extract-tar-gz.js');
+    await extractTarGz(tempFilename, { cwd: BIN_DIR });
   }
 
   // Handle nested directory from tarball if needed
