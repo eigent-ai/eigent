@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import ConfirmModal from '@/components/ui/alertDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader } from '@/components/ui/dialog';
@@ -36,17 +37,23 @@ import {
 } from '@/lib/codexUsage';
 import {
   codexModelChoices,
+  defaultModelWithoutCodex,
   notifyModelConfigurationsChanged,
+  selectableConfiguredModels,
+  setConfiguredProviderDefault,
 } from '@/lib/configuredModels';
 import { useAuthStore } from '@/store/authStore';
+import { useCloudModelStore } from '@/store/cloudModelStore';
 import {
   codexUsageKey,
   useCodexSubscriptionStore,
 } from '@/store/codexSubscriptionStore';
+import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import type { CodexAccount } from '@/types/codexSubscription';
 import { ArrowLeft, MoreHorizontal, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { ProviderModelCombobox } from './components/ProviderModelCombobox';
 
 type Props = {
@@ -149,13 +156,29 @@ export function CodexConfigurationContent({
   onBusyChange,
 }: ContentProps) {
   const { t } = useTranslation();
-  const { email, codex_model_type, modelType, setCodexModelType } =
-    useAuthStore();
+  const {
+    email,
+    cloud_model_type,
+    codex_model_type,
+    modelType,
+    setCloudModelType,
+    setCodexModelType,
+    setModelType,
+  } = useAuthStore();
   const inventory = useConfiguredModels();
+  const planKey = useUsageNoticeStore((state) => state.subscription?.plan_key);
+  const effectiveCloudModel = useCloudModelStore((state) =>
+    state.getEffectiveModelId(cloud_model_type)
+  );
   const fetchUsage = useCodexSubscriptionStore((state) => state.fetchUsage);
+  const forgetAccount = useCodexSubscriptionStore(
+    (state) => state.forgetAccount
+  );
   const accounts = inventory.codexAccounts;
   const connected = inventory.codexConnected;
-  const connectedCount = accounts.filter((account) => account.connected).length;
+  // The account stays set while the confirmation closes, so its text does too.
+  const [disconnecting, setDisconnecting] = useState<CodexAccount | null>(null);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [model, setModel] = useState(codex_model_type);
   const [busy, setBusy] = useState(false);
   const [waitingForBrowser, setWaitingForBrowser] = useState(false);
@@ -217,14 +240,46 @@ export function CodexConfigurationContent({
     }
   }
 
-  const removeAccount = (account: CodexAccount) =>
+  // Runs only change when the account in use goes: they move to the next one
+  // or, without one, Codex stops and another model becomes the default.
+  const nextAccount = disconnecting?.active
+    ? accounts.find(
+        (account) => account.connected && account.id !== disconnecting.id
+      )
+    : undefined;
+  const stopsCodex = Boolean(disconnecting?.active) && !nextAccount;
+  const losesDefault = stopsCodex && modelType === 'codex_subscription';
+  const nextDefault = losesDefault
+    ? defaultModelWithoutCodex(
+        selectableConfiguredModels({
+          ...inventory,
+          codexConnected: false,
+          codexModelType: '',
+          planKey,
+        }),
+        effectiveCloudModel
+      )
+    : null;
+
+  const disconnect = (account: CodexAccount) =>
     run(async () => {
       const result =
         await createHost().electronAPI?.codexSubscriptionDisconnect?.(
           email,
           account.id
         );
-      if (result?.success) notifyModelConfigurationsChanged();
+      if (!result?.success) return result;
+      forgetAccount(email!, account.id);
+      if (nextDefault) {
+        if ('record' in nextDefault) {
+          await setConfiguredProviderDefault(nextDefault.record);
+        } else {
+          setCloudModelType(nextDefault.cloudModel.id);
+          setModelType('cloud');
+        }
+      }
+      notifyModelConfigurationsChanged();
+      if (stopsCodex) toast.success(t('setting.codex-disconnected'));
       return result;
     });
 
@@ -238,12 +293,6 @@ export function CodexConfigurationContent({
       if (result?.success) notifyModelConfigurationsChanged();
       return result;
     });
-
-  // Codex as the default model needs a connected account to run with.
-  const removalBlocked = (account: CodexAccount) =>
-    modelType === 'codex_subscription' &&
-    account.connected &&
-    connectedCount <= 1;
 
   return (
     <>
@@ -326,40 +375,53 @@ export function CodexConfigurationContent({
                               {t('setting.codex.sign-in-needed')}
                             </Badge>
                           )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                buttonContent="icon-only"
-                                disabled={busy}
-                                aria-label={t('setting.codex.account-actions', {
-                                  account: label,
-                                })}
-                              >
-                                <DsIcon icon={MoreHorizontal} />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="z-52">
-                              <DropdownMenuItem
-                                disabled={account.active || !account.connected}
-                                onSelect={() => switchToAccount(account)}
-                              >
-                                {t('setting.codex.use-account')}
-                              </DropdownMenuItem>
-                              {!account.connected && (
-                                <DropdownMenuItem onSelect={() => signIn(true)}>
-                                  {t('setting.codex.sign-in-again')}
-                                </DropdownMenuItem>
-                              )}
-                              <DropdownMenuItem
-                                disabled={removalBlocked(account)}
-                                onSelect={() => removeAccount(account)}
-                              >
-                                {t('setting.codex.remove-account')}
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy}
+                            aria-label={t('setting.codex.disconnect-account', {
+                              account: label,
+                            })}
+                            onClick={() => {
+                              setDisconnecting(account);
+                              setConfirmingDisconnect(true);
+                            }}
+                          >
+                            {t('setting.disconnect')}
+                          </Button>
+                          {!(account.active && account.connected) && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  buttonContent="icon-only"
+                                  disabled={busy}
+                                  aria-label={t(
+                                    'setting.codex.account-actions',
+                                    { account: label }
+                                  )}
+                                >
+                                  <DsIcon icon={MoreHorizontal} />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="z-52">
+                                {account.connected ? (
+                                  <DropdownMenuItem
+                                    onSelect={() => switchToAccount(account)}
+                                  >
+                                    {t('setting.codex.use-account')}
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem
+                                    onSelect={() => signIn(true)}
+                                  >
+                                    {t('setting.codex.sign-in-again')}
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
                         </div>
                         <CodexAccountUsage
                           email={email ?? ''}
@@ -384,12 +446,6 @@ export function CodexConfigurationContent({
                     : t('setting.codex.add-account-hint')}
                 </DsText>
               )}
-              {modelType === 'codex_subscription' &&
-                accounts.some(removalBlocked) && (
-                  <DsText role="meta" className="text-ds-ink-muted-default">
-                    {t('setting.model-list.default-guard')}
-                  </DsText>
-                )}
             </section>
             {connected && (
               <ProviderModelCombobox
@@ -451,6 +507,48 @@ export function CodexConfigurationContent({
           </div>
         </div>
       </div>
+      <ConfirmModal
+        isOpen={confirmingDisconnect}
+        onClose={() => setConfirmingDisconnect(false)}
+        onConfirm={() => {
+          if (disconnecting) void disconnect(disconnecting);
+        }}
+        title={t('setting.codex.disconnect-title', {
+          account: disconnecting?.account_label || t('setting.codex.account'),
+        })}
+        confirmText={t('setting.disconnect')}
+        cancelText={t('setting.cancel')}
+        confirmVariant="primary"
+        confirmTone="error"
+      >
+        <div className="flex flex-col gap-ds-8">
+          <DsText className="text-ds-ink-muted-default">
+            {t('setting.codex.disconnect-message')}
+          </DsText>
+          {disconnecting?.active && (
+            <DsText className="text-ds-ink-muted-default">
+              {nextAccount
+                ? t('setting.codex.disconnect-next-account', {
+                    account:
+                      nextAccount.account_label || t('setting.codex.account'),
+                  })
+                : t('setting.codex.disconnect-last')}
+            </DsText>
+          )}
+          {losesDefault && (
+            <DsText className="text-ds-ink-default-default">
+              {!nextDefault
+                ? t('setting.codex.disconnect-default-none')
+                : t(
+                    'cloudModel' in nextDefault
+                      ? 'setting.codex.disconnect-default-eigent'
+                      : 'setting.codex.disconnect-default',
+                    { model: nextDefault.name }
+                  )}
+            </DsText>
+          )}
+        </div>
+      </ConfirmModal>
     </>
   );
 }

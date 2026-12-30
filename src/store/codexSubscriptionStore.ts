@@ -57,13 +57,20 @@ type CodexSubscriptionState = {
     accountId: string,
     options?: { force?: boolean }
   ) => Promise<void>;
+  /** Drop what was fetched with a login that is now disconnected. */
+  forgetAccount: (email: string, accountId: string) => void;
 };
 
 export function codexUsageKey(email: string, accountId: string) {
   return `${email}\n${accountId}`;
 }
 
-const modelRequests = new Map<string, Promise<void>>();
+// The latest model list request per user. A list still loading for an account
+// that is no longer the one in use must not replace the current account's.
+const modelRequests = new Map<
+  string,
+  { accountId: string | null | undefined; promise: Promise<void> }
+>();
 const usageRequests = new Map<string, Promise<void>>();
 
 export const useCodexSubscriptionStore = create<CodexSubscriptionState>()(
@@ -78,24 +85,36 @@ export const useCodexSubscriptionStore = create<CodexSubscriptionState>()(
         const accountChanged =
           options.accountId !== undefined &&
           cached?.accountId !== options.accountId;
+        const running = modelRequests.get(email);
+        const loadingOther =
+          running !== undefined &&
+          options.accountId !== undefined &&
+          running.accountId !== options.accountId;
         if (
           !options.force &&
           !accountChanged &&
           cached &&
           Date.now() - cached.fetchedAt < CODEX_MODELS_TTL_MS
         ) {
+          if (loadingOther) {
+            modelRequests.delete(email);
+            set((state) => ({
+              modelsLoading: { ...state.modelsLoading, [email]: false },
+            }));
+          }
           return Promise.resolve();
         }
-        const running = modelRequests.get(email);
-        if (running) return running;
+        if (running && !loadingOther) return running.promise;
         const api = createHost().electronAPI;
         if (!api?.codexSubscriptionModels) return Promise.resolve();
+        const isLatest = () => modelRequests.get(email)?.promise === promise;
         set((state) => ({
           modelsLoading: { ...state.modelsLoading, [email]: true },
         }));
-        const request = api
+        const promise = api
           .codexSubscriptionModels(email, options.accountId ?? undefined)
           .then((result: CodexModelsResult) => {
+            if (!isLatest()) return;
             set((state) =>
               result.success
                 ? {
@@ -118,6 +137,7 @@ export const useCodexSubscriptionStore = create<CodexSubscriptionState>()(
             );
           })
           .catch(() => {
+            if (!isLatest()) return;
             set((state) => ({
               modelsError: {
                 ...state.modelsError,
@@ -126,13 +146,14 @@ export const useCodexSubscriptionStore = create<CodexSubscriptionState>()(
             }));
           })
           .finally(() => {
+            if (!isLatest()) return;
             modelRequests.delete(email);
             set((state) => ({
               modelsLoading: { ...state.modelsLoading, [email]: false },
             }));
           });
-        modelRequests.set(email, request);
-        return request;
+        modelRequests.set(email, { accountId: options.accountId, promise });
+        return promise;
       },
       fetchUsage: (email, accountId, options = {}) => {
         const key = codexUsageKey(email, accountId);
@@ -185,6 +206,28 @@ export const useCodexSubscriptionStore = create<CodexSubscriptionState>()(
           .finally(() => usageRequests.delete(key));
         usageRequests.set(key, request);
         return request;
+      },
+      forgetAccount: (email, accountId) => {
+        const running = modelRequests.get(email);
+        const loadingForIt = running?.accountId === accountId;
+        if (loadingForIt) modelRequests.delete(email);
+        set((state) => {
+          const modelsByUser = { ...state.modelsByUser };
+          const modelsError = { ...state.modelsError };
+          if (modelsByUser[email]?.accountId === accountId)
+            delete modelsByUser[email];
+          if (loadingForIt || !modelsByUser[email]) delete modelsError[email];
+          const usageByAccount = { ...state.usageByAccount };
+          delete usageByAccount[codexUsageKey(email, accountId)];
+          return {
+            modelsByUser,
+            modelsError,
+            usageByAccount,
+            modelsLoading: loadingForIt
+              ? { ...state.modelsLoading, [email]: false }
+              : state.modelsLoading,
+          };
+        });
       },
     }),
     {

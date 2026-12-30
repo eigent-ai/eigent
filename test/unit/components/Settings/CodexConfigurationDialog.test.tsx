@@ -29,12 +29,22 @@ const mocks = vi.hoisted(() => ({
   auth: {
     email: 'me@eigent.test',
     codex_model_type: 'gpt-main',
+    cloud_model_type: 'cloud-gpt',
     modelType: 'cloud',
+    setCloudModelType: vi.fn(),
     setCodexModelType: vi.fn(),
+    setModelType: vi.fn(),
   },
   inventory: {} as Record<string, unknown>,
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   notify: vi.fn(),
+  setProviderDefault: vi.fn(),
+  toastSuccess: vi.fn(),
+}));
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess } }));
+vi.mock('@/store/cloudModelStore', () => ({
+  useCloudModelStore: (selector: (state: unknown) => unknown) =>
+    selector({ getEffectiveModelId: (id: string) => id }),
 }));
 
 vi.mock('@/store/authStore', () => ({
@@ -53,7 +63,18 @@ vi.mock('@/host/createHost', () => ({
 vi.mock('@/lib/configuredModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/configuredModels')>()),
   notifyModelConfigurationsChanged: mocks.notify,
+  setConfiguredProviderDefault: mocks.setProviderDefault,
 }));
+
+const cloudModel = (id: string, name: string) => ({ id, display_name: name });
+const ownModel = (id: number, model: string, prefer = false) => ({
+  id,
+  provider_name: 'openai',
+  model_type: model,
+  prefer,
+  key_state: 'saved',
+  is_valid: true,
+});
 
 const account = (
   id: string,
@@ -73,6 +94,10 @@ const account = (
 
 function signedIn(accounts: CodexAccount[]) {
   mocks.inventory = {
+    records: [],
+    cloudModels: [],
+    hidden: [],
+    cloudAvailable: true,
     codexConnected: accounts.some((item) => item.active && item.connected),
     codexAccounts: accounts,
     codexActiveAccountId: accounts.find((item) => item.active)?.id ?? null,
@@ -192,7 +217,7 @@ describe('Codex configuration', () => {
     );
   });
 
-  it('switches the account runs use and removes one', async () => {
+  it('switches the account runs use', async () => {
     const user = userEvent.setup();
     signedIn([
       account('work', 'me@work.test', { active: true }),
@@ -200,6 +225,10 @@ describe('Codex configuration', () => {
     ]);
     render(<CodexConfigurationDialog onClose={vi.fn()} />);
 
+    // The account in use has nothing to switch to.
+    expect(
+      screen.queryByRole('button', { name: 'Actions for me@work.test' })
+    ).not.toBeInTheDocument();
     await user.click(
       screen.getByRole('button', { name: 'Actions for me@home.test' })
     );
@@ -211,32 +240,129 @@ describe('Codex configuration', () => {
       'me@eigent.test',
       'home'
     );
-
-    await user.click(
-      screen.getByRole('button', { name: 'Actions for me@home.test' })
-    );
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Remove account' })
-    );
-    expect(mocks.api.codexSubscriptionDisconnect).toHaveBeenCalledWith(
-      'me@eigent.test',
-      'home'
-    );
-    await waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps the last account while Codex is the default model', async () => {
+  async function askToDisconnect(label: string) {
     const user = userEvent.setup();
+    render(<CodexConfigurationDialog onClose={vi.fn()} />);
+    await user.click(
+      screen.getByRole('button', { name: `Disconnect ${label}` })
+    );
+    const dialog = await screen.findByRole('alertdialog', {
+      name: `Disconnect ${label}?`,
+    });
+    // Nothing happens until the user confirms.
+    expect(mocks.api.codexSubscriptionDisconnect).not.toHaveBeenCalled();
+    return {
+      user,
+      dialog,
+      confirm: () =>
+        user.click(within(dialog).getByRole('button', { name: 'Disconnect' })),
+    };
+  }
+
+  it('disconnects one of two accounts and says which one runs use next', async () => {
+    mocks.auth.modelType = 'codex_subscription';
+    signedIn([
+      account('work', 'me@work.test', { active: true }),
+      account('home', 'me@home.test'),
+    ]);
+    const { dialog, confirm } = await askToDisconnect('me@work.test');
+    expect(dialog).toHaveTextContent('Runs will use me@home.test instead.');
+    expect(dialog).not.toHaveTextContent('default model');
+    await confirm();
+
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalled());
+    expect(mocks.api.codexSubscriptionDisconnect).toHaveBeenCalledWith(
+      'me@eigent.test',
+      'work'
+    );
+    expect(mocks.auth.setModelType).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('says nothing changes for runs when the account is not in use', async () => {
+    mocks.auth.modelType = 'codex_subscription';
+    signedIn([
+      account('spare', 'me@spare.test'),
+      account('work', 'me@work.test', { active: true }),
+      account('home', 'me@home.test'),
+    ]);
+    const { dialog, confirm } = await askToDisconnect('me@home.test');
+    expect(dialog).not.toHaveTextContent('Runs will use');
+    expect(dialog).not.toHaveTextContent('Sessions using a Codex model');
+    expect(dialog).not.toHaveTextContent('default model');
+    await confirm();
+
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalled());
+    expect(mocks.auth.setModelType).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('disconnects the last account while Codex is the default model', async () => {
     mocks.auth.modelType = 'codex_subscription';
     signedIn([account('work', 'me@work.test', { active: true })]);
-    render(<CodexConfigurationDialog onClose={vi.fn()} />);
-
-    await user.click(
-      screen.getByRole('button', { name: 'Actions for me@work.test' })
+    mocks.inventory.cloudModels = [
+      cloudModel('cloud-mini', 'Cloud Mini'),
+      cloudModel('cloud-gpt', 'Cloud GPT'),
+    ];
+    useCodexSubscriptionStore.setState({
+      modelsByUser: {
+        'me@eigent.test': { accountId: 'work', models: [], fetchedAt: 1 },
+      },
+    });
+    const { dialog, confirm } = await askToDisconnect('me@work.test');
+    expect(dialog).toHaveTextContent(
+      'The default changes to Cloud GPT from Eigent, which uses your credits.'
     );
-    expect(
-      await screen.findByRole('menuitem', { name: 'Remove account' })
-    ).toHaveAttribute('data-disabled');
+    await confirm();
+
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+    expect(mocks.auth.setCloudModelType).toHaveBeenCalledWith('cloud-gpt');
+    expect(mocks.auth.setModelType).toHaveBeenCalledWith('cloud');
+    expect(useCodexSubscriptionStore.getState().modelsByUser).toEqual({});
+  });
+
+  it('falls back to the preferred own model before one that uses credits', async () => {
+    mocks.auth.modelType = 'codex_subscription';
+    signedIn([account('work', 'me@work.test', { active: true })]);
+    const preferred = ownModel(2, 'gpt-own', true);
+    mocks.inventory.cloudModels = [cloudModel('cloud-gpt', 'Cloud GPT')];
+    mocks.inventory.records = [ownModel(1, 'gpt-other'), preferred];
+    const { dialog, confirm } = await askToDisconnect('me@work.test');
+    expect(dialog).toHaveTextContent(/The default changes to .+\./);
+    expect(dialog).not.toHaveTextContent('credits');
+    await confirm();
+
+    await waitFor(() =>
+      expect(mocks.setProviderDefault).toHaveBeenCalledWith(preferred)
+    );
+    expect(mocks.auth.setCloudModelType).not.toHaveBeenCalled();
+  });
+
+  it('asks for another default when no other model is set up', async () => {
+    mocks.auth.modelType = 'codex_subscription';
+    signedIn([account('work', 'me@work.test', { active: true })]);
+    const { dialog, confirm } = await askToDisconnect('me@work.test');
+    expect(dialog).toHaveTextContent('Choose another default');
+    await confirm();
+
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
+    expect(mocks.auth.setModelType).not.toHaveBeenCalled();
+  });
+
+  it('keeps the default model when the disconnect fails', async () => {
+    mocks.auth.modelType = 'codex_subscription';
+    signedIn([account('work', 'me@work.test', { active: true })]);
+    mocks.inventory.cloudModels = [cloudModel('cloud-gpt', 'Cloud GPT')];
+    mocks.api.codexSubscriptionDisconnect.mockResolvedValue({ success: false });
+    const { confirm } = await askToDisconnect('me@work.test');
+    await confirm();
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mocks.auth.setModelType).not.toHaveBeenCalled();
+    expect(mocks.notify).not.toHaveBeenCalled();
   });
 
   it('asks to sign in before offering models', () => {

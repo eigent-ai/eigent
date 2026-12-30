@@ -135,6 +135,26 @@ export function selectableConfiguredModels({
   ];
 }
 
+/**
+ * The model that takes over as the default when Codex is disconnected: the
+ * user's preferred own model, else the Eigent model last chosen (or the first
+ * one shown), else any own model. Null when nothing else is set up.
+ */
+export function defaultModelWithoutCodex(
+  choices: ConfiguredModelChoice[],
+  cloudModelType: string | null | undefined
+): Exclude<ConfiguredModelChoice, { codexModel: string }> | null {
+  const own = choices.filter((choice) => 'record' in choice);
+  const cloud = choices.filter((choice) => 'cloudModel' in choice);
+  return (
+    own.find((choice) => choice.record.prefer) ??
+    cloud.find((choice) => choice.cloudModel.id === cloudModelType) ??
+    cloud[0] ??
+    own[0] ??
+    null
+  );
+}
+
 function endpointHost(endpoint: string) {
   try {
     return new URL(endpoint).host;

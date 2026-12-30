@@ -15,14 +15,25 @@
 // Hands out a usable Codex access token for a saved login, refreshing it when
 // it is about to expire. The resolver (for runs) and the model and usage
 // lookups (for Settings) both go through here, so a refresh token is used by
-// one request at a time.
+// one request at a time. Disconnecting a login goes through here too, so a
+// refresh that is still running cannot bring the login back.
 
-import { codexOAuthClientId, codexOAuthTokenUrl } from './codexOAuth';
-import { loadCodexCredential, saveCodexCredential } from './credentialStore';
+import {
+  codexOAuthClientId,
+  codexOAuthRevokeUrl,
+  codexOAuthTokenUrl,
+} from './codexOAuth';
+import {
+  clearCodexCredential,
+  codexAccountIds,
+  loadCodexCredential,
+  saveCodexCredential,
+} from './credentialStore';
 import { expiresAtFromTokenPayload } from './oauthToken';
 import type { CodexCredential } from './types';
 
 const EXPIRES_SOON_MS = 60_000;
+const REVOKE_TIMEOUT_MS = 10_000;
 
 export type UsableCodexCredential =
   | { ok: true; credential: CodexCredential }
@@ -84,8 +95,65 @@ async function requestRefresh(
     status: 'connected',
     updated_at: new Date().toISOString(),
   };
+  // The login was disconnected while this request ran: saving would bring it
+  // back, so give up the new token as well.
+  if (
+    credential.account_id &&
+    !codexAccountIds(email).includes(credential.account_id)
+  ) {
+    void revokeCodexCredential(refreshed);
+    return null;
+  }
   saveCodexCredential(email, refreshed);
   return refreshed;
+}
+
+/**
+ * Ask OpenAI to end a login, as `codex logout` does. Best effort: the login is
+ * already gone from this device, so a failure only leaves its token to expire.
+ */
+export async function revokeCodexCredential(
+  credential: CodexCredential
+): Promise<boolean> {
+  const refreshToken = credential.refresh_token;
+  const token = refreshToken || credential.access_token;
+  if (!token) return false;
+  try {
+    const response = await fetch(codexOAuthRevokeUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        token,
+        token_type_hint: refreshToken ? 'refresh_token' : 'access_token',
+        ...(refreshToken ? { client_id: codexOAuthClientId() } : {}),
+      }),
+      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Disconnect one saved login, or every login without an `accountId`: remove it
+ * from this device, then revoke its token in the background.
+ */
+export function disconnectCodexAccount(
+  email: string,
+  accountId?: string | null
+): { revoked: Promise<boolean[]> } {
+  const removed: CodexCredential[] = [];
+  for (const id of accountId ? [accountId] : codexAccountIds(email)) {
+    try {
+      const credential = loadCodexCredential(email, id);
+      if (credential) removed.push(credential);
+    } catch {
+      // A token that can't be read can't be revoked, but still goes.
+    }
+  }
+  clearCodexCredential(email, accountId);
+  return { revoked: Promise.all(removed.map(revokeCodexCredential)) };
 }
 
 /** Refresh a saved login's token. Concurrent callers share one request. */

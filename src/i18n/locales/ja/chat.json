@@ -620,6 +620,7 @@
   "notice-space-folder-description": "ホームフォルダ内のフォルダ（「書類」など）からスペースを作成してください。",
   "notice-space-folder-missing": "このスペースのフォルダがこのコンピューターに見つかりません。",
   "notice-space-folder-missing-description": "移動または削除されたか、別のコンピューターにある可能性があります。",
+  "codex-not-connected": "Codex はこのデバイスで接続されていません。設定 > モデルで接続するか、別のモデルを選択してください。",
   "model-key-needed": "このモデルのキーはこのデバイスに保存されていません。設定 > モデルでもう一度入力してください。",
   "image-copy": "画像をコピー",
   "image-copied": "画像をコピーしました",

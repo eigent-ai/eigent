@@ -14,6 +14,7 @@
 
 const CODEX_OAUTH_AUTH_URL_ENV = 'CODEX_OAUTH_AUTH_URL';
 const CODEX_OAUTH_TOKEN_URL_ENV = 'CODEX_OAUTH_TOKEN_URL';
+const CODEX_OAUTH_REVOKE_URL_ENV = 'CODEX_OAUTH_REVOKE_URL';
 const CODEX_OAUTH_CLIENT_ID_ENV = 'CODEX_OAUTH_CLIENT_ID';
 const CODEX_OAUTH_SCOPES_ENV = 'CODEX_OAUTH_SCOPES';
 const CODEX_OAUTH_REDIRECT_URI_ENV = 'CODEX_OAUTH_REDIRECT_URI';
@@ -48,6 +49,16 @@ export function codexOAuthTokenUrl(): string {
     process.env[CODEX_OAUTH_TOKEN_URL_ENV]?.trim() ||
     DEFAULT_CODEX_OAUTH_TOKEN_URL
   );
+}
+
+/**
+ * Where a login's tokens are revoked. It follows the token address, so a
+ * token only ever goes back to the server that issued it.
+ */
+export function codexOAuthRevokeUrl(): string {
+  const configured = process.env[CODEX_OAUTH_REVOKE_URL_ENV]?.trim();
+  if (configured) return configured;
+  return new URL('/oauth/revoke', codexOAuthTokenUrl()).toString();
 }
 
 export function codexOAuthClientId(): string {

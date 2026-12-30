@@ -32,9 +32,11 @@ import {
   codexOAuthScopes,
   codexOAuthTokenUrl,
 } from './codexOAuth';
-import { getUsableCodexCredential } from './credentialAccess';
 import {
-  clearCodexCredential,
+  disconnectCodexAccount,
+  getUsableCodexCredential,
+} from './credentialAccess';
+import {
   getCodexAccountStatus,
   saveCodexCredential,
   setActiveCodexAccount,
@@ -348,7 +350,8 @@ export function registerCodexSubscriptionAuthIpcHandlers(ipcMain: IpcMain) {
     return getCodexAccountStatus(normalizedEmail);
   });
 
-  // Removes one saved login, or every login when no account id is given.
+  // Removes one saved login, or every login when no account id is given. The
+  // tokens are revoked in the background, so being offline can't block it.
   ipcMain.handle(
     'subscription-auth:codex-disconnect',
     (
@@ -360,7 +363,14 @@ export function registerCodexSubscriptionAuthIpcHandlers(ipcMain: IpcMain) {
       if (!normalizedEmail) {
         return { success: false, error_code: 'email_required' };
       }
-      clearCodexCredential(normalizedEmail, normalizeAccountId(accountId));
+      const { revoked } = disconnectCodexAccount(
+        normalizedEmail,
+        normalizeAccountId(accountId)
+      );
+      void revoked.then((results) => {
+        if (results.includes(false))
+          log.warn('[CODEX AUTH] Could not revoke a disconnected login');
+      });
       notifyCodexStatusChanged();
       return { success: true };
     }

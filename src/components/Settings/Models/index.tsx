@@ -229,6 +229,15 @@ function ModelsContent() {
     matches(`Codex ${choice.name} ${choice.slug}`)
   );
   const visibleCodexCount = visibleCodexChoices.length;
+  // Until the account's list is here, only the saved model shows. Say why.
+  const codexListNote = query.trim()
+    ? null
+    : inventory.codexModelsLoading &&
+        (inventory.codexModelsError || !inventory.codexModels.length)
+      ? t('setting.loading-models')
+      : inventory.codexModelsError
+        ? t('setting.codex.models-error')
+        : null;
   const codexDefault = (slug: string) =>
     auth.modelType === 'codex_subscription' && auth.codex_model_type === slug;
   const visibleCount =
@@ -1035,31 +1044,50 @@ function ModelsContent() {
                           )}
                         </>
                       ) : codex ? (
-                        visibleCodexChoices.map((choice) => (
-                          <div key={choice.slug} className={modelRowClass}>
-                            <DsText
-                              className="min-w-0 flex-1 truncate"
-                              weight="medium"
-                              title={choice.slug}
-                            >
-                              {choice.name}
-                            </DsText>
-                            {codexDefault(choice.slug) && badge}
-                            {modelStatus(inventory.codexConnected)}
-                            {actions(
-                              choice.name,
-                              <DropdownMenuItem
-                                disabled={codexDefault(choice.slug)}
-                                onSelect={() => {
-                                  auth.setCodexModelType(choice.slug);
-                                  auth.setModelType('codex_subscription');
-                                }}
+                        <>
+                          {visibleCodexChoices.map((choice) => (
+                            <div key={choice.slug} className={modelRowClass}>
+                              <DsText
+                                className="min-w-0 flex-1 truncate"
+                                weight="medium"
+                                title={choice.slug}
                               >
-                                {t('setting.set-as-default')}
-                              </DropdownMenuItem>
-                            )}
-                          </div>
-                        ))
+                                {choice.name}
+                              </DsText>
+                              {codexDefault(choice.slug) && badge}
+                              {modelStatus(inventory.codexConnected)}
+                              {actions(
+                                choice.name,
+                                <DropdownMenuItem
+                                  disabled={codexDefault(choice.slug)}
+                                  onSelect={() => {
+                                    auth.setCodexModelType(choice.slug);
+                                    auth.setModelType('codex_subscription');
+                                  }}
+                                >
+                                  {t('setting.set-as-default')}
+                                </DropdownMenuItem>
+                              )}
+                            </div>
+                          ))}
+                          {codexListNote && (
+                            <div className={modelRowClass}>
+                              <DsText className="min-w-0 flex-1 text-ds-ink-muted-default">
+                                {codexListNote}
+                              </DsText>
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                disabled={inventory.codexModelsLoading}
+                                onClick={() =>
+                                  void inventory.refreshCodexModels()
+                                }
+                              >
+                                {t('setting.refresh')}
+                              </Button>
+                            </div>
+                          )}
+                        </>
                       ) : (
                         records.map((record) => {
                           const configured = getProviderValid(record);
