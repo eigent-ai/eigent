@@ -206,9 +206,7 @@ export function createTestEnvironment() {
         hasLockFiles:
           mockEnv.mockState.filesystem.installingLockExists ||
           mockEnv.mockState.filesystem.installedLockExists,
-        toolsAvailable:
-          mockEnv.mockState.processes.uvAvailable &&
-          mockEnv.mockState.processes.bunAvailable,
+        toolsAvailable: mockEnv.mockState.processes.uvAvailable,
         venvExists:
           electronAPI.mockState.venvExists &&
           mockEnv.mockState.filesystem.venvExists,

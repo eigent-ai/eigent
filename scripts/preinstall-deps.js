@@ -51,10 +51,6 @@ const MINGIT_X64_URL =
 const MINGIT_X64_SHA256 =
   'f48e2d2dc74a24454adc6d8fd0ac25bf9c2386f19cfb06202b9465aaad4f9f05';
 
-// Bun version bundled with the app. Keep it in sync with the "Install bun" step
-// in .github/workflows/{build,build-view,pre-build,pre-build-view}.yml.
-const BUN_VERSION = '1.4.5';
-
 // Terminal base packages - keep in sync with electron/main/utils/process.ts
 const TERMINAL_BASE_PACKAGES = [
   // For the agent's `pip install`, which installs into the Task's own venv
@@ -277,32 +273,6 @@ async function downloadFileWithValidation(
   }
 
   throw new Error(`Failed to download ${fileType} from all sources`);
-}
-
-/**
- * Get Bun download URL list
- */
-function getBunUrls(platform, arch) {
-  const filename = `bun-${platform}-${arch}.zip`;
-  return [
-    {
-      url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/${filename}`,
-      name: 'GitHub',
-    },
-  ];
-}
-
-/**
- * Check that an existing bun is the version we bundle
- */
-function isPinnedBun(bunPath) {
-  const version = execSync(`"${bunPath}" --version`, {
-    encoding: 'utf-8',
-    stdio: 'pipe',
-  }).trim();
-  if (version === BUN_VERSION) return true;
-  console.log(`   Skipping bun ${version} at ${bunPath}, need ${BUN_VERSION}`);
-  return false;
 }
 
 /**
@@ -654,198 +624,6 @@ async function installUv() {
 }
 
 /**
- * Install bun binary
- */
-async function installBun() {
-  console.log('\n📥 Installing bun...');
-  const platform = process.platform;
-  const arch = process.arch;
-  const bunPath = path.join(BIN_DIR, platform === 'win32' ? 'bun.exe' : 'bun');
-
-  if (fs.existsSync(bunPath)) {
-    // Verify the binary actually works (correct architecture and version)
-    try {
-      if (isPinnedBun(bunPath)) {
-        console.log('✅ bun already installed');
-        return bunPath;
-      }
-    } catch (e) {
-      console.error(`Error verifying bun binary: ${e}`);
-      console.log(
-        '⚠️  Existing bun binary is invalid or wrong architecture, removing...'
-      );
-    }
-    fs.unlinkSync(bunPath);
-  }
-
-  // Check manual path
-  const manualBunPath = process.env.MANUAL_BUN_PATH;
-  if (manualBunPath && fs.existsSync(manualBunPath)) {
-    console.log(`📋 Using manually provided bun binary: ${manualBunPath}`);
-    fs.copyFileSync(manualBunPath, bunPath);
-    if (platform !== 'win32') {
-      fs.chmodSync(bunPath, '755');
-    }
-    return bunPath;
-  }
-
-  // Try to find bun in system PATH
-  try {
-    const whichCommand = platform === 'win32' ? 'where bun' : 'which bun';
-    const output = execSync(whichCommand, {
-      encoding: 'utf-8',
-      stdio: 'pipe',
-    }).trim();
-    const paths = output
-      .split(/[\r\n]+/)
-      .map((p) => p.trim())
-      .filter((p) => p && !p.includes('INFO:'));
-
-    for (const systemBunPath of paths) {
-      if (
-        systemBunPath &&
-        fs.existsSync(systemBunPath) &&
-        isPinnedBun(systemBunPath)
-      ) {
-        console.log(`📋 Using system bun: ${systemBunPath}`);
-        fs.copyFileSync(systemBunPath, bunPath);
-        if (platform !== 'win32') {
-          fs.chmodSync(bunPath, '755');
-        }
-        return bunPath;
-      }
-    }
-
-    // Also try common Windows paths (npm global install locations)
-    if (platform === 'win32') {
-      const npmPrefix = execSync('npm config get prefix', {
-        encoding: 'utf-8',
-        stdio: 'pipe',
-      }).trim();
-      const commonPaths = [
-        path.join(npmPrefix, 'bun.exe'),
-        path.join(npmPrefix, 'bun.cmd'),
-        path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'bun.exe'),
-        path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'bun.cmd'),
-        path.join(os.homedir(), 'AppData', 'Local', 'npm', 'bun.exe'),
-        path.join(os.homedir(), '.bun', 'bin', 'bun.exe'),
-        'C:\\Program Files\\nodejs\\bun.exe',
-        'C:\\Program Files\\bun\\bun.exe',
-        'C:\\bun\\bun.exe',
-      ];
-
-      for (const commonPath of commonPaths) {
-        if (fs.existsSync(commonPath) && isPinnedBun(commonPath)) {
-          console.log(`📋 Using bun from common path: ${commonPath}`);
-          fs.copyFileSync(commonPath, bunPath);
-          return bunPath;
-        }
-      }
-    }
-  } catch (error) {
-    // bun not found in PATH, continue to download
-    console.log(
-      `   bun not found in system PATH (${error.message}), will download...`
-    );
-  }
-
-  // Determine platform and architecture
-  let bunPlatform, bunArch;
-
-  if (platform === 'darwin') {
-    bunPlatform = 'darwin';
-    bunArch = arch === 'arm64' ? 'aarch64' : 'x64';
-  } else if (platform === 'linux') {
-    bunPlatform = 'linux';
-    bunArch = arch === 'arm64' ? 'aarch64' : 'x64';
-  } else if (platform === 'win32') {
-    bunPlatform = 'windows';
-    bunArch = 'x64';
-  } else {
-    throw new Error(`Unsupported platform: ${platform}`);
-  }
-
-  const tempFilename = path.join(BIN_DIR, `bun-download-${Date.now()}.zip`);
-
-  console.log(`   Platform: ${bunPlatform}-${bunArch}`);
-
-  // Try using curl first (more reliable for redirects)
-  try {
-    const urlsToTry = getBunUrls(bunPlatform, bunArch);
-    const url = urlsToTry[0].url;
-
-    console.log(`   Trying to download with curl: ${url}`);
-    execSync(`curl -L -o "${tempFilename}" "${url}"`, { stdio: 'inherit' });
-
-    if (fs.existsSync(tempFilename) && isValidZip(tempFilename)) {
-      console.log('   ✅ Downloaded successfully with curl');
-    } else {
-      throw new Error('Downloaded file is invalid');
-    }
-  } catch (curlError) {
-    console.log(`   ⚠️  curl download failed: ${curlError.message}`);
-    console.log('   Falling back to manual download...');
-
-    // Fallback to manual download
-    const urlsToTry = getBunUrls(bunPlatform, bunArch);
-    await downloadFileWithValidation(
-      urlsToTry,
-      tempFilename,
-      isValidZip,
-      'ZIP'
-    );
-  }
-
-  // Extract
-  console.log('   Extracting...');
-
-  try {
-    const AdmZip = (await import('adm-zip')).default;
-    const zip = new AdmZip(tempFilename);
-    const entries = zip.getEntries();
-
-    for (const entry of entries) {
-      const name = entry.entryName;
-      if (
-        name === 'bun' ||
-        name === 'bun.exe' ||
-        name.endsWith('/bun') ||
-        name.endsWith('/bun.exe')
-      ) {
-        zip.extractEntryTo(entry, BIN_DIR, false, true);
-        break;
-      }
-    }
-  } catch (admZipError) {
-    console.error(`Error extracting zip: ${admZipError}`);
-    console.log('   Using system unzip...');
-    if (platform === 'win32') {
-      execSync(
-        `powershell -command "Expand-Archive -Path '${tempFilename}' -DestinationPath '${BIN_DIR}' -Force"`,
-        { stdio: 'inherit' }
-      );
-    } else {
-      execSync(`unzip -o "${tempFilename}" -d "${BIN_DIR}"`, {
-        stdio: 'inherit',
-      });
-    }
-  }
-
-  if (platform !== 'win32' && fs.existsSync(bunPath)) {
-    fs.chmodSync(bunPath, '755');
-  }
-
-  fs.unlinkSync(tempFilename);
-
-  if (fs.existsSync(bunPath)) {
-    console.log('✅ bun installed successfully');
-    return bunPath;
-  } else {
-    throw new Error('bun binary not found after extraction');
-  }
-}
-
-/**
  * Install Python dependencies
  */
 async function installPythonDeps(uvPath) {
@@ -1163,7 +941,6 @@ async function installBrowserToolkitDeps(uvPath, venvPath) {
 async function main() {
   try {
     const uvPath = await installUv();
-    await installBun();
     await installMinGit();
     await installPythonDeps(uvPath);
     await installTerminalBaseVenv(uvPath);

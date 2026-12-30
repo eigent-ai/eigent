@@ -40,7 +40,6 @@ export interface MockEnvironmentState {
   };
   processes: {
     uvAvailable: boolean;
-    bunAvailable: boolean;
     uvicornRunning: boolean;
     uvSyncInProgress: boolean;
     installationInProgress: boolean;
@@ -81,12 +80,11 @@ export function createFileSystemMock() {
       eigentVenvsDirExists: true,
       eigentRuntimeDirExists: true,
       resourcesDirExists: true,
-      binariesExist: { uv: true, bun: true },
+      binariesExist: { uv: true },
       oldVenvsExist: [],
     },
     processes: {
       uvAvailable: true,
-      bunAvailable: true,
       uvicornRunning: false,
       uvSyncInProgress: false,
       installationInProgress: false,
@@ -270,12 +268,11 @@ dependencies = ["fastapi", "uvicorn"]
           eigentVenvsDirExists: true,
           eigentRuntimeDirExists: true,
           resourcesDirExists: true,
-          binariesExist: { uv: true, bun: true },
+          binariesExist: { uv: true },
           oldVenvsExist: [],
         },
         processes: {
           uvAvailable: true,
-          bunAvailable: true,
           uvicornRunning: false,
           uvSyncInProgress: false,
           installationInProgress: false,
@@ -514,6 +511,11 @@ export function createProcessUtilsMock() {
     cleanupOldVenvs: vi.fn(),
     isBinaryExists: vi.fn(),
     getUvEnv: vi.fn(),
+    getVenvPythonPath: vi.fn(),
+    getTerminalVenvPath: vi.fn(),
+    getPrebuiltPythonDir: vi.fn(),
+    getPrebuiltTerminalVenvPath: vi.fn(),
+    TERMINAL_BASE_PACKAGES: ['pandas', 'numpy'],
     mockState: {} as MockEnvironmentState,
 
     setup: (mockState: MockEnvironmentState) => {
@@ -542,9 +544,6 @@ export function createProcessUtilsMock() {
           if (scriptPath.includes('install-uv')) {
             mockState.filesystem.binariesExist['uv'] = true;
             mockState.processes.uvAvailable = true;
-          } else if (scriptPath.includes('install-bun')) {
-            mockState.filesystem.binariesExist['bun'] = true;
-            mockState.processes.bunAvailable = true;
           }
           return true;
         }
@@ -572,6 +571,17 @@ export function createProcessUtilsMock() {
       utilsMock.getVenvPath.mockImplementation((version: string) => {
         return `${mockState.system.homedir}/.eigent/venvs/backend-${version}`;
       });
+
+      utilsMock.getVenvPythonPath.mockImplementation((venvPath: string) => {
+        return `${venvPath}/bin/python`;
+      });
+
+      utilsMock.getTerminalVenvPath.mockImplementation((version: string) => {
+        return `${mockState.system.homedir}/.eigent/venvs/terminal_base-${version}`;
+      });
+
+      utilsMock.getPrebuiltPythonDir.mockReturnValue(null);
+      utilsMock.getPrebuiltTerminalVenvPath.mockReturnValue(null);
 
       utilsMock.getVenvsBaseDir.mockReturnValue(
         `${mockState.system.homedir}/.eigent/venvs`
@@ -651,9 +661,8 @@ export function setupMockEnvironment() {
         fsMock.mockState.filesystem.venvExists = false;
         fsMock.mockState.filesystem.versionFileExists = false;
         fsMock.mockState.filesystem.installedLockExists = false;
-        fsMock.mockState.filesystem.binariesExist = { uv: false, bun: false };
+        fsMock.mockState.filesystem.binariesExist = { uv: false };
         fsMock.mockState.processes.uvAvailable = false;
-        fsMock.mockState.processes.bunAvailable = false;
       },
 
       versionUpdate: (oldVersion: string, newVersion: string) => {
@@ -676,7 +685,7 @@ export function setupMockEnvironment() {
         fsMock.mockState.network.canConnectToDefault = false;
         fsMock.mockState.network.canConnectToMirror = false;
         fsMock.mockState.processes.uvAvailable = false;
-        fsMock.mockState.filesystem.binariesExist = { uv: false, bun: false };
+        fsMock.mockState.filesystem.binariesExist = { uv: false };
 
         // Note: installCommandTool is defined in the install-deps module,
         // not in process utils, so it should be mocked in the test itself

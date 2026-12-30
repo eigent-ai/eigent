@@ -35,14 +35,12 @@ describe('createWindow - Installation State Detection Logic', () => {
         ? mockState.filesystem.versionFileContent
         : '';
       const uvExists = mockState.filesystem.binariesExist['uv'] || false;
-      const bunExists = mockState.filesystem.binariesExist['bun'] || false;
       const installationCompleted = mockState.filesystem.installedLockExists;
 
       return (
         !versionExists ||
         savedVersion !== currentVersion ||
         !uvExists ||
-        !bunExists ||
         !installationCompleted
       );
     };
@@ -77,7 +75,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -90,7 +88,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '  1.0.0  \n';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       // In the real code, version content is trimmed
@@ -99,7 +97,6 @@ describe('createWindow - Installation State Detection Logic', () => {
       const needsInstallation =
         trimmedVersion !== mockEnv.mockState.app.currentVersion ||
         !mockEnv.mockState.filesystem.binariesExist['uv'] ||
-        !mockEnv.mockState.filesystem.binariesExist['bun'] ||
         !mockEnv.mockState.filesystem.installedLockExists;
 
       expect(needsInstallation).toBe(false);
@@ -111,20 +108,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: true };
-      mockEnv.mockState.filesystem.installedLockExists = true;
-
-      const needsInstallation = await installationStateChecker(
-        mockEnv.mockState
-      );
-      expect(needsInstallation).toBe(true);
-    });
-
-    it('should require installation when bun binary is missing', async () => {
-      mockEnv.mockState.filesystem.versionFileExists = true;
-      mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
-      mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -137,7 +121,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -152,7 +136,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = false;
 
       const needsInstallation = await installationStateChecker(
@@ -165,7 +149,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -178,7 +162,7 @@ describe('createWindow - Installation State Detection Logic', () => {
   describe('Combined Failure Scenarios', () => {
     it('should require installation when multiple conditions fail', async () => {
       mockEnv.mockState.filesystem.versionFileExists = false;
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
       mockEnv.mockState.filesystem.installedLockExists = false;
 
       const needsInstallation = await installationStateChecker(
@@ -191,7 +175,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '0.9.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -202,7 +186,7 @@ describe('createWindow - Installation State Detection Logic', () => {
 
     it('should require installation when only lock file is present', async () => {
       mockEnv.mockState.filesystem.versionFileExists = false;
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -217,7 +201,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -230,7 +214,7 @@ describe('createWindow - Installation State Detection Logic', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0-beta.1';
       mockEnv.mockState.app.currentVersion = '1.0.0-beta.1';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
       mockEnv.mockState.filesystem.installedLockExists = true;
 
       const needsInstallation = await installationStateChecker(
@@ -287,7 +271,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           versionFileContent: '1.0.0',
           currentVersion: '1.0.0',
           uvExists: true,
-          bunExists: true,
           installedLockExists: true,
         },
         expectedNeedsInstallation: false,
@@ -299,7 +282,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           versionFileContent: '',
           currentVersion: '1.0.0',
           uvExists: true,
-          bunExists: true,
           installedLockExists: true,
         },
         expectedNeedsInstallation: true,
@@ -311,7 +293,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           versionFileContent: '0.9.0',
           currentVersion: '1.0.0',
           uvExists: true,
-          bunExists: true,
           installedLockExists: true,
         },
         expectedNeedsInstallation: true,
@@ -323,19 +304,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           versionFileContent: '1.0.0',
           currentVersion: '1.0.0',
           uvExists: false,
-          bunExists: true,
-          installedLockExists: true,
-        },
-        expectedNeedsInstallation: true,
-      },
-      {
-        name: 'Missing bun binary',
-        setup: {
-          versionFileExists: true,
-          versionFileContent: '1.0.0',
-          currentVersion: '1.0.0',
-          uvExists: true,
-          bunExists: false,
           installedLockExists: true,
         },
         expectedNeedsInstallation: true,
@@ -347,7 +315,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           versionFileContent: '1.0.0',
           currentVersion: '1.0.0',
           uvExists: true,
-          bunExists: true,
           installedLockExists: false,
         },
         expectedNeedsInstallation: true,
@@ -364,7 +331,6 @@ describe('createWindow - Installation State Detection Logic', () => {
         mockEnv.mockState.app.currentVersion = setup.currentVersion;
         mockEnv.mockState.filesystem.binariesExist = {
           uv: setup.uvExists,
-          bun: setup.bunExists,
         };
         mockEnv.mockState.filesystem.installedLockExists =
           setup.installedLockExists;
@@ -389,7 +355,6 @@ describe('createWindow - Installation State Detection Logic', () => {
           mockState.filesystem.versionFileContent ===
           mockState.app.currentVersion,
         uvExists: mockState.filesystem.binariesExist['uv'] || false,
-        bunExists: mockState.filesystem.binariesExist['bun'] || false,
         installationCompleted: mockState.filesystem.installedLockExists,
       };
 
@@ -398,7 +363,6 @@ describe('createWindow - Installation State Detection Logic', () => {
       expect(logData).toHaveProperty('versionExists');
       expect(logData).toHaveProperty('versionMatch');
       expect(logData).toHaveProperty('uvExists');
-      expect(logData).toHaveProperty('bunExists');
       expect(logData).toHaveProperty('installationCompleted');
 
       // Verify the logic is consistent
@@ -406,7 +370,6 @@ describe('createWindow - Installation State Detection Logic', () => {
         !logData.versionExists ||
         !logData.versionMatch ||
         !logData.uvExists ||
-        !logData.bunExists ||
         !logData.installationCompleted;
 
       expect(logData.needsInstallation).toBe(expectedNeedsInstallation);

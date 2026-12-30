@@ -69,16 +69,11 @@ export const checkAndInstallDepsOnUpdate = async ({
       prebuiltBinDir,
       process.platform === 'win32' ? 'uv.exe' : 'uv'
     );
-    const bunPath = path.join(
-      prebuiltBinDir,
-      process.platform === 'win32' ? 'bun.exe' : 'bun'
-    );
     const pyvenvCfg = path.join(prebuiltVenvDir, 'pyvenv.cfg');
 
-    const hasBinaries = fs.existsSync(uvPath) && fs.existsSync(bunPath);
     const hasVenv = fs.existsSync(pyvenvCfg);
 
-    if (hasBinaries && hasVenv) {
+    if (fs.existsSync(uvPath) && hasVenv) {
       log.info(
         '[DEPS INSTALL] Prebuilt dependencies found, skipping installation'
       );
@@ -182,8 +177,7 @@ export const checkAndInstallDepsOnUpdate = async ({
 
       // Check if command tools are installed
       const uvExists = await isBinaryExists('uv');
-      const bunExists = await isBinaryExists('bun');
-      const toolsMissing = !uvExists || !bunExists;
+      const toolsMissing = !uvExists;
 
       // If version file does not exist or version does not match, reinstall dependencies
       // Or if command tools are missing, need to install them
@@ -198,7 +192,6 @@ export const checkAndInstallDepsOnUpdate = async ({
             '[DEPS INSTALL] Command tools missing, starting installation...',
             {
               uvExists,
-              bunExists,
             }
           );
         } else {
@@ -263,7 +256,7 @@ export const checkAndInstallDepsOnUpdate = async ({
 export async function installCommandTool(): Promise<PromiseReturnType> {
   try {
     const ensureInstalled = async (
-      toolName: 'uv' | 'bun',
+      toolName: 'uv',
       scriptName: string
     ): Promise<PromiseReturnType> => {
       if (await isBinaryExists(toolName)) {
@@ -317,11 +310,6 @@ export async function installCommandTool(): Promise<PromiseReturnType> {
     const uvResult = await ensureInstalled('uv', 'install-uv.js');
     if (!uvResult.success) {
       return { message: uvResult.message, success: false };
-    }
-
-    const bunResult = await ensureInstalled('bun', 'install-bun.js');
-    if (!bunResult.success) {
-      return { message: bunResult.message, success: false };
     }
 
     return { message: 'Command tools installed successfully', success: true };
