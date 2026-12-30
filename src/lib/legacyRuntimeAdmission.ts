@@ -13,6 +13,9 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet, fetchPost } from '@/api/http';
+import { createHost } from '@/host/createHost';
+import { runModelChanged } from '@/lib/runModelSelection';
+import { getAuthStore } from '@/store/authStore';
 import {
   closeIdleSSEConnectionsForTasks,
   getIdleSSETransportTaskId,
@@ -92,6 +95,26 @@ async function clearIdleRuntimeForColdRun(
 }
 
 /**
+ * A warm follow-up keeps the model its Run started with. Start a new Run when
+ * the Session's model changed since, or when the Session is on Codex and Codex
+ * was disconnected, so the new Run uses the chosen model or says why it can't.
+ */
+async function followUpNeedsNewRun(
+  projectId: string,
+  project: Pick<Project, 'metadata'> | null | undefined
+): Promise<boolean> {
+  const selection = project?.metadata?.modelSelection;
+  if (runModelChanged(projectId, selection)) return true;
+  if (selection?.modelType !== 'codex_subscription') return false;
+  const email = getAuthStore().email;
+  if (!email) return false;
+  const status = await createHost()
+    .electronAPI?.codexSubscriptionStatus?.(email)
+    ?.catch(() => null);
+  return Boolean(status && !status.connected);
+}
+
+/**
  * Decide how a follow-up enters a Project, shared by every follow-up sender.
  *
  * A warm follow-up runs inside the idle consumer and reaches the UI only
@@ -105,7 +128,7 @@ async function clearIdleRuntimeForColdRun(
  */
 export async function prepareFollowUpAdmission(
   projectId: string,
-  project: Pick<Project, 'chatStores'> | null | undefined
+  project: Pick<Project, 'chatStores' | 'metadata'> | null | undefined
 ): Promise<FollowUpAdmission> {
   const status = await getLegacyRuntimeStatus(projectId);
   if (isLegacyRuntimeBusy(status)) return 'busy';
@@ -114,7 +137,8 @@ export async function prepareFollowUpAdmission(
   if (
     status.consumer_alive &&
     (status.subscriber_count ?? 0) > 0 &&
-    getIdleSSETransportTaskId(taskIds) === status.run_id
+    getIdleSSETransportTaskId(taskIds) === status.run_id &&
+    !(await followUpNeedsNewRun(projectId, project))
   )
     return 'warm';
 

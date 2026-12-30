@@ -79,6 +79,7 @@ import {
   runProjectionStore,
   type RunDomainEvent,
 } from '@/lib/runEvents';
+import { rememberRunModel } from '@/lib/runModelSelection';
 import { runTerminalReasonText } from '@/lib/runTerminalReason';
 import { buildSearchRuntimeConfig } from '@/lib/searchConfig';
 import { hasSessionPane } from '@/lib/sessionPaneLifetime';
@@ -3850,6 +3851,8 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           initialSessionModel = modelSelection;
           commitSpaceModelPin = commitModel;
         } else commitModel();
+        // Its warm follow-ups keep this model; see runModelSelection.ts.
+        rememberRunModel(project_id, modelSelection);
       }
 
       // Resolve the user-selected search path for this Run. Querit may use
