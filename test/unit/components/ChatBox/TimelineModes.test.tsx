@@ -36,6 +36,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import i18next from 'i18next';
@@ -3145,6 +3146,63 @@ describe('ChatBox timeline modes', () => {
       />
     );
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the error that ended a Run in view when its work log folds', async () => {
+    const notice = (id: string, runSequence: number, purpose?: 'progress') =>
+      ({
+        ...base,
+        kind: 'notice',
+        id,
+        eventId: id,
+        eventType: purpose ? 'notice.created' : 'legacy.error',
+        runSequence,
+        createdAt: '2026-08-19T00:00:04Z',
+        severity: 'error',
+        content: 'Error code: 400 - the model refused the request',
+        purpose,
+      }) satisfies ChatProjectionNode;
+    // The agent's own notice is a step of the work, even after the failure.
+    const events: ChatProjectionNode[] = [
+      ...nodes('running'),
+      notice('model-error', 4),
+      notice('agent-notice', 5, 'progress'),
+    ];
+    const { container, rerender } = render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns(events)}
+      />
+    );
+    expect(container.querySelector('[data-narrative-run-failure]')).toBeNull();
+    expect(container.querySelectorAll('[data-task-error]')).toHaveLength(2);
+
+    rerender(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns([
+          ...events,
+          { ...runStatusNodes('failed')[0], runSequence: 6 },
+        ])}
+      />
+    );
+    const trigger = screen.getByRole('button', { name: /Failed after/ });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    const failure = container.querySelector('[data-narrative-run-failure]');
+    expect(failure).toHaveTextContent(
+      'This model couldn’t accept the request.'
+    );
+    expect(
+      failure?.closest('[data-narrative-run-work-log]')
+    ).not.toBeInTheDocument();
+
+    // Opening the log shows the work, not a second copy of the error.
+    fireEvent.click(trigger);
+    const log = container.querySelector('[data-narrative-timeline]');
+    expect(log).toHaveTextContent('I will inspect the implementation.');
+    await waitFor(() =>
+      expect(log?.querySelectorAll('[data-task-error]')).toHaveLength(1)
+    );
   });
 
   it('shows canonical duration even when an older Task has no work-log items yet', () => {

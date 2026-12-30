@@ -91,6 +91,19 @@ def _is_retryable_turn_error(error: Exception) -> bool:
     }
 
 
+def turn_error_payload(error: Exception) -> dict[str, Any]:
+    """Describe a failed turn for the ``error`` step, in every session mode."""
+
+    retryable = _is_retryable_turn_error(error)
+    if retryable:
+        reason = "model_transport_error"
+    elif isinstance(error, ResumeContextError):
+        reason = error.reason
+    else:
+        reason = None
+    return {"message": str(error), "retryable": retryable, "reason": reason}
+
+
 async def _dispose_stale_agent_runtime(
     agent: Any,
     task_lock: TaskLock,
@@ -756,13 +769,8 @@ async def single_agent_solve(
                     final_result = "<summary>Task paused</summary>Task paused"
                     total_tokens = 0
                 except Exception as e:
-                    retryable = _is_retryable_turn_error(e)
-                    if retryable:
-                        reason = "model_transport_error"
-                    elif isinstance(e, ResumeContextError):
-                        reason = e.reason
-                    else:
-                        reason = None
+                    error_payload = turn_error_payload(e)
+                    retryable = error_payload["retryable"]
                     logger.error(
                         "Single Agent turn failed",
                         extra={
@@ -778,14 +786,7 @@ async def single_agent_solve(
                         state="interrupted" if retryable else "failed",
                         error=str(e),
                     )
-                    yield sse_json(
-                        "error",
-                        {
-                            "message": str(e),
-                            "retryable": retryable,
-                            "reason": reason,
-                        },
-                    )
+                    yield sse_json("error", error_payload)
                     running_turn = None
                     cancel_running_summary()
                     pending_turn_result = None
