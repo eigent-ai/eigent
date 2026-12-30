@@ -221,6 +221,12 @@ def _private_location(value: str) -> bool:
     )
 
 
+def is_protected_location(path: str) -> bool:
+    """Check only how a path is written, without reading the disk."""
+
+    return _private_location(path)
+
+
 def _holds_private_key(path: Path) -> bool:
     """Whether an existing key or certificate file holds a private key."""
 
