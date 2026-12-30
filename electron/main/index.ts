@@ -1035,6 +1035,12 @@ app.commandLine.appendSwitch('renderer-process-limit', '8');
 // Disable Fontations (Rust-based font engine) to prevent crashes on macOS
 app.commandLine.appendSwitch('disable-features', 'Fontations');
 
+// The Windows package has no dxcompiler.dll (config/before-sign.cjs), so have
+// WebGPU pages compile their shaders with d3dcompiler_47.dll instead.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-dawn-features', 'use_dxc');
+}
+
 // ==================== Proxy configuration ====================
 // Read proxy from global .env file on startup
 proxyUrl = readGlobalEnvKey('HTTP_PROXY');

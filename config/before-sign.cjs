@@ -7,6 +7,10 @@ const { precompileBundledPython } = require('./precompile-python.cjs');
  * bundled Python, before signing
  */
 exports.default = async function afterPack(context) {
+  if (context.electronPlatformName === 'win32') {
+    removeDxCompiler(context.appOutDir);
+  }
+
   if (process.platform !== 'darwin') {
     return;
   }
@@ -229,3 +233,21 @@ exports.default = async function afterPack(context) {
   // Last, so the caches belong to exactly the files that get signed.
   precompileBundledPython(resourcesPath);
 };
+
+/**
+ * Leave Electron's dxcompiler.dll out of the Windows package. It takes 25 MB
+ * and only compiles WebGPU shaders, which d3dcompiler_47.dll (also shipped with
+ * Electron) can do. electron/main/index.ts sets the switch that makes Chromium
+ * use that one. Keep the two together: without the switch, Chromium still
+ * offers WebGPU, but a page that opens a WebGPU device gets an error.
+ */
+function removeDxCompiler(appOutDir) {
+  const dxCompilerPath = path.join(appOutDir, 'dxcompiler.dll');
+  if (!fs.existsSync(dxCompilerPath)) {
+    console.warn('dxcompiler.dll is not in this Electron build');
+    return;
+  }
+
+  fs.rmSync(dxCompilerPath);
+  console.log('Removed dxcompiler.dll from the Windows package');
+}
