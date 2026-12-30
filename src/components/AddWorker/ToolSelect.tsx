@@ -124,12 +124,6 @@ function buildIntegrationsFromConfigInfo(
           try {
             const response = await fetchPost('/install/tool/notion');
             if (response.success) {
-              if (response.warning) {
-                console.warn(
-                  'Notion MCP connection warning:',
-                  response.warning
-                );
-              }
               await noteConnectorConnected(
                 'Notion',
                 'MCP_REMOTE_CONFIG_DIR',

@@ -89,7 +89,7 @@
   "search-config-load-failed": "无法加载搜索设置",
   "show-api-key": "显示 API 密钥",
   "hide-api-key": "隐藏 API 密钥",
-  "notion-install-failed": "安装 Notion 失败",
+  "notion-install-failed": "无法连接 Notion。请再次点击“安装”，并在浏览器中完成登录。",
   "google-calendar-install-failed": "安装 Google 日历失败",
   "search-connectors": "搜索连接器",
   "auth-api-key": "API 密钥",
