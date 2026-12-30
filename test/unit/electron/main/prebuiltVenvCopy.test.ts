@@ -35,6 +35,9 @@ vi.mock('electron-log', () => ({
 import {
   ensureBackendVenvAtUserPath,
   ensureTerminalVenvAtUserPath,
+  getPrebuiltTerminalVenvPath,
+  getTerminalVenvPath,
+  getUvSyncProjectPath,
   getVenvPath,
 } from '../../../../electron/main/utils/process';
 
@@ -45,6 +48,22 @@ function writeFile(root: string, relative: string, content = '') {
   const full = path.join(root, relative);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content);
+}
+
+/** Every file and link under `root`, with its content or target. */
+function readTree(root: string): Record<string, string> {
+  const tree: Record<string, string> = {};
+  for (const entry of fs.readdirSync(root, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (entry.isDirectory()) continue;
+    const full = path.join(entry.parentPath, entry.name);
+    tree[path.relative(root, full)] = entry.isSymbolicLink()
+      ? `-> ${fs.readlinkSync(full)}`
+      : fs.readFileSync(full, 'utf-8');
+  }
+  return tree;
 }
 
 /** Counts event loop turns for as long as it is running. */
@@ -210,5 +229,95 @@ describe('copying the prebuilt venvs on the first launch of a version', () => {
     await ensureTerminalVenvAtUserPath(VERSION);
 
     expect(fs.existsSync(path.join(home, '.eigent'))).toBe(false);
+  });
+
+  // A file added or changed in the bundle breaks the macOS signature.
+  describe('leaves the signed app bundle unchanged', () => {
+    const pythonDir = 'uv_python/cpython-3.10.20-macos-aarch64-none/bin';
+
+    /** The terminal venv as scripts/fix-venv-paths.js leaves it for a build. */
+    function shipTerminalVenvWithPlaceholders() {
+      writeFile(prebuilt(pythonDir), 'python3', '#!/bin/sh\n');
+      fs.chmodSync(prebuilt(pythonDir, 'python3'), 0o755);
+      writeFile(
+        prebuilt('terminal_venv'),
+        'pyvenv.cfg',
+        `home = {{PREBUILT_PYTHON_DIR}}/${path.basename(path.dirname(pythonDir))}/bin\n`
+      );
+      writeFile(
+        prebuilt('terminal_venv'),
+        'bin/f2py',
+        '#!{{PREBUILT_VENV_PYTHON}}\nimport numpy\n'
+      );
+      fs.symlinkSync(
+        path.join('../..', pythonDir, 'python3'),
+        prebuilt('terminal_venv', 'bin', 'python')
+      );
+    }
+
+    it.skipIf(process.platform === 'win32')(
+      'fixes the terminal venv paths in the copy only',
+      async () => {
+        shipTerminalVenvWithPlaceholders();
+        const shipped = readTree(resources);
+
+        // The order of a first launch: install-deps looks for the prebuilt
+        // terminal venv, then the backend start copies it.
+        expect(getPrebuiltTerminalVenvPath()).toBe(prebuilt('terminal_venv'));
+        await ensureTerminalVenvAtUserPath(VERSION);
+
+        expect(readTree(resources)).toEqual(shipped);
+        const python = prebuilt(pythonDir, 'python3');
+        expect(
+          fs.readFileSync(path.join(userTerminalVenv, 'pyvenv.cfg'), 'utf-8')
+        ).toBe(`home = ${path.dirname(python)}\n`);
+        expect(fs.realpathSync(path.join(userTerminalVenv, 'bin/python'))).toBe(
+          fs.realpathSync(python)
+        );
+        expect(
+          fs.readFileSync(path.join(userTerminalVenv, 'bin/f2py'), 'utf-8')
+        ).toBe(`#!${python}\nimport numpy\n`);
+      }
+    );
+
+    it('never resolves the terminal venv to the bundle', () => {
+      expect(getTerminalVenvPath(VERSION)).toBe(userTerminalVenv);
+    });
+
+    it('does not use a prebuilt terminal venv without its packages', () => {
+      fs.rmSync(prebuilt('terminal_venv', '.packages_installed'));
+
+      expect(getPrebuiltTerminalVenvPath()).toBeNull();
+    });
+
+    it('gives uv sync its own copy of the lock file', () => {
+      writeFile(resources, 'backend/pyproject.toml', '[project]\n');
+      writeFile(resources, 'backend/uv.lock', 'shipped\n');
+      writeFile(home, '.eigent/cache/uv_sync/9.9.8/uv.lock', 'old version\n');
+
+      const project = getUvSyncProjectPath();
+
+      expect(project).toBe(path.join(home, '.eigent/cache/uv_sync', VERSION));
+      expect(readTree(path.dirname(project))).toEqual({
+        [path.join(VERSION, 'pyproject.toml')]: '[project]\n',
+        [path.join(VERSION, 'uv.lock')]: 'shipped\n',
+      });
+
+      // What uv writes for another package index stays for the next launch.
+      writeFile(project, 'uv.lock', 'for a mirror\n');
+      expect(getUvSyncProjectPath()).toBe(project);
+      expect(readTree(project)['uv.lock']).toBe('for a mirror\n');
+      expect(readTree(path.join(resources, 'backend'))['uv.lock']).toBe(
+        'shipped\n'
+      );
+    });
+
+    it('runs uv sync in the backend folder of a source checkout', () => {
+      appState.isPackaged = false;
+
+      expect(getUvSyncProjectPath()).toBe(
+        path.join(appState.appPath, 'backend')
+      );
+    });
   });
 });

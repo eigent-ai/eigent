@@ -508,6 +508,7 @@ export function createProcessUtilsMock() {
     getBinaryPath: vi.fn(),
     getCachePath: vi.fn(),
     ensureBackendVenvAtUserPath: vi.fn(),
+    ensureTerminalVenvAtUserPath: vi.fn(),
     getVenvPath: vi.fn(),
     getVenvsBaseDir: vi.fn(),
     cleanupOldVenvs: vi.fn(),
@@ -566,6 +567,7 @@ export function createProcessUtilsMock() {
       });
 
       utilsMock.ensureBackendVenvAtUserPath.mockResolvedValue(undefined);
+      utilsMock.ensureTerminalVenvAtUserPath.mockResolvedValue(undefined);
 
       utilsMock.getVenvPath.mockImplementation((version: string) => {
         return `${mockState.system.homedir}/.eigent/venvs/backend-${version}`;
