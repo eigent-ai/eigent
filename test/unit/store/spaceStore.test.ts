@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import type { ServerProject } from '@/service/spaceApi';
 import { useInstallationStore } from '@/store/installationStore';
 import { getSessionPreviewSlice, usePageTabStore } from '@/store/pageTabStore';
@@ -63,6 +64,7 @@ vi.mock('@/service/spaceApi', () => ({
 
 vi.mock('@/service/workspaceApi', () => ({
   createScratchWorkspaceForSpace: vi.fn(),
+  fetchSpacesUsedHere: vi.fn().mockResolvedValue({}),
   fetchWorkspaceCurrent: vi.fn(),
   reconcileWorkspaceBindings: vi.fn().mockResolvedValue(undefined),
   unbindWorkspaceFromBrain: vi.fn(),
@@ -1598,6 +1600,132 @@ describe('spaceStore user scoping', () => {
       'space_selected',
     ]);
     expect(state.activeSpaceId).toBe('space_selected');
+  });
+
+  describe('with Spaces of another computer', () => {
+    const PC = { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' };
+    const MAC = { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' };
+    const macSpace = () => ({
+      ...makeSpace('space_mac', 'Research', 'folder', '2', {
+        homeDevice: MAC,
+      }),
+      rootPath: '/Users/ana/research',
+      updatedAt: 10,
+    });
+
+    beforeEach(() => {
+      useSpaceHomeStore.setState({ device: PC, usedElsewhere: {} });
+    });
+    afterEach(() => {
+      useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
+    });
+
+    it('starts a second computer in its own Space and keeps the other path out of use', async () => {
+      const spaceApi = await import('@/service/spaceApi');
+      vi.mocked(spaceApi.proxyFetchSpaces).mockResolvedValue([macSpace()]);
+      vi.mocked(spaceApi.proxyCreateSpace).mockResolvedValue(
+        makeSpace('space_pc', 'Untitled Space', 'blank', '2', {
+          homeDevice: PC,
+        })
+      );
+
+      await useSpaceStore.getState().hydrateFromServer(2);
+
+      expect(spaceApi.proxyCreateSpace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source_type: 'blank',
+          metadata: expect.objectContaining({
+            autoCreatedPlaceholder: true,
+            homeDevice: PC,
+          }),
+        })
+      );
+      const state = useSpaceStore.getState();
+      expect(state.activeSpaceId).toBe('space_pc');
+      expect(state.spaces.space_mac).toMatchObject({
+        rootPath: null,
+        homeRootPath: '/Users/ana/research',
+      });
+    });
+
+    it('opens a Space of this computer before a newer one of the other', async () => {
+      const spaceApi = await import('@/service/spaceApi');
+      vi.mocked(spaceApi.proxyFetchSpaces).mockResolvedValue([
+        macSpace(),
+        makeSpace('space_pc', 'Notes', 'blank', '2', { homeDevice: PC }),
+      ]);
+
+      await useSpaceStore.getState().hydrateFromServer(2);
+
+      expect(spaceApi.proxyCreateSpace).not.toHaveBeenCalled();
+      expect(useSpaceStore.getState().activeSpaceId).toBe('space_pc');
+    });
+
+    it('drops a folder that was made here before the Space was known to be away', () => {
+      useSpaceStore.setState({
+        spaces: {
+          space_mac: makeSpace('space_mac', 'Ideas', 'blank', '2', {
+            homeDevice: MAC,
+          }),
+        },
+      });
+
+      useSpaceStore.getState().updateSpace('space_mac', {
+        rootPath: 'C:\\Users\\ana\\eigent\\space_mac',
+      });
+
+      expect(useSpaceStore.getState().spaces.space_mac.rootPath).toBeNull();
+    });
+
+    it('records this computer on every new Space', async () => {
+      const spaceApi = await import('@/service/spaceApi');
+
+      await useSpaceStore.getState().createSpaceOnServer({
+        name: 'Notes',
+        sourceType: 'blank',
+        metadata: { createdFrom: 'home' },
+      });
+
+      expect(spaceApi.proxyCreateSpace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: { createdFrom: 'home', homeDevice: PC },
+        })
+      );
+    });
+
+    it('never cleans up an empty Space the other computer may have open', () => {
+      const placeholder = (homeDevice: typeof PC) =>
+        makeSpace('space_empty', 'Untitled Space', 'blank', '2', {
+          createdFrom: 'initial_hydrate',
+          autoCreatedPlaceholder: true,
+          homeDevice,
+        });
+
+      expect(isDisposableBlankSpace(placeholder(PC), {})).toBe(true);
+      expect(isDisposableBlankSpace(placeholder(MAC), {})).toBe(false);
+    });
+
+    it('does not send a stale home along with a new emoji', async () => {
+      const spaceApi = await import('@/service/spaceApi');
+      const space = makeSpace('space_pc', 'Notes', 'blank', '2', {
+        homeDevice: PC,
+      });
+      useSpaceStore.setState({ spaces: { space_pc: space } });
+      vi.mocked(spaceApi.proxyUpdateSpace).mockResolvedValue({
+        ...space,
+        metadata: { homeDevice: MAC, emoji: '🧪' },
+      });
+
+      await useSpaceStore.getState().setSpaceEmoji('space_pc', '🧪');
+
+      expect(spaceApi.proxyUpdateSpace).toHaveBeenCalledWith(
+        'space_pc',
+        expect.objectContaining({ metadata: { emoji: '🧪' } })
+      );
+      expect(
+        useSpaceStore.getState().spaces.space_pc.metadata?.homeDevice
+      ).toEqual(MAC);
+    });
   });
 
   it('keeps a confirmed local scratch root when cloud hydration omits it', async () => {

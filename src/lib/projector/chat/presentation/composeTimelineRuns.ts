@@ -27,6 +27,7 @@ import type {
 } from '../types';
 import { actionKindForActivities } from './actionKind';
 import { compareTimelineNodes, sortTimelineNodes } from './chronology';
+import { isPlannerStreamNode, plannerStreamText } from './plannerStream';
 import {
   isTerminalLine,
   startsTerminalSession,
@@ -521,7 +522,24 @@ function composeTraceRows(
       invocation,
     });
   }
-  return rows;
+  return rows.flatMap(withoutPlannerEnvelope);
+}
+
+/**
+ * Tags can span two stream fragments, so they come off the composed row. A row
+ * that holds nothing else has nothing to show.
+ */
+function withoutPlannerEnvelope(row: TimelineTraceRow): TimelineTraceRow[] {
+  if (
+    row.kind !== 'node' ||
+    row.node.kind !== 'activity' ||
+    !isPlannerStreamNode(row.node)
+  ) {
+    return [row];
+  }
+  const title = plannerStreamText(row.node.title);
+  if (title === row.node.title) return [row];
+  return title ? [{ ...row, node: { ...row.node, title } }] : [];
 }
 
 function latestRunStatus(

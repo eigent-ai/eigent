@@ -23,6 +23,7 @@ import {
   languageForPath,
   registerCodeThemes,
 } from '@/lib/codePresentation';
+import * as monaco from '@/lib/monaco';
 import { ensureMonacoWorkers } from '@/lib/monacoWorkers';
 import { formatFileSize } from '@/shared/filePreviewContract';
 import type {
@@ -37,7 +38,6 @@ import {
   type DiffOnMount,
 } from '@monaco-editor/react';
 import { CodeXml, Eye, FileWarning } from 'lucide-react';
-import * as monaco from 'monaco-editor';
 import {
   forwardRef,
   useEffect,

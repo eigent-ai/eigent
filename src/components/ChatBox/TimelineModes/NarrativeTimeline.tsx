@@ -800,6 +800,20 @@ function NarrativeNotice({
   );
 }
 
+/** The error that ended a failed Run. An agent's own notice has a purpose. */
+function terminalFailureNotice(
+  run: TimelineRunView,
+  items: readonly TimelineNarrativeItem[]
+) {
+  if (run.status !== 'failed') return undefined;
+  return items.findLast(
+    (item): item is Extract<TimelineNarrativeItem, { kind: 'notice' }> =>
+      item.kind === 'notice' &&
+      item.node.severity === 'error' &&
+      !item.node.purpose
+  );
+}
+
 function NarrativeItem({
   item,
   density,
@@ -988,16 +1002,7 @@ function NarrativeRunWorkLog({
   // A Run the reader opened stays open across its terminal receipt; only an
   // untouched log folds itself away when the Run ends.
   const [manualOpen, setOpen] = useState<boolean | null>(null);
-  // A refusal has no work to collapse; keep its recovery notice visible.
-  const onlyFailureNotices =
-    run.status === 'failed' &&
-    items.length > 0 &&
-    items.every((item) => item.kind === 'notice') &&
-    items.some(
-      (item) => item.kind === 'notice' && item.node.severity === 'error'
-    );
-  const open =
-    manualOpen ?? (!isTerminalRunStatus(run.status) || onlyFailureNotices);
+  const open = manualOpen ?? !isTerminalRunStatus(run.status);
   const lastAgentIndex = entries.findLastIndex(
     (entry) => entry.kind === 'agent'
   );
@@ -1109,6 +1114,12 @@ export function NarrativeTimeline({
           interactivePlan?.eventId
         );
         const hasWorkBand = narrativeItems.length > 0;
+        // A failure is the Run's outcome, not a step in its log. It stays in
+        // view when the finished log folds away.
+        const failure = terminalFailureNotice(run, narrativeItems);
+        const workItems = failure
+          ? narrativeItems.filter((item) => item !== failure)
+          : narrativeItems;
         const hasFiles =
           run.artifacts.length > 0 ||
           projectedArtifacts !== undefined ||
@@ -1156,12 +1167,17 @@ export function NarrativeTimeline({
               </div>
             ) : null}
             <NarrativeRunWorkLog
-              items={narrativeItems}
+              items={workItems}
               paused={paused}
               run={run}
               workforce={workforce}
               interactivePlan={interactivePlan}
             />
+            {failure ? (
+              <div className="px-ds-panel-inset" data-narrative-run-failure>
+                <NarrativeNotice item={failure} />
+              </div>
+            ) : null}
             {run.finalAssistantResponse ? (
               <AgentMessageCard
                 content={run.finalAssistantResponse.content}

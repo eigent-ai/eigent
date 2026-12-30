@@ -27,6 +27,7 @@ import sys
 import time
 from pathlib import Path
 
+import click
 import httpx
 
 from eigent_cli.client import (
@@ -83,11 +84,36 @@ def find_running(url: str | None = None) -> Connection | None:
         connection = resolve_connection(url)
     except NoRunningEigent:
         return None
-    if is_reachable(connection):
+    if is_reachable(connection) or _finishes_starting(connection):
         return connection
     if url or os.environ.get(BRAIN_URL_ENV) or os.environ.get(CLI_TOKEN_ENV):
         raise CliError("Cannot reach the requested Eigent.", EXIT_UNREACHABLE)
     return None
+
+
+def _finishes_starting(connection: Connection) -> bool:
+    """Wait for an Eigent that is starting, such as the app after a restart.
+
+    It publishes its address before it answers there. A second Eigent
+    started in that moment could only exit again.
+    """
+
+    info = _read_brain_info() or {}
+    started_at = info.get("started_at")
+    if info.get("pid") != connection.pid or not isinstance(
+        started_at, int | float
+    ):
+        return False
+    remaining = started_at + START_TIMEOUT_SECONDS - time.time()
+    if remaining <= 0:
+        return False
+    click.echo("Eigent is still starting. Waiting for it...", err=True)
+    deadline = time.monotonic() + min(remaining, START_TIMEOUT_SECONDS)
+    while time.monotonic() < deadline and published_pid() == connection.pid:
+        if is_reachable(connection):
+            return True
+        time.sleep(0.5)
+    return False
 
 
 def _port_is_free(port: int) -> bool:
@@ -187,6 +213,10 @@ def start_background(
     while time.monotonic() < deadline:
         code = process.poll()
         if code is not None:
+            # The app may have started at the same moment and won.
+            running = find_running()
+            if running is not None:
+                return running
             raise _start_failure(code)
         info = _read_brain_info() or {}
         started_at = info.get("started_at")

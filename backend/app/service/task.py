@@ -25,7 +25,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from camel.tasks import Task
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 from typing_extensions import TypedDict
 
 from app.exception.exception import ProgramException
@@ -80,6 +80,7 @@ class Action(str, Enum):
     remove_task = "remove_task"  # user -> backend
     skip_task = "skip_task"  # user -> backend
     timeout = "timeout"  # backend -> user (task timeout error)
+    turn_failed = "turn_failed"  # background work -> task loop (internal)
 
 
 class ImprovePayload(BaseModel):
@@ -343,6 +344,17 @@ class ActionTimeoutData(BaseModel):
     ]
 
 
+class ActionTurnFailedData(BaseModel):
+    """A failure of detached work, handed to the loop that owns the Run."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    action: Literal[Action.turn_failed] = Action.turn_failed
+    error: Exception
+    # The Run the work belonged to. A later Run must not inherit the failure.
+    run_id: str | None = None
+
+
 class ActionSupplementData(BaseModel):
     action: Literal[Action.supplement] = Action.supplement
     data: SupplementChat
@@ -409,6 +421,7 @@ ActionData = (
     | ActionStopData
     | ActionEndData
     | ActionTimeoutData
+    | ActionTurnFailedData
     | ActionSupplementData
     | ActionTakeControl
     | ActionNewAgent

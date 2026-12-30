@@ -20,6 +20,7 @@ import type {
 } from '../types';
 
 import i18next from 'i18next';
+import { isPlannerStreamNode } from './plannerStream';
 import { toTimelineCall, type TimelineCall } from './timelineCalls';
 import type { TimelineRunView, TimelineTraceRow } from './types';
 
@@ -629,6 +630,8 @@ export function segmentTimelineRun(
     if (row.node.kind === 'plan') {
       return row.node.eventId === preservePlanEventId;
     }
+    // The planner's raw output is a draft of that same plan.
+    if (isPlannerStreamNode(row.node)) return false;
     return true;
   });
   return nestExplicitSubagentWork(segmentAuthoredTimelineRows(narrativeRows));

@@ -151,7 +151,9 @@ export function isLocalWorkspaceSpace(
   space: Space | null | undefined
 ): boolean {
   if (!space) return false;
-  return space.sourceType === 'folder' || Boolean(space.rootPath);
+  if (space.rootPath) return true;
+  // The folder is on another computer; only its cloud files are readable here.
+  return space.sourceType === 'folder' && !space.homeRootPath;
 }
 
 export function isPlaceholderSpaceName(

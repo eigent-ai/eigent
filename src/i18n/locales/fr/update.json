@@ -1,6 +1,10 @@
 {
   "update-check-failed": "Échec de la vérification des mises à jour",
   "new-version-available": "Nouvelle version disponible",
+  "installed-version": "Version installée {{version}}",
+  "latest-version": "Dernière version {{version}}",
+  "up-to-date": "À jour",
+  "checking-for-updates": "Recherche de mises à jour…",
   "update": "Mettre à jour",
   "download": "Télécharger",
   "update-error": "Erreur de mise à jour",
@@ -11,5 +15,7 @@
   "install": "Installer",
   "downloading": "Téléchargement de la mise à jour",
   "launch-new-version": "Lancer la nouvelle version",
-  "update-failed-retry": "Échec de la mise à jour ; cliquez pour réessayer"
+  "update-failed-retry": "Échec de la mise à jour ; cliquez pour réessayer",
+  "installing-title": "Mise à jour d'Eigent",
+  "installing-description": "Eigent va se fermer et se rouvrir tout seul dans une minute environ. Ne l'ouvrez pas vous-même avant."
 }

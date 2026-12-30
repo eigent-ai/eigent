@@ -619,6 +619,8 @@
   "notice-space-folder-home": "Eigent 無法直接在您的個人專屬資料夾中工作。",
   "notice-space-folder-app-data": "Eigent 無法在存放其自身應用程式資料的資料夾中工作。",
   "notice-space-folder-description": "請使用個人專屬資料夾內的資料夾（例如「文件」）建立空間。",
+  "notice-space-folder-missing": "Eigent 在這台電腦上找不到此空間的資料夾。",
+  "notice-space-folder-missing-description": "它可能已被移動或刪除，也可能在另一台電腦上。",
   "image-copy": "複製圖片",
   "image-copied": "已複製圖片",
   "image-copy-failed": "無法複製圖片",

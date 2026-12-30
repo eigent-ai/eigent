@@ -14,7 +14,9 @@
 
 import { useSessionArtifactPreview } from '@/components/ChatBox/SessionArtifactPreview';
 import { SessionExecutionChat } from '@/components/ChatBox/SessionExecutionChat';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { resetSessionDrafts } from '@/store/sessionDraftStore';
+import { useSpaceStore, type Space } from '@/store/spaceStore';
 import {
   act,
   cleanup,
@@ -370,5 +372,61 @@ describe('managed Session composer and fixed artifact preview', () => {
     await screen.findByText(
       'This saved file is missing, unavailable, or cannot be previewed as text.'
     );
+  });
+
+  describe('in a Space on another computer', () => {
+    beforeEach(() => {
+      useSpaceHomeStore.setState({
+        device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+      });
+      useSpaceStore.setState({
+        spaces: {
+          'space-mac': {
+            id: 'space-mac',
+            name: 'Research',
+            sourceType: 'folder',
+            status: 'active',
+            metadata: { homeDevice: { id: 'desk_mac', name: 'Studio iMac' } },
+          } as unknown as Space,
+        },
+        projectsBySpaceId: {
+          'space-mac': { session: { id: 'session', spaceId: 'space-mac' } },
+        } as never,
+        projectIdIndex: { session: 'space-mac' },
+      });
+    });
+    afterEach(() => {
+      useSpaceHomeStore.setState({ device: null });
+      useSpaceStore.setState({
+        spaces: {},
+        projectsBySpaceId: {},
+        projectIdIndex: {},
+      });
+    });
+
+    it('keeps the history and replaces the composer', () => {
+      render(<SessionExecutionChat projectId="session" />);
+
+      expect(screen.getByRole('button', { name: 'Open first' })).toBeVisible();
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'This Space lives on Studio iMac'
+      );
+      expect(screen.queryByRole('textbox')).toBeNull();
+    });
+
+    it('keeps the composer while a request is still running here', () => {
+      mocks.state.requests = [
+        {
+          request_id: 'running',
+          content: 'Still running',
+          status: 'admitted',
+          settlement: null,
+        },
+      ];
+      render(<SessionExecutionChat projectId="session" />);
+
+      expect(input()).toBeInTheDocument();
+      expect(screen.queryByRole('note')).toBeNull();
+    });
   });
 });

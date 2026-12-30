@@ -310,41 +310,42 @@ async def install_tool(tool: str):
                     tool_func.func.__name__
                     for tool_func in toolkit.get_tools()
                 ]
-                logger.info(
-                    "Successfully pre-instantiated"
-                    f" {tool} toolkit with"
-                    f" {len(tools)} tools"
-                )
-
-                # Disconnect, authentication info is saved
-                await toolkit.disconnect()
-
-                return {
-                    "success": True,
-                    "tools": tools,
-                    "message": f"Successfully installed and authenticated {tool} toolkit",
-                    "count": len(tools),
-                    "toolkit_name": "NotionMCPToolkit",
-                }
             except Exception as connect_error:
                 logger.warning(
                     f"Could not connect to {tool} MCP server: {connect_error}"
                 )
-                # Even if connection fails, mark as
-                # installed so user can use it later
+                # The caller shows the connector as connected on success, so
+                # a sign-in that did not finish must not report one.
                 return {
-                    "success": True,
+                    "success": False,
                     "tools": [],
-                    "message": f"{tool} toolkit installed but"
-                    " not connected. Will connect"
-                    " when needed.",
+                    "message": "Could not connect to Notion. The sign-in in"
+                    " the browser may not have been completed.",
                     "count": 0,
                     "toolkit_name": "NotionMCPToolkit",
-                    "warning": "Could not connect to Notion"
-                    " MCP server. You may need to"
-                    " authenticate when using"
-                    " the tool.",
                 }
+            finally:
+                # The sign-in is already saved on disk at this point
+                try:
+                    await toolkit.disconnect()
+                except Exception as disconnect_error:
+                    logger.warning(
+                        f"Could not disconnect from {tool} MCP server:"
+                        f" {disconnect_error}"
+                    )
+
+            logger.info(
+                "Successfully pre-instantiated"
+                f" {tool} toolkit with"
+                f" {len(tools)} tools"
+            )
+            return {
+                "success": True,
+                "tools": tools,
+                "message": f"Successfully installed and authenticated {tool} toolkit",
+                "count": len(tools),
+                "toolkit_name": "NotionMCPToolkit",
+            }
         except Exception as e:
             logger.error(
                 f"Failed to install {tool} toolkit: {e}", exc_info=True

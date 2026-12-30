@@ -383,3 +383,70 @@ async def test_nested_folder_binding_leaves_parent_git_history_alone(
     assert service.git.current_head(parent) is None
     assert (parent / ".git" / "config").read_bytes() == config_before
     assert not (child / ".git").exists()
+
+
+@pytest.mark.asyncio
+async def test_local_spaces_reports_where_each_space_was_used(
+    workspace_dependencies, monkeypatch
+):
+    service, resolver = workspace_dependencies
+    monkeypatch.setattr(
+        workspace_controller,
+        "get_default_run_journal",
+        lambda: SimpleNamespace(
+            list_runs=lambda project_id: [
+                SimpleNamespace(
+                    origin="local"
+                    if project_id == "ran-here"
+                    else "cloud_restore"
+                )
+            ]
+        ),
+    )
+
+    def used_here(email, space_id, project_ids, user_id=None):
+        assert (email, user_id) == ("user@example.com", "42")
+        if space_id == "space_unreadable":
+            raise PermissionError(space_id)
+        return space_id == "space_files"
+
+    resolver.space_used_here = used_here
+
+    result = await workspace_controller.workspace_local_spaces(
+        workspace_controller.LocalSpacesRequest(
+            email="user@example.com",
+            user_id="42",
+            spaces=[
+                {"space_id": "space_files"},
+                {"space_id": "space_run", "project_ids": ["ran-here"]},
+                {"space_id": "space_restored", "project_ids": ["restored"]},
+                {"space_id": "space_unreadable"},
+            ],
+        ),
+        _request(),
+    )
+
+    # A Space that could not be checked has no answer, not a "no".
+    assert result == {
+        "spaces": [
+            {"space_id": "space_files", "used_here": True},
+            {"space_id": "space_run", "used_here": True},
+            {"space_id": "space_restored", "used_here": False},
+        ]
+    }
+
+
+@pytest.mark.asyncio
+async def test_local_spaces_has_no_answer_outside_a_local_brain(
+    workspace_dependencies,
+):
+    cloud = SimpleNamespace(
+        get_capability_manifest=lambda: {"deployment": "cloud"}
+    )
+    result = await workspace_controller.workspace_local_spaces(
+        workspace_controller.LocalSpacesRequest(
+            email="user@example.com", spaces=[{"space_id": "space_files"}]
+        ),
+        SimpleNamespace(state=SimpleNamespace(hands=cloud)),
+    )
+    assert result == {"spaces": []}

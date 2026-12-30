@@ -20,6 +20,7 @@ import {
   listToolServers,
   noteConnectorConnected,
   removeConnectorSettings,
+  removeConnectorValues,
   removeSubAgentProvider,
   removeToolServer,
   resetDeviceSettingsMemory,
@@ -181,6 +182,38 @@ describe('desktop app', () => {
       'exists'
     );
     expect(api.connectorSettingSave).not.toHaveBeenCalled();
+  });
+
+  it('forgets a value that tools read but keeps a connected note', async () => {
+    const api = desktopApi();
+    mocks.electronAPI = api;
+    const scope = await modelAccountScope(mocks.auth);
+    const saved = (runtime: boolean) => ({
+      storage: 'secure',
+      records: [
+        {
+          id: 'MCP_REMOTE_CONFIG_DIR',
+          config_group: 'Notion',
+          config_name: 'MCP_REMOTE_CONFIG_DIR',
+          config_value: SAVED_VALUE_MARKER,
+          is_set: true,
+          runtime,
+          updated_at: '',
+        },
+      ],
+    });
+
+    api.connectorSettingList.mockResolvedValue(saved(false));
+    await removeConnectorValues(['MCP_REMOTE_CONFIG_DIR']);
+    expect(api.connectorSettingRemove).not.toHaveBeenCalled();
+
+    api.connectorSettingList.mockResolvedValue(saved(true));
+    await removeConnectorValues(['MCP_REMOTE_CONFIG_DIR']);
+    expect(api.connectorSettingRemove).toHaveBeenCalledWith({
+      account_scope: scope,
+      config_names: ['MCP_REMOTE_CONFIG_DIR'],
+      email: 'person@example.test',
+    });
   });
 
   it('tells the local backend to read connector settings again after a change', async () => {

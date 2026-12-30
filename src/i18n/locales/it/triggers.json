@@ -435,5 +435,6 @@
   "action-pause": "Sospendi",
   "action-resume": "Riprendi",
   "action-run-queued": "Esecuzione richiesta",
+  "action-run-queued-elsewhere": "Inviata al computer in cui si trova questo spazio. Viene eseguita se Eigent è aperto su quel computer.",
   "action-run-failed": "Impossibile avviare questa esecuzione. Riprova."
 }

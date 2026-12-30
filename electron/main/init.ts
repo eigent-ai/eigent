@@ -43,6 +43,7 @@ import {
   getCachePath,
   getPrebuiltPythonDir,
   getUvEnv,
+  getUvSyncProjectPath,
   getVenvPath,
   getVenvPythonPath,
   isBinaryExists,
@@ -112,11 +113,6 @@ export async function checkToolInstalled() {
   return new Promise<PromiseReturnType>(async (resolve, _reject) => {
     if (!(await isBinaryExists('uv'))) {
       resolve({ success: false, message: "uv doesn't exist" });
-      return;
-    }
-
-    if (!(await isBinaryExists('bun'))) {
-      resolve({ success: false, message: "Bun doesn't exist" });
       return;
     }
 
@@ -368,9 +364,12 @@ export async function startBackend(
       ? pathParts.join(path.delimiter) + path.delimiter + pathEnv
       : pathEnv;
 
-  const env = {
+  // Agent terminals inherit the backend's environment, so uvEnv must stay out
+  // of it: an agent's `uv venv --python 3.13` would install that Python into
+  // the signed app bundle, and its `uv sync` would remove packages from
+  // Eigent's own backend venv.
+  const backendEnv = {
     ...process.env,
-    ...uvEnv,
     ...proxyEnv,
     SERVER_URL: serverUrl,
     EIGENT_RUNTIME: 'electron',
@@ -382,6 +381,8 @@ export async function startBackend(
     ...(bundledGitPath ? { EIGENT_BUNDLED_GIT: bundledGitPath } : {}),
     ...extraEnv,
   };
+  // For Eigent's own uv commands.
+  const uvCommandEnv = { ...backendEnv, ...uvEnv };
 
   const displayFilteredLogs = (data: String) => {
     if (!data) return;
@@ -428,7 +429,7 @@ export async function startBackend(
         : `"${uv_path}" run python -c "print('Python OK')"`;
       const { stdout: pythonTest } = await execAsync(pythonTestCmd, {
         cwd: backendPath,
-        env: env,
+        env: uvCommandEnv,
       });
       log.info(`Python test output: ${pythonTest.trim()}`);
     } catch (testErr: any) {
@@ -506,15 +507,15 @@ export async function startBackend(
         log.info('Step 1: Ensuring Python is installed...');
         await execAsync(`${uv_path} python install 3.11`, {
           cwd: backendPath,
-          env: env,
+          env: uvCommandEnv,
         });
 
         // Step 2: Sync dependencies
         log.info('Step 2: Syncing dependencies...');
         const syncArgs = ['sync', '--no-dev', ...proxyArgs];
         await execAsync(`${uv_path} ${syncArgs.join(' ')}`, {
-          cwd: backendPath,
-          env: env,
+          cwd: getUvSyncProjectPath(),
+          env: uvCommandEnv,
         });
 
         // Retry the check
@@ -523,7 +524,7 @@ export async function startBackend(
           : `"${uv_path}" run python -c "print('Python OK')"`;
         const { stdout: pythonTest } = await execAsync(retryTestCmd, {
           cwd: backendPath,
-          env: env,
+          env: uvCommandEnv,
         });
         log.info(`Python test output after repair: ${pythonTest.trim()}`);
       } catch (repairErr) {
@@ -557,7 +558,7 @@ export async function startBackend(
           ],
           {
             cwd: backendPath,
-            env: env,
+            env: backendEnv,
             detached: process.platform !== 'win32',
             stdio: ['ignore', 'ignore', 'pipe'],
           }
@@ -577,7 +578,7 @@ export async function startBackend(
           ],
           {
             cwd: backendPath,
-            env: env,
+            env: uvCommandEnv,
             detached: process.platform !== 'win32',
             stdio: ['ignore', 'ignore', 'pipe'],
           }

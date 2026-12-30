@@ -15,12 +15,14 @@
 import asyncio
 import logging
 import platform
+from collections.abc import Awaitable
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from camel.models import ModelProcessingError
+from camel.societies.workforce.workforce import Workforce as BaseWorkforce
 from camel.tasks import Task
 from camel.toolkits import ToolkitMessageIntegration
 from camel.types import ModelPlatformType
@@ -80,7 +82,11 @@ from app.run_runtime.admission import (
     activate_improve_admission,
     skip_targets_current_turn,
 )
-from app.service.single_agent_service import single_agent_solve
+from app.run_runtime.coordinator import RunInterruptedError
+from app.service.single_agent_service import (
+    single_agent_solve,
+    turn_error_payload,
+)
 from app.service.task import (
     Action,
     ActionDecomposeProgressData,
@@ -89,6 +95,7 @@ from app.service.task import (
     ActionInstallMcpData,
     ActionNewAgent,
     ActionStartData,
+    ActionTurnFailedData,
     Agents,
     TaskLock,
     delete_task_lock,
@@ -655,6 +662,56 @@ def _auto_starts_plan(request: Request) -> bool:
     return getattr(request.state, "auto_start_plan", False) is True
 
 
+def _current_run_id(task_lock: TaskLock) -> str | None:
+    return getattr(getattr(task_lock, "run_context", None), "run_id", None)
+
+
+async def _report_turn_failure(
+    task_lock: TaskLock, work: Awaitable[Any]
+) -> None:
+    """Run detached Workforce work and hand its failure to the Task loop.
+
+    Nothing awaits this work. An error that stays inside it leaves the Run
+    waiting forever for a step that will never come.
+    """
+
+    run_id = _current_run_id(task_lock)
+    try:
+        await work
+    except Exception as e:
+        await task_lock.put_queue(ActionTurnFailedData(error=e, run_id=run_id))
+
+
+async def _release_failed_turn(
+    task_lock: TaskLock, workforce: Workforce | None
+) -> None:
+    """Stop a failed turn's Workforce and drop its task lock.
+
+    A cleanup error is only logged: it must not replace the error that ended
+    the turn.
+    """
+
+    if workforce is not None:
+        try:
+            if workforce._running:
+                # Eigent's own stop() also queues Action.end, which would
+                # report the failed turn as finished.
+                BaseWorkforce.stop(workforce)
+            workforce.stop_gracefully()
+        except Exception:
+            logger.exception(
+                "Failed to stop workforce after turn error",
+                extra={"task_id": task_lock.id},
+            )
+    try:
+        await delete_task_lock(task_lock.id)
+    except Exception:
+        logger.exception(
+            "Failed to clean task lock after turn error",
+            extra={"task_id": task_lock.id},
+        )
+
+
 @sync_step
 async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     """Main task execution loop. Called when POST /chat endpoint
@@ -703,7 +760,6 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
     workforce = None
     workforce_options = options
     mcp = None
-    last_completed_task_result = ""  # Track the last completed task result
     summary_task_content = ""  # Track task summary
     loop_iteration = 0
     event_loop = asyncio.get_running_loop()
@@ -950,19 +1006,9 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                             "wait_confirm",
                             {"content": answer_content, "question": question},
                         )
-                    except Exception as e:
+                    except Exception:
                         logger.exception("Error generating simple answer")
-                        yield sse_json(
-                            "error",
-                            {
-                                "message": "I encountered an error while "
-                                "processing your question.",
-                                "type": "simple_answer_failed",
-                            },
-                        )
-                        raise RuntimeError(
-                            "simple answer generation failed"
-                        ) from e
+                        raise
 
                     # Clean up empty folder if it was created for this task
                     if (
@@ -1207,8 +1253,11 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                                 f"Error in background decomposition: {e}",
                                 exc_info=True,
                             )
+                            raise
 
-                    bg_task = asyncio.create_task(run_decomposition())
+                    bg_task = asyncio.create_task(
+                        _report_turn_failure(task_lock, run_decomposition())
+                    )
                     task_lock.add_background_task(bg_task)
 
             elif item.action == Action.update_task:
@@ -1356,11 +1405,6 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     # Stop workforce completely
                     logger.info("[LIFECYCLE] 🛑 Stopping workforce")
                     if workforce._running:
-                        # Import correct BaseWorkforce from camel
-                        from camel.societies.workforce.workforce import (
-                            Workforce as BaseWorkforce,
-                        )
-
                         BaseWorkforce.stop(workforce)
                         logger.info(
                             "[LIFECYCLE] "
@@ -1506,17 +1550,13 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 task_lock.status = Status.processing
                 if not sub_tasks:
                     sub_tasks = getattr(task_lock, "decompose_sub_tasks", [])
-                task = asyncio.create_task(workforce.eigent_start(sub_tasks))
+                task = asyncio.create_task(
+                    _report_turn_failure(
+                        task_lock, workforce.eigent_start(sub_tasks)
+                    )
+                )
                 task_lock.add_background_task(task)
             elif item.action == Action.task_state:
-                # Track completed task results for the end event
-                task_id = item.data.get("task_id", "unknown")
-                task_state = item.data.get("state", "unknown")
-                task_result = item.data.get("result", "")
-
-                if task_state == "DONE" and task_result:
-                    last_completed_task_result = task_result
-
                 yield sse_json("task_state", item.data)
             elif item.action == Action.new_task_state:
                 logger.info("=" * 80)
@@ -1529,7 +1569,6 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 # Log new task state details
                 new_task_id = item.data.get("task_id", "unknown")
                 new_task_state = item.data.get("state", "unknown")
-                new_task_result = item.data.get("result", "")
                 logger.info(
                     "[LIFECYCLE] New task details"
                     f": task_id={new_task_id}, "
@@ -2192,9 +2231,22 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                     )
                     if workforce is not None:
                         task = asyncio.create_task(
-                            workforce.eigent_start(camel_task.subtasks)
+                            _report_turn_failure(
+                                task_lock,
+                                workforce.eigent_start(camel_task.subtasks),
+                            )
                         )
                         task_lock.add_background_task(task)
+            elif item.action == Action.turn_failed:
+                if (
+                    item.run_id != _current_run_id(task_lock)
+                    or task_lock.status == Status.done
+                ):
+                    logger.info(
+                        "Ignoring a failure from a Task that already ended"
+                    )
+                    continue
+                raise item.error
             elif item.action == Action.budget_not_enough:
                 if workforce is not None:
                     workforce.pause()
@@ -2261,8 +2313,10 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 break
             else:
                 logger.warning(f"Unknown action: {item.action}")
-        except ModelProcessingError as e:
-            if "Budget has been exceeded" in str(e):
+        except Exception as e:
+            if isinstance(
+                e, ModelProcessingError
+            ) and "Budget has been exceeded" in str(e):
                 logger.warning(
                     "Budget exceeded for task "
                     f"{options.task_id}, action: "
@@ -2270,55 +2324,42 @@ async def step_solve(options: Chat, request: Request, task_lock: TaskLock):
                 )
                 # workforce decompose task don't use
                 # ListenAgent, this need return sse
-                if "workforce" in locals() and workforce is not None:
+                if workforce is not None:
                     workforce.pause()
                 yield sse_json(
                     Action.budget_not_enough, {"message": "budget not enouth"}
                 )
-            else:
-                logger.error(
-                    "ModelProcessingError for task "
-                    f"{options.task_id}, action "
-                    f"{item.action}: {e}",
-                    exc_info=True,
-                )
-                yield sse_json("error", {"message": str(e)})
-                finalize_task_lock_run_memory(
-                    task_lock,
-                    state="failed",
-                    error=str(e),
-                )
-                if (
-                    "workforce" in locals()
-                    and workforce is not None
-                    and workforce._running
-                ):
-                    workforce.stop()
-        except ResumeContextError as e:
+                continue
+
             logger.error(
-                f"Resume context rejected for task {options.task_id}: {e}",
+                f"Workforce turn failed for task {options.task_id}, "
+                f"action {item.action}: {e}",
                 exc_info=True,
             )
-            yield sse_json("error", {"message": str(e), "reason": e.reason})
+            # The error ends this turn, exactly as in Single Agent. Raising it
+            # lets the coordinator record the Run as failed or interrupted; a
+            # loop that kept waiting could only end as stopped by the user.
+            error_payload = turn_error_payload(e)
+            task_lock.status = Status.confirming
             finalize_task_lock_run_memory(
                 task_lock,
-                state="failed",
+                state=(
+                    "interrupted" if error_payload["retryable"] else "failed"
+                ),
                 error=str(e),
             )
-        except Exception as e:
-            logger.error(
-                "Unhandled exception for task "
-                f"{options.task_id}, action "
-                f"{item.action}: {e}",
-                exc_info=True,
+            # Routing fails before any other step names the Run, and a follow-up
+            # shares the stream of the finished Run before it.
+            yield sse_json(
+                "error",
+                {**error_payload, "task_id": _current_run_id(task_lock)},
             )
-            yield sse_json("error", {"message": str(e)})
-            finalize_task_lock_run_memory(
-                task_lock,
-                state="failed",
-                error=str(e),
-            )
-            # Continue processing other items instead of breaking
+            await _release_failed_turn(task_lock, workforce)
+            if error_payload["retryable"]:
+                raise RunInterruptedError(
+                    str(e), reason=error_payload["reason"]
+                ) from e
+            raise
 
 
 async def install_mcp(

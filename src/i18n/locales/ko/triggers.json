@@ -435,5 +435,6 @@
   "action-pause": "일시 중지",
   "action-resume": "재개",
   "action-run-queued": "실행을 요청했습니다",
+  "action-run-queued-elsewhere": "이 스페이스가 있는 컴퓨터로 보냈습니다. 그곳에서 Eigent가 열려 있으면 실행됩니다.",
   "action-run-failed": "실행을 시작할 수 없습니다. 다시 시도해 주세요."
 }

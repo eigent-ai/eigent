@@ -89,7 +89,7 @@
   "search-config-load-failed": "Impossible de charger les paramètres de recherche",
   "show-api-key": "Afficher la clé API",
   "hide-api-key": "Masquer la clé API",
-  "notion-install-failed": "Échec de l’installation de Notion",
+  "notion-install-failed": "Impossible de se connecter à Notion. Cliquez à nouveau sur Installer et terminez la connexion dans votre navigateur.",
   "google-calendar-install-failed": "Échec de l’installation de Google Agenda",
   "search-connectors": "Rechercher des connecteurs",
   "auth-api-key": "Clé API",

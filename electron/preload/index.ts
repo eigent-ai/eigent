@@ -345,6 +345,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke(BRAIN_STREAM_RELAY_CANCEL_CHANNEL, streamId),
   getDesktopInstanceId: (legacyRendererId?: string) =>
     ipcRenderer.invoke('get-desktop-instance-id', legacyRendererId),
+  getDesktopDeviceName: () => ipcRenderer.invoke('get-desktop-device-name'),
   restartBackend: () => ipcRenderer.invoke('restart-backend'),
   onInstallDependenciesStart: (callback: () => void) => {
     ipcRenderer.on('install-dependencies-start', callback);

@@ -17,6 +17,7 @@ import logging
 import os
 import shutil
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -28,6 +29,7 @@ from app.model.chat import Chat
 from app.router_layer.hands_resolver import get_environment_hands
 from app.utils.workspace_paths import (
     camel_log_root,
+    get_eigent_root,
     legacy_camel_log_root,
     legacy_task_root,
     project_root,
@@ -36,6 +38,7 @@ from app.utils.workspace_paths import (
     run_output_root,
     runtime_owner_key,
     sanitize_identity,
+    scratch_space_root,
     space_folder_conflict,
     workspace_state_root,
 )
@@ -62,6 +65,9 @@ COPY_IGNORE_DIRS = {
     "__pycache__",
 }
 MAX_COPY_FILE_SIZE = 25 * 1024 * 1024
+# What an unused blank Space folder can hold: its version history and files the
+# operating system adds on its own.
+UNUSED_FOLDER_NAMES = {".git", ".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 @contextmanager
@@ -115,6 +121,13 @@ def _same_workspace_path(left: str, right: str) -> bool:
             == Path(right).expanduser().resolve()
         )
     except (OSError, RuntimeError):
+        return False
+
+
+def _holds_files(folder: Path, ignored: Iterable[str] = ()) -> bool:
+    try:
+        return any(item.name not in ignored for item in folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
         return False
 
 
@@ -582,7 +595,7 @@ class WorkspaceStore:
 
 
 class SpaceFolderNotUsableError(Exception):
-    """A Task cannot start because its Space folder holds Eigent's own data.
+    """A Task cannot start in its Space folder on this computer.
 
     ``code`` is the stable reason a client branches on; the message is the
     English fallback for clients that do not know the code.
@@ -597,11 +610,22 @@ class SpaceFolderNotUsableError(Exception):
             "Eigent can't work in a folder that holds its own app data. "
             "Create a Space from another folder, such as Documents."
         ),
+        "space_folder_missing": (
+            "Eigent can't find this Space's folder on this computer. It may "
+            "have been moved or deleted, or it may be on another computer."
+        ),
     }
 
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(self._MESSAGES.get(code, code))
+
+
+class SpaceFolderMissingError(SpaceFolderNotUsableError, ValueError):
+    """The Space's folder path does not lead to a folder on this computer."""
+
+    def __init__(self) -> None:
+        super().__init__("space_folder_missing")
 
 
 @dataclass(frozen=True)
@@ -631,9 +655,15 @@ class WorkspaceResolver:
                 "Workspace folder binding is disabled in this deployment"
             )
 
-        resolved = Path(root_path).expanduser().resolve()
+        # A path from another computer must never resolve against this one: on
+        # Windows "/Users/me/app" would mean "C:\\Users\\me\\app", and on a Mac
+        # "C:\\app" would be a name inside the Brain's own working folder.
+        candidate = Path(root_path).expanduser()
+        if not candidate.is_absolute():
+            raise SpaceFolderMissingError
+        resolved = candidate.resolve()
         if not resolved.exists() or not resolved.is_dir():
-            raise ValueError("Space root_path is not a readable directory")
+            raise SpaceFolderMissingError
 
         existing = self.store.get_binding(email, space_id, user_id)
         if existing is not None:
@@ -647,6 +677,49 @@ class WorkspaceResolver:
             str(resolved),
             user_id=user_id,
             root_fingerprint=_folder_fingerprint(resolved),
+        )
+
+    def space_used_here(
+        self,
+        email: str,
+        space_id: str,
+        project_ids: Iterable[str] = (),
+        user_id: str | int | None = None,
+    ) -> bool:
+        """Whether this computer holds a folder or Session files of the Space.
+
+        An empty folder of a blank Space does not count: opening a Space that
+        another computer uses was enough to create one.
+        """
+        if not space_id or sanitize_identity(space_id) != space_id:
+            return False
+        # Older versions keyed folders by email instead of the user id, and
+        # the data folder can be ~/eigent or ~/.eigent.
+        owners = [
+            root / runtime_owner_key(email, owner_id)
+            for root in {get_eigent_root(), Path.home() / ".eigent"}
+            for owner_id in {user_id, None}
+        ]
+        scratch_name = scratch_space_root(email, space_id, user_id).name
+        scratch_roots = [owner / scratch_name for owner in owners]
+        binding = self.store.get_binding(email, space_id, user_id)
+        if binding is not None and not any(
+            _same_workspace_path(binding.workspace_root, str(root))
+            for root in scratch_roots
+        ):
+            return True
+
+        session_folders = [
+            f"project_{project_id}"
+            for project_id in project_ids
+            if project_id and sanitize_identity(project_id) == project_id
+        ]
+        return any(
+            _holds_files(root, UNUSED_FOLDER_NAMES) for root in scratch_roots
+        ) or any(
+            _holds_files(owner / "spaces" / space_id / "projects")
+            or any(_holds_files(owner / name) for name in session_folders)
+            for owner in owners
         )
 
     def space_root(

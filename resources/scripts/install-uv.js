@@ -18,8 +18,8 @@ import AdmZip from 'adm-zip';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import * as tar from 'tar';
 import { downloadWithRedirects } from './download.js';
+import { extractTarGz } from './extract-tar-gz.js';
 
 // Base URL for downloading uv binaries
 const UV_RELEASE_BASE_URL = 'https://github.com/astral-sh/uv/releases/download';
@@ -103,11 +103,9 @@ async function downloadUvBinary(
       return true;
     } else {
       // handle tar.gz file
-      await tar.x({
-        file: tempFilename,
+      await extractTarGz(tempFilename, {
         cwd: binDir,
         strip: 1,
-        z: true,
         filter: (path) => {
           // Only extract the uv binary
           return path.endsWith('uv') || path.endsWith('uv.exe');

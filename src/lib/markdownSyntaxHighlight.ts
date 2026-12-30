@@ -16,7 +16,7 @@ import {
   codeThemeForAppearance,
   registerCodeThemes,
 } from '@/lib/codePresentation';
-import * as monaco from 'monaco-editor';
+import * as monaco from '@/lib/monaco';
 
 function resolveLanguage(language: string): string | null {
   const aliases: Record<string, string> = {
