@@ -257,6 +257,16 @@ jobs:
             ls -la release/
           fi
 
+      # Same check as build.yml (F1 in the 1.0.15 test round). It only reports
+      # here, so a test build still uploads its dmg when the check fails.
+      - name: Verify the app leaves its bundle unchanged (macOS ARM64)
+        if: runner.os == 'macOS' && matrix.arch == 'arm64'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          APP_PATH=$(find release -maxdepth 2 -name "*.app" -type d | head -1)
+          node scripts/verify-bundle-unchanged.js "$APP_PATH"
+
       - name: Upload Artifact (macOS - dmg only)
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v6
