@@ -592,6 +592,12 @@ def test_extractor_keeps_rules_that_name_a_scope(message):
         "在这个项目里，帮我分析一下 data.csv 并画个图",
         "帮我在当前项目里加一个登录页面",
         "这个项目里的 bug 是什么原因？",
+        "In this project, add a README.",
+        "In this project, please write three files: a.txt, b.txt, c.txt.",
+        "In this project, run it again.",
+        "Add a dark mode toggle to the settings page in this project.",
+        "In this project, ask me whether I prefer tea or coffee.",
+        "这个项目里，做个 PPT 介绍一下产品",
     ],
 )
 def test_extractor_skips_one_off_requests_that_name_a_scope(message):
@@ -622,6 +628,139 @@ def test_extractor_keeps_a_rule_that_follows_a_request():
 )
 def test_extractor_keeps_a_preference_that_follows_a_request(message, saved):
     assert _extracted(message) == [saved]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # The user's preference is asked for, not stated.
+        "Ask me whether I prefer tea or coffee, then write it to drink.txt",
+        "Ask me which colour I prefer before drawing the logo.",
+        "What do I prefer according to your memory?",
+        "问我更喜欢茶还是咖啡，然后写到 drink.txt",
+        "如果我喜欢深色模式，应该改哪个配置？",
+        # Somebody recalls something, or a product stores it.
+        "Do you remember the file we made yesterday?",
+        "I can't remember which port the server uses. Check the config.",
+        "They remember that the old API was slow.",
+        "Remember the chart you made? Change it to a pie chart.",
+        "Add a remember me checkbox to the login form.",
+        "The app should remember the last opened tab.",
+        "让应用记住窗口大小",
+        "你记住了吗？",
+        # An answer about what is on the table now.
+        "I prefer the second option.",
+        "I prefer option B, go ahead.",
+        "I prefer this one, thanks",
+        "我喜欢第二个方案，就按这个做",
+        "我喜欢，帮我继续",
+        # Tied to the work at hand.
+        "This time I prefer bullet points.",
+        "For this report I prefer a table.",
+        "Just for this task, remember to keep the old file names.",
+        "这次我更喜欢用表格展示",
+        # A detail of the request before it.
+        "Write a script that parses log.txt, and remember to skip empty lines.",
+        "帮我写个爬虫，记住要处理超时",
+        # Text to work on.
+        'Translate "I prefer tea without sugar" into French.',
+        'Is "Hello, please remember that the bill is due" polite?',
+        "Proofread this paragraph:\nI prefer living in the countryside.",
+        "> I prefer Tuesday\n\nDraft an answer to this.",
+        "把“我喜欢喝茶”翻译成英文",
+    ],
+)
+def test_extractor_skips_a_wish_that_only_belongs_to_a_request(message):
+    assert _extracted(message) == []
+
+
+@pytest.mark.parametrize(
+    ("message", "saved"),
+    [
+        ("I prefer tabs. Create hello.py and run it.", "tabs."),
+        ("I prefer dark charts, so please plot sales.csv.", "dark charts"),
+        ("I prefer metric units.\nHow tall is Mont Blanc?", "metric units."),
+        (
+            "Remember that Alice is my manager. Send her the summary.",
+            "Alice is my manager.",
+        ),
+        (
+            "I prefer short answers. Create these files:\n1. a.txt\n2. b.txt",
+            "short answers.",
+        ),
+        # Details belong to the request, a later rule does not.
+        (
+            "Remember that we use pnpm. Create report.md. Add a line for each "
+            "region. Always reply in English.",
+            "we use pnpm. Always reply in English.",
+        ),
+        (
+            "Ask me if I prefer red. Remember that our font is Inter.",
+            "our font is Inter.",
+        ),
+        ("我喜欢简洁的回答，帮我总结一下 notes.md", "简洁的回答"),
+        ("记住：我们用 pnpm。写一个读取 CSV 的脚本。", "我们用 pnpm。"),
+        (
+            "For this Space, reply in Chinese. Then fix the README.",
+            "reply in Chinese.",
+        ),
+        # "remember that" points back at a rule that names a scope.
+        (
+            "For this project we use Poetry, please remember that.",
+            "we use Poetry, please remember that.",
+        ),
+    ],
+)
+def test_extractor_leaves_out_the_request_beside_a_wish(message, saved):
+    assert [content for _, content in _extracted(message)] == [saved]
+
+
+@pytest.mark.parametrize(
+    ("message", "saved"),
+    [
+        ("I prefer the Oxford comma.", "the Oxford comma."),
+        ("I prefer first person narration.", "first person narration."),
+        ("I prefer it when you explain first.", "it when you explain first."),
+        (
+            "I prefer that you ask before deleting files.",
+            "that you ask before deleting files.",
+        ),
+        ("I said I prefer tabs, not spaces.", "tabs, not spaces."),
+        ("I prefer this format: title, body.", "this format: title, body."),
+        ("When you write code, I prefer small functions.", "small functions."),
+        ("Can you remember that I work in UTC+8?", "I work in UTC+8?"),
+        (
+            "Remember that for this report the deadline is Friday.",
+            "for this report the deadline is Friday.",
+        ),
+        ("For next time remember to use pnpm.", "to use pnpm."),
+        (
+            "Remember that when I ask for a chart I mean a bar chart.",
+            "when I ask for a chart I mean a bar chart.",
+        ),
+        # Rules that open with a verb stay beside the wish they follow.
+        (
+            "Remember that we use PEP 8. Run the linter before you commit.",
+            "we use PEP 8. Run the linter before you commit.",
+        ),
+        (
+            "I prefer short answers. Create a branch for every task.",
+            "short answers. Create a branch for every task.",
+        ),
+        (
+            "I prefer short answers.\n- no emoji\n- delete the filler words",
+            "short answers.\n- no emoji\n- delete the filler words",
+        ),
+        ("帮我记住我对花生过敏", "我对花生过敏"),
+        ("我喜欢这种简洁的风格，以后都这样写", "这种简洁的风格，以后都这样写"),
+        (
+            "记住：提交信息用英文写。分支名用小写。",
+            "提交信息用英文写。分支名用小写。",
+        ),
+    ],
+)
+def test_extractor_keeps_a_whole_wish(message, saved):
+    assert [content for _, content in _extracted(message)] == [saved]
 
 
 def test_incremental_maintainer_saves_scoped_rules_but_not_requests(service):
@@ -660,6 +799,39 @@ def test_incremental_maintainer_saves_scoped_rules_but_not_requests(service):
         entry.content for entry in service.list_entries("space", "space-1")
     ] == ["reply in Chinese."]
     assert not service.list_entries("user", "user-1")
+
+
+def test_one_off_request_does_not_reach_the_next_task(service):
+    journal = service.journal
+    journal.bind_memory_project_scopes(
+        project_id="project-1",
+        space_id="space-1",
+        user_id="user-1",
+    )
+    journal.ensure_run(run_id="run-1", project_id="project-1")
+    for index, content in enumerate(
+        (
+            "Ask me whether I prefer tea or coffee, then write drink.txt",
+            "I prefer short answers. Create hello.py and run it.",
+        )
+    ):
+        journal.append_event(
+            "run-1",
+            RunEventDraft(
+                event_id=f"message-{index}",
+                event_type="user.message",
+                payload={"content": content, "source": "chat"},
+            ),
+        )
+
+    IncrementalMemoryMaintainer(service).process_project("project-1")
+
+    assert [
+        entry.content
+        for entry in service.search_memory(
+            project_id="project-2", space_id="space-2", user_id="user-1"
+        )
+    ] == ["short answers."]
 
 
 def test_shared_scope_watermarks_are_independent_per_source_project(service):
