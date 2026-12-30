@@ -120,7 +120,8 @@ def cli(ctx: click.Context, url: str | None, as_json: bool) -> None:
     Works with the Eigent app when it runs with CLI access turned on
     (Settings > General > Command line access, or EIGENT_CLI_ACCESS=1), or
     with no app at all: "eigent run" starts Eigent in the background when it
-    is not running.
+    is not running. Tasks run on your Eigent account's models after
+    "eigent login", or on your own model key.
 
     \b
     Exit codes:
@@ -994,7 +995,8 @@ _attach_option = click.option(
 @click.option(
     "--model",
     "model_type",
-    help="Model name for a new Session, on the configured provider.",
+    help='Model for a new Session: an ID from "eigent models" when '
+    "signed in, otherwise a model name on your own provider.",
 )
 @_attach_option
 @_request_id_option
@@ -1189,9 +1191,10 @@ def brain_start(ctx: Context, port: int | None) -> None:
     """Start Eigent in the background.
 
     It keeps running after this command returns, until "eigent brain stop".
-    Tasks need a model: set EIGENT_MODEL_PLATFORM, EIGENT_MODEL_TYPE and
+    Tasks need a model: sign in with "eigent login" to use your Eigent
+    account's models, or set EIGENT_MODEL_PLATFORM, EIGENT_MODEL_TYPE and
     EIGENT_MODEL_API_KEY (and EIGENT_MODEL_API_URL for a custom endpoint)
-    in the environment or in ~/.eigent/.env first.
+    in the environment or in ~/.eigent/.env.
     """
 
     running = background.find_running(ctx.url)

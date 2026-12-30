@@ -1182,9 +1182,7 @@ def test_cancel_before_admission_closes_placeholder_and_skips_stale_snapshot(
     assert journal.get_run("pending").status == "cancelled"
     assert _run(get_task("pending"))["status"] == "cancelled"
     # A dispatcher may have already checked the model before cancellation.
-    monkeypatch.setattr(
-        service, "_queued_model", lambda *_: (resolve_dispatch_model(), None)
-    )
+    monkeypatch.setattr(service, "_queue_pause", lambda *_: None)
     monkeypatch.setattr(service, "internal_request", _request)
     _run(
         FollowUpDispatcher()._admit_queued(
