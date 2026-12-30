@@ -1,6 +1,10 @@
 {
   "update-check-failed": "アップデートの確認に失敗しました",
   "new-version-available": "新しいバージョンが利用可能です",
+  "installed-version": "インストール済みバージョン {{version}}",
+  "latest-version": "最新バージョン {{version}}",
+  "up-to-date": "最新の状態です",
+  "checking-for-updates": "アップデートを確認中…",
   "update": "更新",
   "download": "ダウンロード",
   "update-error": "アップデートエラー",
@@ -11,5 +15,7 @@
   "install": "インストール",
   "downloading": "アップデートをダウンロード中",
   "launch-new-version": "新しいバージョンを起動",
-  "update-failed-retry": "アップデートに失敗しました — クリックして再試行"
+  "update-failed-retry": "アップデートに失敗しました — クリックして再試行",
+  "installing-title": "Eigent をアップデート中",
+  "installing-description": "Eigent はいったん終了し、約 1 分後に自動で再び開きます。それまでご自分で開かないでください。"
 }

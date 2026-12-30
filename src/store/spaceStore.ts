@@ -23,6 +23,12 @@ import {
   type SessionNavLeadPresentation,
 } from '@/lib/sessionNavLead';
 import {
+  isSpaceElsewhere,
+  loadSpaceHomeDevice,
+  SPACE_HOME_METADATA_KEY,
+  withSpaceHome,
+} from '@/lib/spaceHome';
+import {
   isLegacySpace,
   isLocalWorkspaceSpace,
   isPlaceholderProjectName,
@@ -67,8 +73,11 @@ export interface Space {
   description?: string;
   userId?: string;
   sourceType: SpaceSourceType;
+  /** Folder on this computer; null while the Space is on another one. */
   rootPath?: string | null;
   rootFingerprint?: Record<string, unknown> | null;
+  /** Folder on the other computer. Only to show: it does not exist here. */
+  homeRootPath?: string | null;
   status: SpaceStatus;
   schemaVersion: number;
   createdAt: number;
@@ -467,6 +476,8 @@ export const isDisposableBlankSpace = (
     return false;
   }
   if (space.metadata?.autoCreatedPlaceholder !== true) return false;
+  // Another computer made this one, and may have it open.
+  if (isSpaceElsewhere(space)) return false;
 
   const createdFrom =
     typeof space.metadata?.createdFrom === 'string'
@@ -574,6 +585,10 @@ const pickHydratedActiveSpaceId = (
 
   const activeSpaces = activeSpacesByRecentUpdate(spaces);
   return (
+    // Tasks can't run in a Space that is on another computer.
+    activeSpaces.find(
+      (space) => !isLegacySpace(space) && !isSpaceElsewhere(space)
+    )?.id ??
     activeSpaces.find((space) => !isLegacySpace(space))?.id ??
     activeSpaces[0]?.id ??
     null
@@ -795,6 +810,22 @@ const verifyKeptScratchRoots = async (
   );
 };
 
+/** Find the home of Spaces from before it was recorded. */
+const settleHydratedSpaceHomes = async (
+  ownerId: string,
+  environmentKey: string
+) => {
+  const [{ settleSpaceHomes }, { waitForBackendReadiness }] = await Promise.all(
+    [import('@/lib/spaceHomeClaims'), import('@/store/installationStore')]
+  );
+  await waitForBackendReadiness();
+  await settleSpaceHomes(
+    () =>
+      canonicalUserId(getAuthStore().user_id) === ownerId &&
+      getAuthEnvironmentKey() === environmentKey
+  );
+};
+
 const captureSpaceResponseGuard = async (
   get: () => SpaceStore,
   spaceId: string
@@ -916,7 +947,10 @@ export const useSpaceStore = create<SpaceStore>()(
             import('@/service/spaceApi'),
             import('./projectRuntimeStore'),
           ]);
-          const serverSpaces = await proxyFetchSpaces();
+          const [serverSpaces, homeDevice] = await Promise.all([
+            proxyFetchSpaces(),
+            loadSpaceHomeDevice(),
+          ]);
           if (!(await isHydrationStillCurrentForUser(ownerId))) {
             return;
           }
@@ -969,7 +1003,10 @@ export const useSpaceStore = create<SpaceStore>()(
           );
           const shouldCreateInitialBlankSpace =
             !listedForAnotherOwner &&
-            !visibleOwnedSpaces.some((space) => space.status === 'active');
+            // Another computer's Spaces leave this one with nowhere to start.
+            !visibleOwnedSpaces.some(
+              (space) => space.status === 'active' && !isSpaceElsewhere(space)
+            );
 
           if (shouldCreateInitialBlankSpace) {
             try {
@@ -979,6 +1016,9 @@ export const useSpaceStore = create<SpaceStore>()(
                 metadata: {
                   createdFrom: INITIAL_BLANK_SPACE_CREATED_FROM,
                   autoCreatedPlaceholder: true,
+                  ...(homeDevice
+                    ? { [SPACE_HOME_METADATA_KEY]: homeDevice }
+                    : {}),
                 },
               });
             } catch (error) {
@@ -1073,10 +1113,14 @@ export const useSpaceStore = create<SpaceStore>()(
                 space,
                 state.spaces[space.id]
               );
-              if (merged.rootPath && !space.rootPath) {
+              if (
+                merged.rootPath &&
+                !space.rootPath &&
+                !isSpaceElsewhere(merged)
+              ) {
                 keptScratchRootSpaceIds.push(space.id);
               }
-              nextSpaces[space.id] = merged;
+              nextSpaces[space.id] = withSpaceHome(merged);
             }
             const currentActiveSpace = state.activeSpaceId
               ? nextSpaces[state.activeSpaceId]
@@ -1139,6 +1183,16 @@ export const useSpaceStore = create<SpaceStore>()(
             void get().syncProjectsFromServer(activeSpaceId);
           }
           void get().cleanupInactiveEmptySpacesOnServer();
+          if (homeDevice) {
+            void settleHydratedSpaceHomes(ownerId, environmentKey).catch(
+              (error) => {
+                console.warn(
+                  '[spaceStore] Failed to settle which computer Spaces are on:',
+                  error
+                );
+              }
+            );
+          }
         } catch (error) {
           console.warn(
             '[spaceStore] Failed to hydrate spaces from server:',
@@ -1156,9 +1210,8 @@ export const useSpaceStore = create<SpaceStore>()(
         set((state) => {
           const nextSpaces = { ...state.spaces };
           for (const space of spaces) {
-            nextSpaces[space.id] = mergeServerSpaceWithLocalBinding(
-              space,
-              state.spaces[space.id]
+            nextSpaces[space.id] = withSpaceHome(
+              mergeServerSpaceWithLocalBinding(space, state.spaces[space.id])
             );
           }
           return {
@@ -1612,7 +1665,10 @@ export const useSpaceStore = create<SpaceStore>()(
       },
 
       createSpaceOnServer: async (input) => {
-        const { proxyCreateSpace } = await import('@/service/spaceApi');
+        const [{ proxyCreateSpace }, homeDevice] = await Promise.all([
+          import('@/service/spaceApi'),
+          loadSpaceHomeDevice(),
+        ]);
         const space = await proxyCreateSpace({
           id: input.id,
           name: input.name,
@@ -1620,7 +1676,9 @@ export const useSpaceStore = create<SpaceStore>()(
           source_type: input.sourceType,
           root_path: input.rootPath,
           root_fingerprint: input.rootFingerprint,
-          metadata: input.metadata,
+          metadata: homeDevice
+            ? { ...input.metadata, [SPACE_HOME_METADATA_KEY]: homeDevice }
+            : input.metadata,
         });
         get().upsertSpaces(
           [space],
@@ -1812,7 +1870,7 @@ export const useSpaceStore = create<SpaceStore>()(
           return {
             spaces: {
               ...state.spaces,
-              [spaceId]: {
+              [spaceId]: withSpaceHome({
                 ...space,
                 ...updates,
                 metadata: {
@@ -1820,7 +1878,7 @@ export const useSpaceStore = create<SpaceStore>()(
                   ...updates.metadata,
                 },
                 updatedAt: Date.now(),
-              },
+              }),
             },
             pinnedSpaceIdsByUser:
               updates.status === 'archived'
@@ -1836,12 +1894,17 @@ export const useSpaceStore = create<SpaceStore>()(
         const space = get().spaces[spaceId];
         if (!space) return;
         const previous = space.metadata;
-        const metadata = { ...previous, emoji };
+        const metadata: NonNullable<Space['metadata']> = {
+          ...previous,
+          emoji,
+        };
         get().updateSpace(spaceId, { metadata });
         // A signed-out local Space lives only on this device.
         if (space.metadata?.legacy === true) return;
         try {
-          await get().updateSpaceOnServer(spaceId, { metadata });
+          // Another computer may have taken the Space over; leave its home out.
+          const { [SPACE_HOME_METADATA_KEY]: _home, ...sent } = metadata;
+          await get().updateSpaceOnServer(spaceId, { metadata: sent });
         } catch (error) {
           // `updateSpace` merges metadata, so name the emoji key explicitly:
           // a Space that had none would otherwise keep the new one.

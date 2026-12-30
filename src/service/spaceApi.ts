@@ -20,6 +20,7 @@ import {
   proxyFetchPost,
 } from '@/api/http';
 import { parseServerTimestamp } from '@/lib/serverTimestamp';
+import { withoutLocalWorkspaceMetadata } from '@/lib/spaceHome';
 import type {
   ProjectMode,
   ProjectWorkdirMode,
@@ -179,8 +180,14 @@ export const toLocalSpace = (space: ServerSpace): Space => ({
   schemaVersion: space.schema_version,
   createdAt: timestampFromServer(space.created_at),
   updatedAt: timestampFromServer(space.updated_at),
-  metadata: space.metadata ?? undefined,
+  // Earlier versions could save a folder of one computer for all of them.
+  metadata: withoutLocalWorkspaceMetadata(space.metadata) ?? undefined,
 });
+
+const toSpacePayload = <T extends Partial<SpacePayload>>(payload: T): T =>
+  payload.metadata
+    ? { ...payload, metadata: withoutLocalWorkspaceMetadata(payload.metadata) }
+    : payload;
 
 export const proxyFetchSpaces = async (): Promise<Space[]> => {
   const spaces = await proxyFetchGet('/api/v1/spaces');
@@ -195,7 +202,7 @@ export const proxyEnsureLegacySpace = async (): Promise<Space> => {
 export const proxyCreateSpace = async (
   payload: SpacePayload
 ): Promise<Space> => {
-  const space = await proxyFetchPost('/api/v1/spaces', payload);
+  const space = await proxyFetchPost('/api/v1/spaces', toSpacePayload(payload));
   return toLocalSpace(space as ServerSpace);
 };
 
@@ -203,7 +210,10 @@ export const proxyUpdateSpace = async (
   spaceId: string,
   payload: Partial<SpacePayload>
 ): Promise<Space> => {
-  const space = await proxyFetchPatch(`/api/v1/spaces/${spaceId}`, payload);
+  const space = await proxyFetchPatch(
+    `/api/v1/spaces/${spaceId}`,
+    toSpacePayload(payload)
+  );
   return toLocalSpace(space as ServerSpace);
 };
 

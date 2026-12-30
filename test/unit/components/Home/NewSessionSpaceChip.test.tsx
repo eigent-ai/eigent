@@ -18,6 +18,7 @@ import '@/api/http';
 
 import { FooterCompactContext } from '@/components/ChatBox/BottomBox/footerCompact';
 import { NewSessionSpaceChip } from '@/components/Home/NewSessionSpaceChip';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { useSpaceStore, type Space } from '@/store/spaceStore';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -177,5 +178,35 @@ describe('NewSessionSpaceChip', () => {
       screen.getByRole('dialog', { name: 'Create a new Space' })
     ).toBeInTheDocument();
     expect(mocks.switchToSpace).not.toHaveBeenCalled();
+  });
+
+  it('marks a Space that is on another computer', async () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    useSpaceStore.setState((state) => ({
+      spaces: {
+        ...state.spaces,
+        'space-ops': {
+          ...space('space-ops', 'Ops', 1),
+          metadata: {
+            homeDevice: { id: 'desk_mac', name: 'Studio iMac' },
+          },
+        },
+        'space-research': {
+          ...space('space-research', 'Research', 2),
+          metadata: { homeDevice: { id: 'desk_pc' } },
+        },
+      },
+    }));
+    try {
+      render(<NewSessionSpaceChip />);
+      const { menu } = await openChip();
+      const [research, ops] = within(menu).getAllByRole('menuitem');
+      expect(within(ops).getByTitle('On Studio iMac')).toBeInTheDocument();
+      expect(within(research).queryByTitle(/^On /)).toBeNull();
+    } finally {
+      useSpaceHomeStore.setState({ device: null });
+    }
   });
 });

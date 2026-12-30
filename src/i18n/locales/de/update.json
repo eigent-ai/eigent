@@ -1,6 +1,10 @@
 {
   "update-check-failed": "Prüfung auf Aktualisierungen fehlgeschlagen",
   "new-version-available": "Neue Version verfügbar",
+  "installed-version": "Installierte Version {{version}}",
+  "latest-version": "Neueste Version {{version}}",
+  "up-to-date": "Auf dem neuesten Stand",
+  "checking-for-updates": "Suche nach Updates…",
   "update": "Aktualisieren",
   "download": "Herunterladen",
   "update-error": "Fehler bei der Aktualisierung",
@@ -11,5 +15,7 @@
   "install": "Installieren",
   "downloading": "Aktualisierung wird heruntergeladen",
   "launch-new-version": "Neue Version starten",
-  "update-failed-retry": "Aktualisierung fehlgeschlagen — zum Wiederholen klicken"
+  "update-failed-retry": "Aktualisierung fehlgeschlagen — zum Wiederholen klicken",
+  "installing-title": "Eigent wird aktualisiert",
+  "installing-description": "Eigent wird geschlossen und öffnet sich in etwa einer Minute von selbst wieder. Bitte öffnen Sie es bis dahin nicht selbst."
 }

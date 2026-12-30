@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.auth import require_local_control_if_configured
 from app.model.enums import Status
@@ -31,9 +31,7 @@ from app.run_journal import (
 from app.service.task import get_task_lock_if_exists
 from app.utils.space_overlay_client import overlay_sync_failure_count
 from app.utils.workspace_paths import (
-    get_eigent_root,
-    runtime_owner_key,
-    sanitize_identity,
+    scratch_space_root as _scratch_space_root,
 )
 from app.utils.workspace_resolver import (
     _same_workspace_path,
@@ -62,6 +60,17 @@ class WorkspaceReconcileRequest(BaseModel):
     email: str
     user_id: str | int | None = None
     active_space_ids: list[str]
+
+
+class LocalSpaceQuery(BaseModel):
+    space_id: str
+    project_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class LocalSpacesRequest(BaseModel):
+    email: str
+    user_id: str | int | None = None
+    spaces: list[LocalSpaceQuery] = Field(max_length=500)
 
 
 class WorkspaceScratchRequest(BaseModel):
@@ -201,17 +210,6 @@ def _effective_space_id(payload: WorkspaceBindRequest) -> str:
             extra={"project_id": payload.project_id},
         )
     return space_id
-
-
-def _scratch_space_root(
-    email: str, space_id: str, user_id: str | int | None = None
-) -> Path:
-    safe_space_id = sanitize_identity(space_id).removeprefix("space_")
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"space_{safe_space_id or 'scratch'}"
-    )
 
 
 def _content_repository_service() -> ContentRepositoryService:
@@ -569,6 +567,55 @@ async def workspace_reconcile(
         "removed_space_ids": [binding.space_id for binding in removed],
         "removed_count": len(removed),
     }
+
+
+def _project_ran_here(project_id: str) -> bool:
+    """Whether a Run of this Project started here, not restored from cloud."""
+    if not project_id.strip():
+        return False
+    return any(
+        run.origin == "local"
+        for run in get_default_run_journal().list_runs(project_id=project_id)
+    )
+
+
+def _spaces_used_here(payload: LocalSpacesRequest) -> list[dict[str, Any]]:
+    resolver = get_workspace_resolver()
+    results: list[dict[str, Any]] = []
+    for space in payload.spaces:
+        try:
+            used_here = resolver.space_used_here(
+                payload.email,
+                space.space_id,
+                space.project_ids,
+                user_id=payload.user_id,
+            ) or any(_project_ran_here(pid) for pid in space.project_ids)
+        except Exception:
+            # No answer is safer than a wrong one: the client keeps treating
+            # the Space as it did before.
+            logger.warning(
+                "Failed to check whether a Space was used on this computer",
+                extra={"space_id": space.space_id},
+                exc_info=True,
+            )
+            continue
+        results.append({"space_id": space.space_id, "used_here": used_here})
+    return results
+
+
+@router.post("/workspace/local-spaces")
+async def workspace_local_spaces(
+    payload: LocalSpacesRequest, request: Request
+) -> dict[str, Any]:
+    """Tell which Spaces already have a folder or Runs on this computer.
+
+    A Space record has no computer of its own until a desktop app claims it,
+    and the server lists every Space on every computer. The desktop app asks
+    this before it claims an older Space. Read only.
+    """
+    if not _binding_enabled(_manifest_from_request(request)):
+        return {"spaces": []}
+    return {"spaces": await asyncio.to_thread(_spaces_used_here, payload)}
 
 
 @router.post("/workspace/{space_id}/projects/{project_id}/refresh")

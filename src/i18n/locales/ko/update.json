@@ -1,6 +1,10 @@
 {
   "update-check-failed": "업데이트 확인 실패",
   "new-version-available": "새 버전 사용 가능",
+  "installed-version": "설치된 버전 {{version}}",
+  "latest-version": "최신 버전 {{version}}",
+  "up-to-date": "최신 상태",
+  "checking-for-updates": "업데이트 확인 중…",
   "update": "업데이트",
   "download": "다운로드",
   "update-error": "업데이트 오류",
@@ -11,5 +15,7 @@
   "install": "설치",
   "downloading": "업데이트 다운로드 중",
   "launch-new-version": "새 버전 실행",
-  "update-failed-retry": "업데이트 실패 — 클릭하여 다시 시도하세요"
+  "update-failed-retry": "업데이트 실패 — 클릭하여 다시 시도하세요",
+  "installing-title": "Eigent 업데이트 중",
+  "installing-description": "Eigent가 종료된 후 약 1분 안에 자동으로 다시 열립니다. 그 전에는 직접 열지 마세요."
 }

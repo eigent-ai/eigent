@@ -20,6 +20,7 @@ import {
   uploadFileToBrain,
 } from '@/api/http';
 import { isWeb } from '@/client/platform';
+import { SpaceHomeNotice } from '@/components/SpaceHome/SpaceHomeNotice';
 import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import { useHumanInteractionExpiry } from '@/hooks/useHumanInteractionExpiry';
 import { useInterruptedRunStatus } from '@/hooks/useInterruptedRunStatus';
@@ -58,6 +59,7 @@ import {
   finishResumeRequest,
 } from '@/lib/runResumeRequest';
 import { inferSessionModeFromTask } from '@/lib/sessionMode';
+import { useSpaceHome } from '@/lib/spaceHome';
 import {
   parseSpaceModelChoice,
   SPACE_MODEL_METADATA_KEY,
@@ -416,6 +418,7 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
   const blockedOperationSpace = useSpaceStore((s) =>
     s.getSpaceById(activeProject?.spaceId ?? activeProjectMeta?.spaceId)
   );
+  const sessionSpaceHome = useSpaceHome(blockedOperationSpace);
   const canUseSessionSpace = Boolean(
     token &&
     user_id != null &&
@@ -3170,6 +3173,15 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
     }
     void handleSkip();
   };
+  // The history of a Session on another computer stays readable; a new Task
+  // can only start there. One still running here keeps its controls.
+  const spaceHomeNotice =
+    sessionSpaceHome.place === 'elsewhere' &&
+    blockedOperationSpace &&
+    !isTaskBusy &&
+    !humanDecisionVariant ? (
+      <SpaceHomeNotice space={blockedOperationSpace} />
+    ) : null;
   const chatColumn = (
     <>
       {controlOperations
@@ -3275,7 +3287,8 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
                 />
               )}
 
-              {chatStore.activeTaskId && (
+              {spaceHomeNotice}
+              {chatStore.activeTaskId && !spaceHomeNotice && (
                 <BottomBox
                   state="input"
                   queuedMessages={queuedMessages}
@@ -3396,80 +3409,85 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
                   readOnly={isCloudRestoredRun}
                 />
               )}
-              <BottomBox
-                state={
-                  hasControlledBottomBoxVariant
-                    ? 'running'
-                    : getBottomBoxState()
-                }
-                variant={humanDecisionVariant ? 'input' : bottomBoxVariant}
-                queuedMessages={queuedMessages}
-                queueContext={queueContext}
-                onRemoveQueuedMessage={(id) => handleRemoveTaskQueue(id)}
-                onSendQueuedMessageNow={handleSendQueuedMessageNow}
-                onReorderQueuedMessage={handleReorderTaskQueue}
-                usageLimitBanner={usageLimitBanner}
-                noModelOverlay={!canUseSessionModel && !isCloudUsageLimited}
-                onSelectModel={handleSelectModel}
-                subtitle={
-                  getBottomBoxState() === 'confirm' ||
-                  getBottomBoxState() === 'save'
-                    ? (() => {
-                        const messages = activeTask?.messages || [];
-                        const lastUserMessage = messages
-                          .slice()
-                          .reverse()
-                          .find((msg) => msg.role === 'user');
-                        return (
-                          lastUserMessage?.content || activeTask?.summaryTask
-                        );
-                      })()
-                    : activeTask?.summaryTask
-                }
-                autoStartDeadline={activeTask?.autoConfirmDeadline}
-                onStartTask={() => handleConfirmTask()}
-                onSavePlan={async () => {
-                  if (chatStore.activeTaskId) {
-                    setLoading(true);
-                    await chatStore.savePlan(
-                      chatStore.activeTaskId,
-                      activeProjectId
-                    );
-                    setLoading(false);
+              {spaceHomeNotice ?? (
+                <BottomBox
+                  state={
+                    hasControlledBottomBoxVariant
+                      ? 'running'
+                      : getBottomBoxState()
                   }
-                }}
-                onEdit={handleEditQuery}
-                loading={loading}
-                inputProps={{
-                  value: legacyQuestionVariant ? '' : message,
-                  onChange: setMessage,
-                  onSend: handleSend,
-                  queuesFollowUp: isTaskBusy && !activeAsk,
-                  taskControlState: composerTaskControlState,
-                  onPauseTask: () => void handleTaskControl('pause'),
-                  onResumeTask: () => void handleTaskControl('resume'),
-                  taskControlLoading: isPauseResumeLoading,
-                  files:
-                    activeTask?.attaches?.map((f) => ({
-                      fileName: f.fileName,
-                      filePath: f.filePath,
-                    })) || [],
-                  onFilesChange: (files) => {
-                    if (!chatStore.activeTaskId) return;
-                    chatStore.setAttaches(chatStore.activeTaskId, files as any);
-                  },
-                  onAddFile: handleFileSelect,
-                  placeholder: t('chat.follow-up-placeholder'),
-                  disabled: isInputDisabled || Boolean(humanDecisionVariant),
-                  textareaRef: textareaRef,
-                  allowDragDrop: true,
-                  useCloudModelInDev: useCloudModelInDev,
-                }}
-                sessionMode={displaySessionMode}
-                sessionModeSelectInteractive={false}
-                modelSelectProjectId={activeProjectId}
-                modelSelectDisabled={isCloudUsageLimited ? false : undefined}
-              />
+                  variant={humanDecisionVariant ? 'input' : bottomBoxVariant}
+                  queuedMessages={queuedMessages}
+                  queueContext={queueContext}
+                  onRemoveQueuedMessage={(id) => handleRemoveTaskQueue(id)}
+                  onSendQueuedMessageNow={handleSendQueuedMessageNow}
+                  onReorderQueuedMessage={handleReorderTaskQueue}
+                  usageLimitBanner={usageLimitBanner}
+                  noModelOverlay={!canUseSessionModel && !isCloudUsageLimited}
+                  onSelectModel={handleSelectModel}
+                  subtitle={
+                    getBottomBoxState() === 'confirm' ||
+                    getBottomBoxState() === 'save'
+                      ? (() => {
+                          const messages = activeTask?.messages || [];
+                          const lastUserMessage = messages
+                            .slice()
+                            .reverse()
+                            .find((msg) => msg.role === 'user');
+                          return (
+                            lastUserMessage?.content || activeTask?.summaryTask
+                          );
+                        })()
+                      : activeTask?.summaryTask
+                  }
+                  autoStartDeadline={activeTask?.autoConfirmDeadline}
+                  onStartTask={() => handleConfirmTask()}
+                  onSavePlan={async () => {
+                    if (chatStore.activeTaskId) {
+                      setLoading(true);
+                      await chatStore.savePlan(
+                        chatStore.activeTaskId,
+                        activeProjectId
+                      );
+                      setLoading(false);
+                    }
+                  }}
+                  onEdit={handleEditQuery}
+                  loading={loading}
+                  inputProps={{
+                    value: legacyQuestionVariant ? '' : message,
+                    onChange: setMessage,
+                    onSend: handleSend,
+                    queuesFollowUp: isTaskBusy && !activeAsk,
+                    taskControlState: composerTaskControlState,
+                    onPauseTask: () => void handleTaskControl('pause'),
+                    onResumeTask: () => void handleTaskControl('resume'),
+                    taskControlLoading: isPauseResumeLoading,
+                    files:
+                      activeTask?.attaches?.map((f) => ({
+                        fileName: f.fileName,
+                        filePath: f.filePath,
+                      })) || [],
+                    onFilesChange: (files) => {
+                      if (!chatStore.activeTaskId) return;
+                      chatStore.setAttaches(
+                        chatStore.activeTaskId,
+                        files as any
+                      );
+                    },
+                    onAddFile: handleFileSelect,
+                    placeholder: t('chat.follow-up-placeholder'),
+                    disabled: isInputDisabled || Boolean(humanDecisionVariant),
+                    textareaRef: textareaRef,
+                    allowDragDrop: true,
+                    useCloudModelInDev: useCloudModelInDev,
+                  }}
+                  sessionMode={displaySessionMode}
+                  sessionModeSelectInteractive={false}
+                  modelSelectProjectId={activeProjectId}
+                  modelSelectDisabled={isCloudUsageLimited ? false : undefined}
+                />
+              )}
             </div>
           </div>
         )}

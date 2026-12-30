@@ -89,7 +89,7 @@
   "search-config-load-failed": "Die Sucheinstellungen konnten nicht geladen werden",
   "show-api-key": "API-Schlüssel anzeigen",
   "hide-api-key": "API-Schlüssel ausblenden",
-  "notion-install-failed": "Notion konnte nicht installiert werden",
+  "notion-install-failed": "Notion konnte nicht verbunden werden. Klicke erneut auf Installieren und schließe die Anmeldung im Browser ab.",
   "google-calendar-install-failed": "Google Kalender konnte nicht installiert werden",
   "search-connectors": "Konnektoren suchen",
   "auth-api-key": "API-Schlüssel",

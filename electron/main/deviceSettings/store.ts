@@ -358,6 +358,7 @@ export class DeviceSettingsStore {
           ? value
           : SAVED_VALUE_MARKER,
         is_set: true,
+        runtime: setting.runtime,
         updated_at: setting.updated_at,
       });
     }

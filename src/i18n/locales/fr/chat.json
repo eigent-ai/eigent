@@ -626,6 +626,8 @@
   "notice-space-folder-home": "Eigent ne peut pas travailler directement dans votre dossier personnel.",
   "notice-space-folder-app-data": "Eigent ne peut pas travailler dans un dossier qui contient ses propres données d’application.",
   "notice-space-folder-description": "Créez un espace à partir d’un dossier de votre dossier personnel, par exemple Documents.",
+  "notice-space-folder-missing": "Eigent ne trouve pas le dossier de cet espace sur cet ordinateur.",
+  "notice-space-folder-missing-description": "Il a peut-être été déplacé ou supprimé, ou il se trouve sur un autre ordinateur.",
   "codex-not-connected": "Codex n’est pas connecté sur cet appareil. Connectez-le dans Paramètres > Modèles ou choisissez un autre modèle.",
   "model-key-needed": "La clé de ce modèle n’est pas enregistrée sur cet appareil. Saisissez-la à nouveau dans Paramètres > Modèles.",
   "image-copy": "Copier l’image",

@@ -99,7 +99,10 @@ import {
   resolveNativeMenuLocale,
 } from './commands/nativeMenuMessages';
 import { copyBrowserData } from './copy';
-import { getOrCreateDesktopInstanceId } from './desktopIdentity';
+import {
+  getDesktopDeviceName,
+  getOrCreateDesktopInstanceId,
+} from './desktopIdentity';
 import {
   getDefaultDeviceSettingsStore,
   registerDeviceSettingsIpcHandlers,
@@ -183,6 +186,7 @@ import {
   loadWindowStartupState,
   persistWindowState,
   resolveWindowStartupState,
+  showRestoredWindow,
   type PersistedWindowStateV2,
 } from './windowState';
 import {
@@ -701,8 +705,7 @@ function createSessionAppWindow(
         log.error('[MacOS] Failed to apply rounded corners:', error);
       }
     }
-    if (placement.shouldMaximize) sessionWindow.maximize();
-    else sessionWindow.show();
+    showRestoredWindow(sessionWindow, placement.shouldMaximize);
   });
 
   const route = sessionWindowRoute(target);
@@ -1031,6 +1034,12 @@ app.commandLine.appendSwitch('renderer-process-limit', '8');
 
 // Disable Fontations (Rust-based font engine) to prevent crashes on macOS
 app.commandLine.appendSwitch('disable-features', 'Fontations');
+
+// The Windows package has no dxcompiler.dll (config/before-sign.cjs), so have
+// WebGPU pages compile their shaders with d3dcompiler_47.dll instead.
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('disable-dawn-features', 'use_dxc');
+}
 
 // ==================== Proxy configuration ====================
 // Read proxy from global .env file on startup
@@ -1680,6 +1689,12 @@ function registerIpcHandlers() {
     return resolveDesktopInstanceId(
       typeof legacyRendererId === 'string' ? legacyRendererId : null
     );
+  });
+  ipcMain.handle('get-desktop-device-name', (event) => {
+    if (!isAppRendererFrame(event)) {
+      throw new Error('Desktop identity is restricted to the app renderer');
+    }
+    return getDesktopDeviceName();
   });
   ipcMain.handle(
     'set-local-file-preview-roots',
@@ -3726,15 +3741,10 @@ async function createWindowInternal() {
       prebuiltBinDir,
       process.platform === 'win32' ? 'uv.exe' : 'uv'
     );
-    const bunPath = path.join(
-      prebuiltBinDir,
-      process.platform === 'win32' ? 'bun.exe' : 'bun'
-    );
     const pyvenvCfg = path.join(prebuiltVenvDir, 'pyvenv.cfg');
 
     const hasVenv = fs.existsSync(pyvenvCfg);
-    hasPrebuiltDeps =
-      fs.existsSync(uvPath) && fs.existsSync(bunPath) && hasVenv;
+    hasPrebuiltDeps = fs.existsSync(uvPath) && hasVenv;
     if (hasPrebuiltDeps) {
       log.info(
         '[PRE-CHECK] Prebuilt dependencies found, skipping installation check'
@@ -3752,7 +3762,6 @@ async function createWindowInternal() {
   }
 
   const uvExists = await isBinaryExists('uv');
-  const bunExists = await isBinaryExists('bun');
 
   // Check if installation was previously completed
   const backendPath = getBackendPath();
@@ -3769,7 +3778,6 @@ async function createWindowInternal() {
     : !versionExists ||
       savedVersion !== currentVersion ||
       !uvExists ||
-      !bunExists ||
       !installationCompleted ||
       !venvExists;
 
@@ -3778,7 +3786,6 @@ async function createWindowInternal() {
     versionExists,
     versionMatch: savedVersion === currentVersion,
     uvExists,
-    bunExists,
     installationCompleted,
     venvExists,
     venvPath,
@@ -3891,8 +3898,7 @@ async function createWindowInternal() {
 
   // Show window now that content is loaded (or timeout reached)
   if (win && !win.isDestroyed()) {
-    if (startupWindowState.shouldMaximize) win.maximize();
-    else win.show();
+    showRestoredWindow(win, startupWindowState.shouldMaximize);
     log.info('Window shown after content loaded');
   }
 

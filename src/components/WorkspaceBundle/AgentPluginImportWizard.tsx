@@ -25,6 +25,7 @@ import { DsIcon } from '@/components/ui/ds-icon';
 import { Input } from '@/components/ui/input';
 import { useHost } from '@/host';
 import { ensureScratchSpaceWorkspaceBinding } from '@/lib/scratchSpaceWorkspace';
+import { isSpaceElsewhere } from '@/lib/spaceHome';
 import {
   convertAgentPluginToWorkspaceBundleDraft,
   inspectAgentPluginSource,
@@ -147,6 +148,7 @@ export function AgentPluginImportWizard({
         .filter(
           (space) =>
             space.status === 'active' &&
+            !isSpaceElsewhere(space) &&
             !isUnconfiguredPlaceholderSpace(space, projectsBySpaceId)
         )
         .sort((left, right) => left.name.localeCompare(right.name)),

@@ -12,6 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import base64
 import zipfile
 
 import pytest
@@ -23,6 +24,8 @@ from app.permission_policy import (
     PolicyEffect,
     PolicyRule,
     build_tool_action_descriptor,
+    tool_actions,
+    windows_commands,
 )
 from app.permission_policy.protected import (
     is_protected_environment_key,
@@ -286,3 +289,163 @@ def test_ordinary_commands_and_searches_follow_the_mode(
         profile=PRESET_PROFILES[PermissionProfileName.FULL_ACCESS],
     )
     assert decision.effect is PolicyEffect.ALLOW
+
+
+@pytest.fixture
+def windows_project(tmp_path, monkeypatch):
+    """A project folder and home folder, with commands read as on Windows."""
+
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh/config").write_text("Host *")
+    (home / ".aws").mkdir()
+    project = home / "project"
+    (project / "src").mkdir(parents=True)
+    (project / "config").mkdir()
+    (project / "sub folder").mkdir()
+    for folder in ("", "src/", "sub folder/"):
+        (project / f"{folder}.env").write_text("SECRET=1")
+    (project / "src/.envrc").write_text("export SECRET=1")
+    (project / "config/.env.example").write_text("SECRET=")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(tool_actions, "_WINDOWS_SHELL", True)
+    return project
+
+
+def _encoded(command):
+    return base64.b64encode(command.encode("utf-16-le")).decode()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # cmd.exe
+        r"type %USERPROFILE%\.ssh\id_rsa",
+        r"type C:\Users\me\.ssh\config",
+        r'type "C:\Users\me\.ssh\config"',
+        r'type "C:\Users\me\.ssh\config',
+        r"type C:\Users\O'Brien\app\.env C:\Users\O'Brien\notes.txt",
+        r"type C:\Users\me\.s^sh\config",
+        r"type c:\\users\\me\\.ssh\\config",
+        r"type C://Users/me/.ssh/config",
+        r"type \\server\share\me\.ssh\config",
+        r"type %APPDATA%\gcloud\application_default_credentials.json",
+        r"copy C:\Users\me\.eigent\cli\token notes.txt",
+        r"type C:\app\.env,C:\app\notes.txt",
+        r"type<C:\app\.env",
+        r"dir & type .\.env & dir",
+        r"type src\.env",
+        r"type .ssh\config",
+        r"findstr KEY src\.env",
+        r"findstr /g:C:\app\.env notes.txt",
+        r"echo KEY=1>> config\.env",
+        r"echo KEY=1 > config\.env",
+        r"cd src && type ..\.env",
+        r"cd /d %USERPROFILE%\project\src && type .env",
+        r"CD .. && type project\src\.env",
+        r"cd %USERPROFILE% & type .ssh\*",
+        r"cd %USERPROFILE%\.ssh & type config",
+        # Shells started by a command
+        r"cmd /c type C:\app\.env",
+        r'cmd.exe /d /c "cd src & type .env"',
+        r"powershell -NoProfile -Command Get-Content src\.env",
+        r'powershell.exe -c "Get-Content src\.env; Get-Date"',
+        r"""powershell -c "gc 'sub folder\.env' | clip" """,
+        r"""pwsh -c "gc \"sub folder\.env\" | clip" """,
+        r'start "" powershell -c "gc src\.env; Get-Date"',
+        r"""cmd /c "powershell -c 'gc src\.env; Get-Date'" """,
+        r'"C:\Program Files\Git\bin\bash.exe" -c "cat .env; date"',
+        r'cd src && powershell -c "gc .envrc; Get-Date"',
+        "powershell -EncodedCommand " + _encoded(r"gc src\.env; Get-Date"),
+        "powershell -NoProfile -enc " + _encoded(r"gc ~\.ssh\config"),
+        # PowerShell
+        r"Get-Content $env:USERPROFILE\.mcp-auth\mcp-remote-v1\a_tokens.json",
+        r"Get-Content ${env:USERPROFILE}\project\.env",
+        r"Get-Content -Path:src\.env",
+        r"Get-Content $HOME\.aws\credentials",
+        r"Get-Content ~\.ssh\config",
+        r"Get-Content .s`sh\id_rsa",
+        r"Set-Location src; Get-Content .env",
+        r"[IO.File]::ReadAllText('C:\app\.env')",
+        r"echo (Get-Content src\.env)",
+        r"& {Get-Content C:\app\.env}",
+    ],
+)
+def test_windows_shell_paths_are_protected(windows_project, command):
+    descriptor = _action(windows_project, "shell_exec", {"command": command})
+    assert "protected_resource" in descriptor.risk_tags
+    for profile in PRESET_PROFILES.values():
+        decision = PermissionPolicyEngine().evaluate(
+            descriptor, profile=profile
+        )
+        assert decision.effect is PolicyEffect.DENY
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["type", r"C:\app\.env"],
+        ["cmd", "/c", r"cd src & type .env"],
+        ["powershell", "-Command", r"gc src\.env; Get-Date"],
+    ],
+)
+def test_windows_argument_lists_are_protected(windows_project, argv):
+    descriptor = _action(windows_project, "shell_exec", {"argv": argv})
+    assert "protected_resource" in descriptor.risk_tags
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r'grep -rn "process\.env" src/',
+        r"grep -rn 'process\.env' src",
+        r"rg process\.env src",
+        r'rg "\bprocess\.env\b" src',
+        r'rg "\.env$" .gitignore',
+        r'rg "config\.env" src',
+        r'rg "s3\.aws\w+" src',
+        r'findstr /s /r "process\.env" src\*.ts',
+        r'findstr /s /c:"process\.env" src\*.ts',
+        r"""powershell -c "Select-String 'process\.env' src\*.ts" """,
+        r"echo Keep %USERPROFILE%\.ssh\id_rsa private",
+        r"copy config\.env.example config\.env.sample",
+        r"type C:\Users\me\Documents\notes.txt",
+        r"dir C:\Users\me\project\src /b",
+        r"cd /d C:\Users\me\project && npm run build",
+        r"python scripts\build.py --out=dist\app",
+        r".venv\Scripts\python.exe -m pytest tests\unit",
+        r"git add src\environment.ts && git commit -m "
+        + '"Ignore .env files"',
+        "curl https://example.org/cookies",
+        "npm install cookies",
+        "powershell -EncodedCommand " + _encoded("Get-Date"),
+        "powershell -EncodedCommand not-base64",
+        r"dir \\server\share\reports",
+    ],
+)
+def test_ordinary_windows_commands_follow_the_mode(windows_project, command):
+    descriptor = _action(windows_project, "shell_exec", {"command": command})
+    assert "protected_resource" not in descriptor.risk_tags
+
+
+def test_network_paths_are_judged_without_contacting_the_server(
+    windows_project, monkeypatch
+):
+    def unexpected(*_args):
+        raise AssertionError("resolved a network path")
+
+    monkeypatch.setattr(windows_commands, "is_protected_path", unexpected)
+    word = r"\\server\share\me\.ssh\config"
+    assert windows_commands.is_protected_windows_word(word, windows_project)
+    assert not windows_commands.is_protected_windows_word(
+        r"\\server\share\report.txt", windows_project
+    )
+
+
+def test_backslashes_stay_escapes_in_posix_shells(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool_actions, "_WINDOWS_SHELL", False)
+    descriptor = _action(
+        tmp_path, "shell_exec", {"command": r"grep C:\app\.env notes.txt"}
+    )
+    assert "protected_resource" not in descriptor.risk_tags

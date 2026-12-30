@@ -39,6 +39,30 @@ export async function getDesktopInstanceId(): Promise<string> {
   return desktopInstanceIdPromise;
 }
 
+export interface DesktopDevice {
+  id: string;
+  /** The name people know this computer by; may be empty. */
+  name: string;
+  /** Node platform, such as `darwin` or `win32`. */
+  platform: string;
+}
+
+/** This computer, or null when Eigent runs in a browser. */
+export async function getDesktopDevice(): Promise<DesktopDevice | null> {
+  const id = await getDesktopInstanceId();
+  if (!id) return null;
+  const api = createHost().electronAPI;
+  // The id alone is enough to tell computers apart.
+  const name = await Promise.resolve(api?.getDesktopDeviceName?.()).catch(
+    () => ''
+  );
+  return {
+    id,
+    name: typeof name === 'string' ? name : '',
+    platform: api?.getPlatform?.() ?? '',
+  };
+}
+
 export const __desktopIdentityTestHooks = {
   reset: () => {
     desktopInstanceIdPromise = null;

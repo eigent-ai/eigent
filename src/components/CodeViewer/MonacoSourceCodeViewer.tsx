@@ -19,10 +19,10 @@ import {
   languageForPath,
   registerCodeThemes,
 } from '@/lib/codePresentation';
+import * as monaco from '@/lib/monaco';
 import { ensureMonacoWorkers } from '@/lib/monacoWorkers';
 import loader from '@monaco-editor/loader';
 import { Editor } from '@monaco-editor/react';
-import * as monaco from 'monaco-editor';
 import { useMemo } from 'react';
 import type { SourceCodeViewerProps } from './SourceCodeViewer';
 

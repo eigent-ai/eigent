@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -39,8 +40,9 @@ from app.auth.local_control import (
     allow_cli_token,
     require_local_control_principal,
 )
-from app.controller import run_controller
+from app.controller import health_controller, run_controller
 from app.run_journal.models import HumanInteractionRecord
+from eigent_cli.client import resolve_connection
 
 UVICORN_ARGV = ["uvicorn", "main:api", "--port", "5123", "--loop", "asyncio"]
 
@@ -97,6 +99,7 @@ def test_enabling_cli_access_publishes_token_and_address(home, monkeypatch):
         assert mode == 0o600
 
     # Even a restart following an unclean exit invalidates old grants.
+    monkeypatch.setattr(cli_access, "_process_cli_token", None)
     assert initialize_cli_access(UVICORN_ARGV)
     assert cli_access.current_cli_token() != token
     assert (
@@ -107,6 +110,74 @@ def test_enabling_cli_access_publishes_token_and_address(home, monkeypatch):
     assert not brain_info_path().exists()
     assert cli_access.current_cli_token() is None
     assert not cli_token_path().exists()
+
+
+def test_second_startup_in_one_process_keeps_the_token(home, monkeypatch):
+    token = _enable(monkeypatch)
+    published = brain_info_path().read_bytes()
+
+    assert initialize_cli_access(UVICORN_ARGV)
+
+    assert cli_access.current_cli_token() == token
+    assert cli_token_path().read_text(encoding="utf-8").strip() == token
+    assert brain_info_path().read_bytes() == published
+
+    # The kept token is still the one shutdown retires, and a start after
+    # that shutdown does not bring it back.
+    shutdown_cli_access()
+    assert not brain_info_path().exists()
+    assert not cli_token_path().exists()
+    assert _enable(monkeypatch) != token
+
+
+def test_cli_still_verifies_the_brain_after_a_second_startup(
+    home, monkeypatch
+):
+    _enable(monkeypatch)
+    app = FastAPI()
+    app.include_router(health_controller.router)
+    client = TestClient(
+        app, base_url="http://127.0.0.1:5123", client=("127.0.0.1", 50000)
+    )
+    connection = resolve_connection()
+
+    assert initialize_cli_access(UVICORN_ARGV)
+
+    connection.verify(client.send(connection.probe()))
+
+
+def test_a_new_process_gets_a_new_token(home, monkeypatch):
+    script = (
+        "from app.auth.cli_access import current_cli_token as token\n"
+        "from app.auth.cli_access import initialize_cli_access as start\n"
+        "assert start(['uvicorn', '--port', '5123'])\n"
+        "first = token()\n"
+        "assert start(['uvicorn', '--port', '5123'])\n"
+        "assert token() == first\n"
+        "print(first)\n"
+    )
+    env = {
+        **os.environ,
+        "EIGENT_CLI_ACCESS": "1",
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+    }
+
+    def start() -> str:
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(__file__).resolve().parents[3],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+        token = result.stdout.split()[-1]
+        assert cli_token_path().read_text(encoding="utf-8").strip() == token
+        return token
+
+    assert start() != start()
 
 
 def test_reenabled_access_rejects_old_token(home, monkeypatch):

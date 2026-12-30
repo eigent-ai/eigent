@@ -436,9 +436,8 @@ export function resolveWindowStartupState(
  *   minHeight: startup.minimumSize.height,
  *   show: false,
  * });
- * // Only maximize after content is ready: maximize() also shows the window.
- * if (startup.shouldMaximize) win.maximize();
- * else win.show();
+ * // Only after content is ready: this also makes the window visible.
+ * showRestoredWindow(win, startup.shouldMaximize);
  * ```
  *
  * Call `persistWindowState()` before the app's quit cleanup destroys the
@@ -451,6 +450,28 @@ export function loadWindowStartupState(
     ...options,
     persistedState: readWindowState(options.userDataPath, options.io),
   });
+}
+
+/** The subset of BrowserWindow required to show a restored window. */
+export interface ShowableWindow {
+  maximize(): void;
+  show(): void;
+}
+
+/**
+ * Show a window in its restored state and bring it to the front.
+ *
+ * `maximize()` also shows a hidden window, but on macOS it does so without
+ * activating Eigent. The window then opens without focus, for example when the
+ * updater relaunches Eigent while another app is in use.
+ */
+export function showRestoredWindow(
+  window: ShowableWindow,
+  shouldMaximize: boolean,
+  platform: NodeJS.Platform = process.platform
+): void {
+  if (shouldMaximize) window.maximize();
+  if (!shouldMaximize || platform === 'darwin') window.show();
 }
 
 export function captureWindowState(

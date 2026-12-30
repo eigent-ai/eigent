@@ -618,6 +618,8 @@
   "notice-space-folder-home": "Eigent는 홈 폴더에서 직접 작업할 수 없습니다.",
   "notice-space-folder-app-data": "Eigent는 자체 앱 데이터가 있는 폴더에서 작업할 수 없습니다.",
   "notice-space-folder-description": "홈 폴더 안의 폴더(예: 문서)로 스페이스를 만드세요.",
+  "notice-space-folder-missing": "Eigent가 이 컴퓨터에서 이 스페이스의 폴더를 찾을 수 없습니다.",
+  "notice-space-folder-missing-description": "이동되었거나 삭제되었을 수 있고, 다른 컴퓨터에 있을 수도 있습니다.",
   "codex-not-connected": "Codex가 이 기기에 연결되어 있지 않습니다. 설정 > 모델에서 연결하거나 다른 모델을 선택하세요.",
   "model-key-needed": "이 모델의 키가 이 기기에 저장되어 있지 않습니다. 설정 > 모델에서 다시 입력하세요.",
   "image-copy": "이미지 복사",

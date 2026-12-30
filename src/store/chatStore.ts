@@ -83,6 +83,8 @@ import { rememberRunModel } from '@/lib/runModelSelection';
 import { runTerminalReasonText } from '@/lib/runTerminalReason';
 import { buildSearchRuntimeConfig } from '@/lib/searchConfig';
 import { hasSessionPane } from '@/lib/sessionPaneLifetime';
+import { getSpaceElsewhereMessage, resolveSpaceHome } from '@/lib/spaceHome';
+import { claimSpaceHome, refreshSpaceHome } from '@/lib/spaceHomeClaims';
 import {
   isLocalWorkspaceSpace,
   isPlaceholderProjectName,
@@ -483,7 +485,9 @@ export function stampAgentMessageTimeline(
  *
  * Single-agent continuations start with CONFIRMED. Workforce continuations
  * finish the preceding Run first, then emit NEW_TASK_STATE with the prepared
- * Run id; simple workforce answers may never emit CONFIRMED at all.
+ * Run id; simple workforce answers may never emit CONFIRMED at all. A model
+ * error while Workforce reads the message is the first and only frame of its
+ * Run, so an ERROR that names the prepared Run starts it too.
  */
 export function resolveLegacyChatProjectionRunId(input: {
   step: unknown;
@@ -496,7 +500,8 @@ export function resolveLegacyChatProjectionRunId(input: {
   }
   if (input.step === AgentStep.CONFIRMED) return input.nextRunId;
   if (
-    input.step === AgentStep.NEW_TASK_STATE &&
+    (input.step === AgentStep.NEW_TASK_STATE ||
+      input.step === AgentStep.ERROR) &&
     input.eventTaskId === input.nextRunId
   ) {
     return input.nextRunId;
@@ -697,6 +702,16 @@ function resolveSpaceIdForProject(
   }
 
   return candidateSpaceId;
+}
+
+/** Why a Task can't start here when its Space is on another computer. */
+function spaceElsewhereMessage(projectId?: string | null): string | null {
+  const home = resolveSpaceHome(
+    useSpaceStore.getState().getSpaceById(resolveSpaceIdForProject(projectId))
+  );
+  return home.place === 'elsewhere'
+    ? getSpaceElsewhereMessage(home, i18next.t)
+    : null;
 }
 
 function getDirectServerApiBaseUrl(): string | undefined {
@@ -3036,6 +3051,11 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           })
         );
       }
+      // Every start comes through here: composers, Automations, Remote Control.
+      const elsewhereMessage = isLiveTask
+        ? spaceElsewhereMessage(project_id)
+        : null;
+      if (elsewhereMessage) throw createLocalError(elsewhereMessage);
       const sessionModeForRequest =
         sessionMode || project?.mode || SessionMode.SINGLE_AGENT;
       // Let the Session layout open Activity for a user-started task.
@@ -3230,21 +3250,32 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       // page responsive and locks the composer through the task's pending state.
       if (!type || type === 'normal') {
         console.log('[startTask] Checking if backend is ready...');
-        const isBackendReady = await waitForBackendReady(60000, 500);
+        const startSpaceId = resolveSpaceIdForProject(project_id);
+        const [isBackendReady] = await Promise.all([
+          waitForBackendReady(60000, 500),
+          startSpaceId ? refreshSpaceHome(startSpaceId) : undefined,
+        ]);
+        const movedMessage = spaceElsewhereMessage(project_id);
 
-        if (!isBackendReady) {
-          console.error('[startTask] Backend is not ready, cannot start task');
-          // A task failure, not a launch failure — this can fire hours after
-          // a successful launch and would otherwise skew launch-failure rate.
-          recordTaskFailed({
-            error_type: 'backend_unavailable',
-            session_mode: sessionModeForRequest,
-          });
+        if (!isBackendReady || movedMessage) {
+          if (!isBackendReady) {
+            console.error(
+              '[startTask] Backend is not ready, cannot start task'
+            );
+            // A task failure, not a launch failure — this can fire hours after
+            // a successful launch and would otherwise skew launch-failure rate.
+            recordTaskFailed({
+              error_type: 'backend_unavailable',
+              session_mode: sessionModeForRequest,
+            });
+          }
           const targetState = targetChatStore.getState();
-          const startupError = i18next.t('chat.backend-not-ready', {
-            defaultValue:
-              '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
-          });
+          const startupError =
+            movedMessage ??
+            i18next.t('chat.backend-not-ready', {
+              defaultValue:
+                '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
+            });
           targetState.addMessages(newTaskId, {
             id: generateUniqueId(),
             role: 'agent',
@@ -7785,6 +7816,9 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           // A reconnect may fall back to the window's own fetch.
           sseConnection.relayed = isRelayedEventStreamResponse(respond);
           const firstOpen = !resumeStreamOpened;
+          // The Brain runs this Task in the Space's folder, so it is on this
+          // computer from now on, unless it already had a home.
+          if (firstOpen && isLiveTask && spaceId) void claimSpaceHome(spaceId);
           if (firstOpen && startOptions.deferPresentationUntilAdmission) {
             queuedPresentationCommitted = true;
             const state = targetChatStore.getState();
