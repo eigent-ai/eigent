@@ -14,14 +14,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from camel.agents._types import ToolCallRequest
 from camel.toolkits import FunctionTool
 
+from app.agent.listen_chat_agent import ListenChatAgent
 from app.run_context import RunContext, run_context_scope
 from app.run_journal import RunEventDraft, SQLiteRunJournal
-from app.run_policy import ToolSafetyClass
+from app.run_policy import RunTimeoutPolicy, ToolSafetyClass
 from app.run_runtime.step_coordinator import PlanStepInput, RunStepCoordinator
 from app.run_runtime.tool_checkpoint import (
     BackgroundToolResult,
@@ -34,7 +38,11 @@ from app.run_runtime.tool_checkpoint import (
     dispatch_tool_checkpoint,
     finish_tool_checkpoint,
     prepare_tool_checkpoint,
+    record_tool_timeout,
+    resolve_tool_timeout_seconds,
 )
+
+_AGENT_MODULE = "app.agent.listen_chat_agent"
 
 
 def _context(tmp_path: Path) -> RunContext:
@@ -819,3 +827,213 @@ def test_tool_safety_declaration_does_not_swallow_unexpected_proxy_errors():
 
     with pytest.raises(RuntimeError, match="proxy declaration failed"):
         declare_tool_safety(ExplodingProxy(), ToolSafetyClass.SAFE_READ)
+
+
+def test_resolve_tool_timeout_seconds_uses_configured_class_policy(
+    tmp_path,
+):
+    with _running_journal(tmp_path) as journal:
+        with run_context_scope(_context(tmp_path)):
+            safe_read = prepare_tool_checkpoint(
+                raw_tool_call_id="resolve-safe",
+                tool_name="read_file",
+                arguments={"path": "notes.md"},
+                dispatch_immediately=False,
+                journal=journal,
+            )
+            unsafe_write = prepare_tool_checkpoint(
+                raw_tool_call_id="resolve-unsafe",
+                tool_name="send_email_payload",
+                arguments={"recipient": "user@example.com"},
+                dispatch_immediately=False,
+                journal=journal,
+            )
+            human_wait = prepare_tool_checkpoint(
+                raw_tool_call_id="resolve-human",
+                tool_name="ask_human_via_gui",
+                arguments={},
+                dispatch_immediately=False,
+                journal=journal,
+            )
+
+        assert resolve_tool_timeout_seconds(None, journal=journal) is None
+        assert resolve_tool_timeout_seconds(safe_read, journal=journal) is None
+
+        journal.set_timeout_policy(
+            "run-1",
+            RunTimeoutPolicy(
+                policy_version="tool-v2",
+                tool_timeout_by_class={"safe_read": 250},
+            ),
+        )
+
+        assert resolve_tool_timeout_seconds(safe_read, journal=journal) == (
+            0.25,
+            "tool-v2",
+        )
+        assert (
+            resolve_tool_timeout_seconds(unsafe_write, journal=journal) is None
+        )
+        assert (
+            resolve_tool_timeout_seconds(human_wait, journal=journal) is None
+        )
+
+
+def _agent_with_tool(tool_name: str, tool: FunctionTool) -> ListenChatAgent:
+    agent = object.__new__(ListenChatAgent)
+    agent._internal_tools = {tool_name: tool}
+    agent.api_task_id = "project-1"
+    agent.agent_name = "single_agent"
+    agent.process_task_id = "process-1"
+    agent.mask_tool_output = False
+    agent._secure_result_store = {}
+
+    def record_result(_name, _args, result, *_rest, **_kwargs):
+        return result
+
+    agent._record_tool_calling = MagicMock(side_effect=record_result)
+    return agent
+
+
+async def _run_tool_with_class_timeout(
+    tmp_path: Path,
+    *,
+    tool_name: str,
+    tool: FunctionTool,
+    arguments: dict,
+    timeout_by_class: dict[str, int],
+):
+    agent = _agent_with_tool(tool_name, tool)
+    request = ToolCallRequest(
+        tool_name=tool_name,
+        args=arguments,
+        tool_call_id=f"call-{tool_name}",
+    )
+    task_lock = MagicMock()
+    task_lock.put_queue = AsyncMock()
+
+    with (
+        _running_journal(tmp_path) as journal,
+        run_context_scope(_context(tmp_path)),
+        patch(
+            "app.run_runtime.tool_checkpoint.get_default_run_journal",
+            return_value=journal,
+        ),
+        patch(f"{_AGENT_MODULE}.get_task_lock", return_value=task_lock),
+        patch(
+            f"{_AGENT_MODULE}.authorize_tool_checkpoint",
+            new=AsyncMock(),
+        ),
+    ):
+        journal.set_timeout_policy(
+            "run-1",
+            RunTimeoutPolicy(
+                policy_version="tool-v2",
+                tool_timeout_by_class=timeout_by_class,
+            ),
+        )
+        result = await agent._aexecute_tool(request)
+        tool_call = journal.list_tool_calls("run-1")[0]
+        event_types = [
+            event.event_type for event in journal.list_events("run-1")
+        ]
+    return result, tool_call, event_types
+
+
+@pytest.mark.asyncio
+async def test_safe_read_tool_timeout_records_timed_out_retryable_result(
+    tmp_path,
+):
+    async def read_file(path: str) -> str:
+        await asyncio.sleep(5)
+        return path
+
+    result, tool_call, event_types = await _run_tool_with_class_timeout(
+        tmp_path,
+        tool_name="read_file",
+        tool=FunctionTool(read_file),
+        arguments={"path": "notes.md"},
+        timeout_by_class={"safe_read": 50},
+    )
+
+    assert result["timeout_scope"] == "tool_timeout"
+    assert result["safety_class"] == "safe_read"
+    assert result["status"] == "timed_out"
+    assert result["retryable"] is True
+    assert "timed out" in result["error"]
+    assert tool_call.status == "timed_out"
+    assert tool_call.outcome == "retry_allowed"
+    assert "tool.timed_out" in event_types
+    assert "tool.completed" not in event_types
+
+
+@pytest.mark.asyncio
+async def test_unsafe_write_tool_timeout_records_outcome_unknown_result(
+    tmp_path,
+):
+    async def send_email_payload(recipient: str) -> str:
+        await asyncio.sleep(5)
+        return recipient
+
+    result, tool_call, event_types = await _run_tool_with_class_timeout(
+        tmp_path,
+        tool_name="send_email_payload",
+        tool=FunctionTool(send_email_payload),
+        arguments={"recipient": "user@example.com"},
+        timeout_by_class={"unsafe_write": 50},
+    )
+
+    assert result["timeout_scope"] == "tool_timeout"
+    assert result["safety_class"] == "unsafe_write"
+    assert result["status"] == "outcome_unknown"
+    assert result["retryable"] is False
+    assert tool_call.status == "outcome_unknown"
+    assert tool_call.outcome == "outcome_unknown"
+    assert "tool.outcome_unknown" in event_types
+    assert "tool.timed_out" not in event_types
+
+
+def test_record_tool_timeout_does_not_raise_when_finish_wins_race(tmp_path):
+    with _running_journal(tmp_path) as journal:
+        with run_context_scope(_context(tmp_path)):
+            checkpoint = prepare_tool_checkpoint(
+                raw_tool_call_id="race-call",
+                tool_name="read_file",
+                arguments={"path": "notes.md"},
+                journal=journal,
+            )
+            finish_tool_checkpoint(
+                checkpoint,
+                result={"content": "hello"},
+                journal=journal,
+            )
+            recorded_status = record_tool_timeout(
+                checkpoint,
+                policy_version="tool-v2",
+                started_at=1000.0,
+                ended_at=1001.0,
+                journal=journal,
+            )
+
+        assert recorded_status == "completed"
+        assert journal.list_tool_calls("run-1")[0].status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_tool_within_configured_timeout_completes_normally(tmp_path):
+    async def read_file(path: str) -> dict[str, str]:
+        await asyncio.sleep(0)
+        return {"content": f"contents of {path}"}
+
+    result, tool_call, event_types = await _run_tool_with_class_timeout(
+        tmp_path,
+        tool_name="read_file",
+        tool=FunctionTool(read_file),
+        arguments={"path": "notes.md"},
+        timeout_by_class={"safe_read": 5000},
+    )
+
+    assert result == {"content": "contents of notes.md"}
+    assert tool_call.status == "completed"
+    assert "tool.timed_out" not in event_types
+    assert "tool.outcome_unknown" not in event_types
