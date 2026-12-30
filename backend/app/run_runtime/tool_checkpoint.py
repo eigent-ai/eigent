@@ -30,8 +30,17 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from app.run_context import get_current_run_context
-from app.run_journal import SQLiteRunJournal, get_default_run_journal
-from app.run_policy import ToolSafetyClass
+from app.run_journal import (
+    InvalidRunTransitionError,
+    SQLiteRunJournal,
+    get_default_run_journal,
+)
+from app.run_policy import (
+    TimeoutOutcome,
+    TimeoutScope,
+    ToolSafetyClass,
+    automatic_tool_replay_allowed,
+)
 from app.run_runtime.execution_observation import execution_activity
 from app.run_runtime.step_coordinator import (
     RunStepCoordinator,
@@ -1084,6 +1093,105 @@ def finish_tool_checkpoint(
         raise UnsafeToolOutcomeError(
             f"tool {checkpoint.tool_name!r} may have produced an external side effect"
         ) from error
+
+
+def resolve_tool_timeout_seconds(
+    checkpoint: ToolCheckpointContext | None,
+    *,
+    journal: SQLiteRunJournal | None = None,
+) -> tuple[float, str] | None:
+    r"""Resolve the configured per-class tool timeout for a checkpoint.
+
+    Return ``None`` when no positive timeout is configured for the
+    checkpoint's safety class.  ``ask_human_via_gui`` waits on a person, so
+    it is exempt even though it is classified as a safe read.
+    """
+
+    if checkpoint is None:
+        return None
+    tool_name = getattr(checkpoint, "tool_name", None)
+    run_id = getattr(checkpoint, "run_id", None)
+    if not isinstance(tool_name, str) or not isinstance(run_id, str):
+        return None
+    if tool_name.strip().lower() == "ask_human_via_gui":
+        return None
+    safety_value = getattr(checkpoint.safety_class, "value", None)
+    if not isinstance(safety_value, str):
+        return None
+    store = journal or get_default_run_journal()
+    run = store.get_run(run_id)
+    if run is None:
+        return None
+    timeout_policy = getattr(run, "timeout_policy", None)
+    if isinstance(timeout_policy, dict):
+        timeouts_by_class = timeout_policy.get("tool_timeout_by_class")
+        policy_version = timeout_policy.get("policy_version")
+    else:
+        timeouts_by_class = getattr(
+            timeout_policy, "tool_timeout_by_class", None
+        )
+        policy_version = getattr(timeout_policy, "policy_version", None)
+    if not isinstance(timeouts_by_class, dict):
+        return None
+    timeout_ms = timeouts_by_class.get(safety_value)
+    if (
+        isinstance(timeout_ms, bool)
+        or not isinstance(timeout_ms, int)
+        or timeout_ms <= 0
+    ):
+        return None
+    version = getattr(run, "timeout_policy_version", None) or policy_version
+    return timeout_ms / 1000.0, str(version or "v1")
+
+
+def record_tool_timeout(
+    checkpoint: ToolCheckpointContext,
+    *,
+    policy_version: str,
+    started_at: float,
+    ended_at: float,
+    reason: str = "tool_class_timeout_exceeded",
+    journal: SQLiteRunJournal | None = None,
+) -> str:
+    r"""Record a tool timeout in the journal and return its tool status.
+
+    Replayable safety classes record ``timed_out``; classes that require
+    fail-closed handling record ``outcome_unknown``.  A concurrent normal
+    finish wins the durable transition and is reported instead of raising.
+    """
+
+    store = journal or get_default_run_journal()
+    try:
+        event = store.record_timeout_outcome(
+            TimeoutOutcome(
+                scope=TimeoutScope.TOOL,
+                policy_version=policy_version,
+                reason=reason,
+                started_at=started_at,
+                ended_at=max(ended_at, started_at),
+                run_id=checkpoint.run_id,
+                attempt_id=checkpoint.attempt_id,
+                tool_call_id=checkpoint.tool_call_id,
+            )
+        )
+    except InvalidRunTransitionError:
+        try:
+            for tool_call in store.list_tool_calls(checkpoint.run_id):
+                if tool_call.tool_call_id == checkpoint.tool_call_id:
+                    return str(tool_call.status)
+        except Exception:
+            pass
+        return "outcome_unknown"
+    _notify_cloud_sync()
+    if event.event_type == "tool.timed_out":
+        return "timed_out"
+    if event.event_type == "tool.outcome_unknown":
+        return "outcome_unknown"
+    replayable = automatic_tool_replay_allowed(
+        checkpoint.safety_class,
+        idempotency_key=checkpoint.idempotency_key,
+    )
+    return "timed_out" if replayable else "outcome_unknown"
 
 
 def _notify_cloud_sync() -> None:
