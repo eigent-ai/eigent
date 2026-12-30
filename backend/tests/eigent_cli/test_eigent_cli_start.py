@@ -657,6 +657,86 @@ def test_start_waits_for_the_new_eigent_not_a_stale_address(
     assert checks == [URL]
 
 
+@pytest.fixture
+def starting(monkeypatch, tmp_path):
+    """An app that has published its address but does not answer yet."""
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
+    monkeypatch.delenv("EIGENT_CLI_TOKEN", raising=False)
+    monkeypatch.setattr(background.time, "sleep", lambda _seconds: None)
+
+    class App:
+        started_at = background.time.time()
+        silent_for = 3
+
+        def publish(self) -> None:
+            _publish(
+                tmp_path,
+                pid=os.getpid(),
+                host="127.0.0.1",
+                port=5151,
+                started_at=self.started_at,
+            )
+
+        def answers(self, _connection: Connection, **_: Any) -> bool:
+            self.silent_for -= 1
+            return self.silent_for < 0
+
+    app = App()
+    monkeypatch.setattr(background, "is_reachable", app.answers)
+    return app
+
+
+def test_run_waits_for_an_app_that_is_still_starting(
+    brain, starting, monkeypatch, tmp_path, capsys
+):
+    starting.publish()
+    monkeypatch.setattr(
+        background,
+        "start_background",
+        lambda port=None: pytest.fail("must not start a second one"),
+    )
+    monkeypatch.setattr(cli_main, "BrainClient", lambda conn: _client(brain))
+
+    assert _real_context("run", "hi", "--space", str(tmp_path)) == 0
+    err = capsys.readouterr().err
+    assert err.count("Eigent is still starting") == 1
+
+
+def test_an_eigent_that_started_long_ago_is_not_waited_for(starting):
+    starting.started_at -= background.START_TIMEOUT_SECONDS + 1
+    starting.publish()
+
+    assert background.find_running() is None
+    assert starting.silent_for == 2
+
+
+def test_waiting_ends_when_the_starting_eigent_is_gone(starting, monkeypatch):
+    starting.publish()
+    pids = iter([os.getpid(), None])
+    monkeypatch.setattr(background, "published_pid", lambda: next(pids))
+
+    assert background.find_running() is None
+
+
+def test_start_uses_an_app_that_started_at_the_same_moment(
+    starting, monkeypatch
+):
+    monkeypatch.setattr(background, "pick_port", lambda port=None: 5152)
+
+    def spawn(_port: int) -> _Process:
+        # The app took the journal first, so this one exits.
+        starting.publish()
+        return _Process(3)
+
+    monkeypatch.setattr(background, "spawn", spawn)
+
+    assert background.start_background() == Connection(
+        base_url=URL, token=TOKEN, pid=os.getpid()
+    )
+
+
 def test_start_explains_an_eigent_running_without_cli_access(
     monkeypatch, tmp_path
 ):

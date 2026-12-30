@@ -165,7 +165,8 @@ eigent brain stop                                    # Stop the background Eigen
   model settings, resend the same message and attachments in the same
   Session with `--request-id TASK_ID` to confirm the current settings.
 - Only one Eigent can use `~/.eigent` at a time. If the app is running, `run`
-  uses it (with CLI access on) instead of starting a second one.
+  uses it (with CLI access on) instead of starting a second one. If the app
+  is still starting, `run` waits for it.
 
 ### Scripts
 
@@ -206,6 +207,10 @@ Desktop review. For a CLI-only Session, deny the action or stop the Task
 if that review is unavailable. A pending request never grants permission
 by itself. A conflicting recorded decision exits with code 1. Inspect the
 current Task before retrying.
+
+When Eigent is busy, `answer`, `approve` and `deny` wait and check that your
+decision was recorded. If Eigent never confirms it, they exit with code 7.
+Run `eigent show TASK_ID`: a request still listed there was not decided.
 
 ## Files it keeps
 
