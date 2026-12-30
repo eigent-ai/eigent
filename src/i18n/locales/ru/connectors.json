@@ -89,7 +89,7 @@
   "search-config-load-failed": "Не удалось загрузить настройки поиска",
   "show-api-key": "Показать API-ключ",
   "hide-api-key": "Скрыть API-ключ",
-  "notion-install-failed": "Не удалось установить Notion",
+  "notion-install-failed": "Не удалось подключиться к Notion. Нажмите «Установить» ещё раз и завершите вход в браузере.",
   "google-calendar-install-failed": "Не удалось установить Google Календарь",
   "search-connectors": "Поиск коннекторов",
   "auth-api-key": "Ключ API",

@@ -45,6 +45,11 @@ export interface ConnectorSettingView {
   /** The marker for a saved value; the value itself for a plain switch. */
   config_value: string;
   is_set: boolean;
+  /**
+   * Whether tools of the local backend read this value by its name. False for
+   * a note that only this window uses.
+   */
+  runtime: boolean;
   updated_at: string;
 }
 

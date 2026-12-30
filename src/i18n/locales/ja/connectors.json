@@ -89,7 +89,7 @@
   "search-config-load-failed": "検索設定を読み込めませんでした",
   "show-api-key": "API キーを表示",
   "hide-api-key": "API キーを非表示",
-  "notion-install-failed": "Notion のインストールに失敗しました",
+  "notion-install-failed": "Notion に接続できませんでした。もう一度「インストール」をクリックし、ブラウザーでサインインを完了してください。",
   "google-calendar-install-failed": "Google カレンダーのインストールに失敗しました",
   "search-connectors": "コネクタを検索",
   "auth-api-key": "API キー",
