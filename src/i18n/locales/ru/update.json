@@ -1,6 +1,10 @@
 {
   "update-check-failed": "Проверка обновлений не удалась",
   "new-version-available": "Доступна новая версия",
+  "installed-version": "Установленная версия {{version}}",
+  "latest-version": "Последняя версия {{version}}",
+  "up-to-date": "Обновлений нет",
+  "checking-for-updates": "Проверка обновлений…",
   "update": "Обновить",
   "download": "Скачать",
   "update-error": "Ошибка обновления",
