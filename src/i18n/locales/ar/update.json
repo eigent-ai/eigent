@@ -1,6 +1,10 @@
 {
   "update-check-failed": "فشل التحقق من التحديث",
   "new-version-available": "يتوفر إصدار جديد",
+  "installed-version": "الإصدار المثبَّت {{version}}",
+  "latest-version": "أحدث إصدار {{version}}",
+  "up-to-date": "محدَّث",
+  "checking-for-updates": "جارٍ التحقق من التحديثات…",
   "update": "تحديث",
   "download": "تنزيل",
   "update-error": "خطأ في التحديث",

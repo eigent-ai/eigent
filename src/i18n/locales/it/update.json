@@ -1,6 +1,10 @@
 {
   "update-check-failed": "Controllo aggiornamento fallito",
   "new-version-available": "Nuova versione disponibile",
+  "installed-version": "Versione installata {{version}}",
+  "latest-version": "Ultima versione {{version}}",
+  "up-to-date": "Aggiornato",
+  "checking-for-updates": "Ricerca di aggiornamenti…",
   "update": "Aggiorna",
   "download": "Scarica",
   "update-error": "Errore aggiornamento",

@@ -1,6 +1,10 @@
 {
   "update-check-failed": "업데이트 확인 실패",
   "new-version-available": "새 버전 사용 가능",
+  "installed-version": "설치된 버전 {{version}}",
+  "latest-version": "최신 버전 {{version}}",
+  "up-to-date": "최신 상태",
+  "checking-for-updates": "업데이트 확인 중…",
   "update": "업데이트",
   "download": "다운로드",
   "update-error": "업데이트 오류",
