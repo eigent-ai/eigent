@@ -116,11 +116,6 @@ export async function checkToolInstalled() {
       return;
     }
 
-    if (!(await isBinaryExists('bun'))) {
-      resolve({ success: false, message: "Bun doesn't exist" });
-      return;
-    }
-
     resolve({ success: true, message: 'Tools exist already' });
   });
 }

@@ -3726,15 +3726,10 @@ async function createWindowInternal() {
       prebuiltBinDir,
       process.platform === 'win32' ? 'uv.exe' : 'uv'
     );
-    const bunPath = path.join(
-      prebuiltBinDir,
-      process.platform === 'win32' ? 'bun.exe' : 'bun'
-    );
     const pyvenvCfg = path.join(prebuiltVenvDir, 'pyvenv.cfg');
 
     const hasVenv = fs.existsSync(pyvenvCfg);
-    hasPrebuiltDeps =
-      fs.existsSync(uvPath) && fs.existsSync(bunPath) && hasVenv;
+    hasPrebuiltDeps = fs.existsSync(uvPath) && hasVenv;
     if (hasPrebuiltDeps) {
       log.info(
         '[PRE-CHECK] Prebuilt dependencies found, skipping installation check'
@@ -3752,7 +3747,6 @@ async function createWindowInternal() {
   }
 
   const uvExists = await isBinaryExists('uv');
-  const bunExists = await isBinaryExists('bun');
 
   // Check if installation was previously completed
   const backendPath = getBackendPath();
@@ -3769,7 +3763,6 @@ async function createWindowInternal() {
     : !versionExists ||
       savedVersion !== currentVersion ||
       !uvExists ||
-      !bunExists ||
       !installationCompleted ||
       !venvExists;
 
@@ -3778,7 +3771,6 @@ async function createWindowInternal() {
     versionExists,
     versionMatch: savedVersion === currentVersion,
     uvExists,
-    bunExists,
     installationCompleted,
     venvExists,
     venvPath,

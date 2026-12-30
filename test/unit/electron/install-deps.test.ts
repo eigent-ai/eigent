@@ -12,7 +12,15 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { setupMockEnvironment } from '../../mocks/environmentMocks';
 
 // Set up global mock environment before any imports
@@ -82,7 +90,7 @@ describe('Install Deps Module', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
 
       const mockWin = {
         webContents: { send: vi.fn() },
@@ -160,7 +168,7 @@ describe('Install Deps Module', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
 
       const mockWin = {
         webContents: { send: vi.fn() },
@@ -181,7 +189,7 @@ describe('Install Deps Module', () => {
       mockEnv.mockState.filesystem.versionFileExists = true;
       mockEnv.mockState.filesystem.versionFileContent = '1.0.0';
       mockEnv.mockState.app.currentVersion = '1.0.0';
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
 
       const mockWin = {
         webContents: { send: vi.fn() },
@@ -234,6 +242,30 @@ describe('Install Deps Module', () => {
       expect(mockWin.webContents.send).not.toHaveBeenCalled();
     });
 
+    it('should start from the bundled tools without installing anything', async () => {
+      mockEnv.mockState.app.isPackaged = true;
+      mockEnv.appMock.isPackaged = true;
+      const { existsSync } = mockEnv.fsMock;
+      const defaultExistsSync = existsSync.getMockImplementation()!;
+      onTestFinished(() => {
+        existsSync.mockImplementation(defaultExistsSync);
+      });
+      // Only uv and the Python environment are bundled
+      const bundled = /prebuilt[\\/](bin[\\/]uv(\.exe)?|venv[\\/]pyvenv\.cfg)$/;
+      existsSync.mockImplementation((file: string) => bundled.test(file));
+
+      const result = await installDeps.checkAndInstallDepsOnUpdate({
+        win: null,
+        forceInstall: false,
+      });
+
+      expect(result).toEqual({
+        message: 'Using prebuilt dependencies',
+        success: true,
+      });
+      expect(mockEnv.processUtilsMock.runInstallScript).not.toHaveBeenCalled();
+    });
+
     it('should handle null window gracefully', async () => {
       mockEnv.scenarios.versionUpdate('0.9.0', '1.0.0');
 
@@ -248,22 +280,17 @@ describe('Install Deps Module', () => {
   });
 
   describe('installCommandTool', () => {
-    it('should install uv and bun when not available', async () => {
+    it('should install uv when it is not available', async () => {
       // Set up scenario where tools are not available initially
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: false };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
 
       // Simulate successful installation
       let uvCallCount = 0;
-      let bunCallCount = 0;
       mockEnv.processUtilsMock.isBinaryExists.mockImplementation(
         async (name: string) => {
           if (name === 'uv') {
             uvCallCount++;
             return uvCallCount > 1; // False first time, true after "installation"
-          }
-          if (name === 'bun') {
-            bunCallCount++;
-            return bunCallCount > 1; // False first time, true after "installation"
           }
           return false;
         }
@@ -274,13 +301,13 @@ describe('Install Deps Module', () => {
       expect(result.success).toBe(true);
       expect(result.message).toContain('Command tools installed successfully');
       expect(mockEnv.processUtilsMock.runInstallScript).toHaveBeenCalledTimes(
-        2
-      ); // uv and bun
+        1
+      );
     });
 
     it('should skip installation when tools are already available', async () => {
       // Tools are available by default in mockState
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: true };
 
       const result = await installDeps.installCommandTool();
 
@@ -291,13 +318,12 @@ describe('Install Deps Module', () => {
 
     it('should handle uv installation failure', async () => {
       // Mock uv installation failure
-      mockEnv.mockState.filesystem.binariesExist = { uv: false, bun: true };
+      mockEnv.mockState.filesystem.binariesExist = { uv: false };
 
       // uv remains unavailable even after installation attempt
       mockEnv.processUtilsMock.isBinaryExists.mockImplementation(
         async (name: string) => {
           if (name === 'uv') return false; // Always fails
-          if (name === 'bun') return true;
           return false;
         }
       );
@@ -306,25 +332,6 @@ describe('Install Deps Module', () => {
 
       expect(result.success).toBe(false);
       expect(result.message).toContain('uv installation failed');
-    });
-
-    it('should handle bun installation failure', async () => {
-      // Mock bun installation failure
-      mockEnv.mockState.filesystem.binariesExist = { uv: true, bun: false };
-
-      // bun remains unavailable even after installation attempt
-      mockEnv.processUtilsMock.isBinaryExists.mockImplementation(
-        async (name: string) => {
-          if (name === 'uv') return true;
-          if (name === 'bun') return false; // Always fails
-          return false;
-        }
-      );
-
-      const result = await installDeps.installCommandTool();
-
-      expect(result.success).toBe(false);
-      expect(result.message).toContain('bun installation failed');
     });
   });
 });
@@ -414,7 +421,7 @@ describe('Install Deps Module', () => {
 
 //     it('should handle command tool installation failure', async () => {
 //       // Set up scenario where command tool installation fails
-//       mockEnv.mockState.filesystem.binariesExist = { 'uv': false, 'bun': false }
+//       mockEnv.mockState.filesystem.binariesExist = { 'uv': false }
 
 //       // Mock tools to remain unavailable
 //       mockEnv.processUtilsMock.isBinaryExists.mockResolvedValue(false)
@@ -607,7 +614,7 @@ describe('Install Deps Module', () => {
 //       mockEnv.mockState.filesystem.versionFileExists = true
 //       mockEnv.mockState.filesystem.versionFileContent = '0.9.0'
 //       mockEnv.mockState.app.currentVersion = '1.0.0'
-//       mockEnv.mockState.filesystem.binariesExist = { 'uv': false, 'bun': false }
+//       mockEnv.mockState.filesystem.binariesExist = { 'uv': false }
 
 //       const mockWin = {
 //         webContents: { send: vi.fn() },
