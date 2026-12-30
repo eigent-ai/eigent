@@ -57,6 +57,8 @@ const BUN_VERSION = '1.4.5';
 
 // Terminal base packages - keep in sync with electron/main/utils/process.ts
 const TERMINAL_BASE_PACKAGES = [
+  // For the agent's `pip install`, which installs into the Task's own venv
+  'pip',
   'pandas',
   'numpy',
   'matplotlib',

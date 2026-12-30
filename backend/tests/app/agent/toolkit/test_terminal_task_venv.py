@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import venv
@@ -42,6 +44,39 @@ _DEEP_PACKAGE_FILE = (
 )
 
 
+# Where the release build made terminal_base. The folder does not exist on a
+# user's machine, but the shipped activation scripts still name it.
+_BUILD_VENV = "/home/runner/work/eigent/resources/prebuilt/terminal_venv"
+_WINDOWS_BUILD_VENV = r"D:\a\eigent\resources\prebuilt\terminal_venv"
+
+# The lines of uv's activation scripts that name the venv or use that name.
+_UV_ACTIVATE = f"""\
+deactivate () {{
+    unset VIRTUAL_ENV
+}}
+VIRTUAL_ENV='{_BUILD_VENV}'
+if [ "$OSTYPE" = "msys" ] ; then
+    VIRTUAL_ENV=$(cygpath -u "$VIRTUAL_ENV")
+fi
+export VIRTUAL_ENV
+PATH="$VIRTUAL_ENV/bin:$PATH"
+export PATH
+"""
+_UV_ACTIVATE_CSH = f"""\
+setenv VIRTUAL_ENV '{_BUILD_VENV}'
+setenv PATH "$VIRTUAL_ENV:q/bin:$PATH:q"
+"""
+_UV_ACTIVATE_FISH = f"""\
+set -gx VIRTUAL_ENV '{_BUILD_VENV}'
+set -gx PATH "$VIRTUAL_ENV"'/bin' $PATH
+"""
+_UV_ACTIVATE_BAT = f"""\
+@for %%i in ("{_WINDOWS_BUILD_VENV}") do @set "VIRTUAL_ENV=%%~fi"
+@set "VIRTUAL_ENV_PROMPT="
+@set "PATH=%VIRTUAL_ENV%\\Scripts;%PATH%"
+"""
+
+
 def _fake_base(
     root: Path,
     *,
@@ -59,12 +94,14 @@ def _fake_base(
         scripts = root / "Scripts"
         scripts.mkdir(parents=True)
         (scripts / "python.exe").write_text(f"fixture launcher for {home}")
-        (scripts / "activate.bat").write_text(f'set "VIRTUAL_ENV={root}"\n')
+        (scripts / "activate.bat").write_text(_UV_ACTIVATE_BAT)
     else:
         site_packages = root / "lib" / f"python{version}" / "site-packages"
         (root / "bin").mkdir(parents=True)
         (root / "bin" / "python").write_text("fixture interpreter")
-        (root / "bin" / "activate").write_text(f"VIRTUAL_ENV='{root}'\n")
+        (root / "bin" / "activate").write_text(_UV_ACTIVATE)
+        (root / "bin" / "activate.csh").write_text(_UV_ACTIVATE_CSH)
+        (root / "bin" / "activate.fish").write_text(_UV_ACTIVATE_FISH)
     deep = site_packages / _DEEP_PACKAGE_FILE
     deep.parent.mkdir(parents=True)
     deep.write_text("subroutine shared\n")
@@ -111,7 +148,7 @@ def test_task_venv_reads_shared_packages_without_copying_them(
     files = _files(target)
     assert not any(_DEEP_PACKAGE_FILE in name for name in files)
     assert not any("module_" in name for name in files)
-    assert len(files) <= 6
+    assert len(files) <= 10
     link = (task_site_packages / _BASE_PACKAGES_PTH).read_text()
     assert link.isascii()
     assert f"site.addsitedir({str(base_site_packages)!r})" in link
@@ -211,11 +248,165 @@ def _run_python(venv_dir: Path, code: str) -> str:
     return completed.stdout
 
 
+def _run_shell(venv_dir: Path, command: str) -> str:
+    """Run a command the way the terminal does: activate, then the command."""
+    activate = shlex.quote(str(venv_dir / "bin" / "activate"))
+    completed = subprocess.run(
+        ["sh", "-c", f". {activate} && {command}"],
+        capture_output=True,
+        text=True,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}
+        },
+        check=True,
+        timeout=60,
+    )
+    return completed.stdout
+
+
 def _toolkit_for(agent_dir: Path) -> TerminalToolkit:
     toolkit = TerminalToolkit.__new__(TerminalToolkit)
     toolkit.api_task_id = "task-venv-test"
     toolkit._agent_venv_dir = str(agent_dir)
     return toolkit
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX shell")
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_terminal_runs_the_task_python_of_a_base_made_elsewhere(tmp_path):
+    # A release makes terminal_base with uv on a build machine, and the app
+    # copies it to the user's home. A real uv venv also shows when uv changes
+    # its activation scripts.
+    build = tmp_path / "build" / "terminal_venv"
+    subprocess.run(
+        ["uv", "venv", "--offline", "--python", sys.executable, str(build)],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    (site_packages,) = build.glob("lib/python*/site-packages")
+    (site_packages / "eigent_probe.py").write_text("")
+    (site_packages / "pip").mkdir()
+    (site_packages / "pip" / "__main__.py").write_text(
+        "import json, sys; print(json.dumps([sys.prefix, *sys.argv[1:]]))"
+    )
+    home = tmp_path / "it's a home"
+    base = home / "terminal_base"
+    home.mkdir()
+    shutil.move(build, base)
+    target = home / "task" / ".venv"
+    target.mkdir(parents=True)
+
+    toolkit = TerminalToolkit.__new__(TerminalToolkit)
+    toolkit._create_layered_venv(str(base), str(target))
+
+    for python in ("python", "python3"):
+        code = "import eigent_probe, sys; print(sys.prefix)"
+        output = _run_shell(target, f"{python} -c {shlex.quote(code)}")
+        assert output.strip() == str(target)
+    assert _run_shell(target, 'echo "$VIRTUAL_ENV"').strip() == str(target)
+    # pip installs where that python looks, not into the computer's Python.
+    for pip in ("pip", "pip3", "python -m pip"):
+        output = _run_shell(target, f"{pip} install 'a b'")
+        assert json.loads(output) == [str(target), "install", "a b"]
+
+
+@pytest.mark.parametrize(
+    "system,script,line",
+    [
+        ("Linux", "bin/activate", "VIRTUAL_ENV='{venv}'"),
+        ("Linux", "bin/activate.csh", "setenv VIRTUAL_ENV '{venv}'"),
+        ("Linux", "bin/activate.fish", "set -gx VIRTUAL_ENV '{venv}'"),
+        (
+            "Windows",
+            "Scripts/activate.bat",
+            '@for %%i in ("%~dp0..") do @set "VIRTUAL_ENV=%%~fi"',
+        ),
+    ],
+)
+@pytest.mark.parametrize("kept", [False, True])
+def test_activation_scripts_name_the_task_venv(
+    tmp_path, monkeypatch, system, script, line, kept
+):
+    windows = system == "Windows"
+    base = tmp_path / "terminal_base"
+    _fake_base(base, windows=windows)
+    agent_dir = tmp_path / "agent"
+    venv_dir = agent_dir / ".venv"
+    monkeypatch.setattr(terminal_toolkit.platform, "system", lambda: system)
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(base)
+    )
+    toolkit = _toolkit_for(agent_dir)
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    pip = venv_dir / ("Scripts/pip.bat" if windows else "bin/pip")
+    if kept:
+        # As 1.0.14 left it: the scripts name the build machine's folder and
+        # there is no pip. A Resume must repair the venv.
+        shutil.copy2(base / script, venv_dir / script)
+        pip.unlink()
+        TerminalToolkit._setup_cloned_environment(toolkit)
+
+    assert toolkit._cloned_env_ready
+    content = (venv_dir / script).read_text()
+    assert line.format(venv=venv_dir) in content.splitlines()
+    assert _BUILD_VENV not in content
+    assert _WINDOWS_BUILD_VENV not in content
+    # Only that line differs from uv's script.
+    original = (base / script).read_text().splitlines()
+    changed = [
+        new
+        for old, new in zip(original, content.splitlines(), strict=True)
+        if old != new
+    ]
+    assert changed == [line.format(venv=venv_dir)]
+    assert pip.is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
+def test_refresh_keeps_a_pip_that_the_task_installed(tmp_path, monkeypatch):
+    base = tmp_path / "terminal_base"
+    _fake_base(base, windows=False)
+    agent_dir = tmp_path / "agent"
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(base)
+    )
+    toolkit = _toolkit_for(agent_dir)
+    TerminalToolkit._setup_cloned_environment(toolkit)
+    pip = agent_dir / ".venv" / "bin" / "pip"
+    pip.write_text("the Task's own pip")
+
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    assert pip.read_text() == "the Task's own pip"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")
+@pytest.mark.parametrize("kept", [False, True])
+def test_unknown_activation_script_is_never_used_as_it_is(
+    tmp_path, monkeypatch, kept
+):
+    base = tmp_path / "terminal_base"
+    _fake_base(base, windows=False)
+    agent_dir = tmp_path / "agent"
+    monkeypatch.setattr(
+        terminal_toolkit, "get_terminal_base_venv_path", lambda: str(base)
+    )
+    toolkit = _toolkit_for(agent_dir)
+    if kept:
+        TerminalToolkit._setup_cloned_environment(toolkit)
+    (base / "bin" / "activate").write_text(f"use_venv {_BUILD_VENV}\n")
+
+    TerminalToolkit._setup_cloned_environment(toolkit)
+
+    # A new venv is given up with an error in the log; a kept one stays.
+    activate = agent_dir / ".venv" / "bin" / "activate"
+    assert toolkit._cloned_env_ready is kept
+    assert activate.exists() is kept
+    if kept:
+        assert _BUILD_VENV not in activate.read_text()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX venv layout")

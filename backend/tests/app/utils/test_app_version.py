@@ -60,6 +60,33 @@ def test_rejects_env_values_unsafe_for_paths(tmp_path, value):
     )
 
 
+def test_installed_command_reads_the_version_from_its_venv(tmp_path):
+    # `eigent run` starts the Brain without the Host, from an installed app
+    # that has no package.json next to the backend.
+    missing = tmp_path / "missing.json"
+    venv = tmp_path / ".eigent" / "venvs" / "backend-1.0.15"
+
+    assert resolve_app_version({}, missing, venv) == "1.0.15"
+    # The other sources go first.
+    assert (
+        resolve_app_version({APP_VERSION_ENV_KEY: "1.2.3"}, missing, venv)
+        == "1.2.3"
+    )
+    package_json = _package_json(tmp_path, "4.5.6")
+    assert resolve_app_version({}, package_json, venv) == "4.5.6"
+
+
+@pytest.mark.parametrize(
+    "folder",
+    ["venvs/terminal_base-1.0.15", "venvs/backend-", "projects/backend-1.0"],
+)
+def test_other_venvs_name_no_version(tmp_path, folder):
+    assert (
+        resolve_app_version({}, tmp_path / "missing.json", tmp_path / folder)
+        == UNKNOWN_APP_VERSION
+    )
+
+
 def test_unknown_when_no_source_is_usable(tmp_path):
     assert (
         resolve_app_version({}, tmp_path / "missing.json")
