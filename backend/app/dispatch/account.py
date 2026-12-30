@@ -16,7 +16,9 @@
 ``eigent login`` saves the account's sign-in in ``~/.eigent/cli/account.json``.
 A Session that uses the account runs on the same cloud models as the app and
 spends the account's credits. Like the app, the Brain asks the Eigent server
-for the model list and for the account's model key each time a Task starts.
+for the model list and for the account's model key each time a Task starts,
+and tells the server when each Task starts and stops, so the account is
+charged for it (see ``app.dispatch.usage``).
 
 - The sign-in is only read here, never written, and is sent only to the
   server the file names. That address is checked before every Task with the
@@ -32,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -437,7 +440,12 @@ class AccountServer:
         return text.strip()[:_SERVER_TEXT_LIMIT]
 
     def get(self, path: str, **kwargs: Any) -> Any:
-        response = self._send("GET", path, **kwargs)
+        return self._checked(self._send("GET", path, **kwargs))
+
+    def put(self, path: str, **kwargs: Any) -> Any:
+        return self._checked(self._send("PUT", path, **kwargs))
+
+    def _checked(self, response: httpx.Response) -> Any:
         if self._sign_in_refused(response):
             raise AccountModelError(
                 409,
@@ -530,6 +538,68 @@ class AccountServer:
             ) from exc
 
 
+# ---------------------------------------------------------------- usage
+
+# The id the Brain gives a command line Session: "cli-" and a UUID.
+_SESSION_ID = re.compile(
+    r"cli-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+
+
+@dataclass(frozen=True)
+class AccountUsage:
+    """Reports the Tasks of a Session to the account they run on.
+
+    The account is charged from these reports (see ``app.dispatch.usage``).
+    A report holds the Session's id, whether a Task is running or has
+    stopped, and the model: no prompt, answer or file.
+    """
+
+    server_url: str
+    # Never in a log line or a traceback.
+    access_token: str = field(repr=False)
+    transport: httpx.BaseTransport | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    def report(
+        self,
+        session_id: str,
+        status: str,
+        *,
+        model_platform: str,
+        model_type: str,
+    ) -> int:
+        """Send one report. Returns the credits it charged. Blocks."""
+
+        if not _SESSION_ID.fullmatch(session_id):
+            raise ValueError("Only a command line Session is reported.")
+        if status not in {"ongoing", "done"}:
+            raise ValueError("A report is ongoing or done.")
+        with AccountServer(
+            self.server_url, self.access_token, transport=self.transport
+        ) as server:
+            body = server.put(
+                f"/cli/usage/{session_id}",
+                json={
+                    "status": status,
+                    "model_platform": model_platform,
+                    "model_type": model_type,
+                },
+            )
+        charged = body.get("credits_charged") if isinstance(body, dict) else 0
+        return charged if type(charged) is int else 0
+
+
+def account_usage(
+    *, transport: httpx.BaseTransport | None = None
+) -> AccountUsage:
+    """Where to report a Task that starts now. Raises when signed out."""
+
+    account, server_url = _saved_account()
+    return AccountUsage(server_url, account.access_token, transport)
+
+
 def resolve_account_model(
     requested: str | None,
     *,
@@ -565,11 +635,13 @@ __all__ = [
     "AccountModel",
     "AccountModelError",
     "AccountServer",
+    "AccountUsage",
     "AddressRefused",
     "CloudModel",
     "SavedAccount",
     "account_destination",
     "account_path",
+    "account_usage",
     "is_signed_in",
     "load_saved_account",
     "model_address",
