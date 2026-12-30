@@ -927,7 +927,8 @@ def _external_tool_obvious_risk_tags(
 
 _TEXT_COMMANDS = frozenset({"echo", "printf"})
 _REDIRECTION = re.compile(r"\d*&?[<>]+&?")
-_URL_WORD = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+# A file: address names a local file, so it is checked like a path.
+_URL_WORD = re.compile(r"^(?!file:)[a-z][a-z0-9+.-]*://", re.I)
 _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
 
 
@@ -1051,10 +1052,13 @@ def _protected_command_target(
                 or (operand.startswith("-") and not redirected)
             ):
                 continue
-            if _is_protected_operand(
-                operand, directory, redirected=redirected
-            ):
-                return True
+            # "@name" is how curl and similar tools are told to send a file.
+            named = operand.lstrip("@")
+            for target in dict.fromkeys((operand, named)):
+                if target and _is_protected_operand(
+                    target, directory, redirected=redirected
+                ):
+                    return True
         directory = _changed_directory(segment, directory)
     return False
 
