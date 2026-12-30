@@ -59,6 +59,7 @@ from app.dispatch.settings import (
     session_destination,
     space_id_for_folder,
 )
+from app.dispatch.usage import watch_task as watch_usage
 from app.exception.exception import UserException
 from app.model.chat import Chat
 from app.model.enums import Status
@@ -271,6 +272,8 @@ async def _admit(chat: Chat, request: Request) -> None:
         ) from exc
     await _detach(response.body_iterator)
     DISPATCHER.track(chat.project_id)
+    # A Task on the account's models is reported, so the account is charged.
+    await watch_usage(chat)
 
 
 def _validate_new_session(
