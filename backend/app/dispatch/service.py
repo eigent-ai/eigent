@@ -36,6 +36,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.auth.cli_access import cli_scope_enabled, current_cli_token
+from app.dispatch.account import AccountModelError
 from app.dispatch.sessions import (
     CLI_SESSION_PREFIX,
     DispatchSession,
@@ -49,12 +50,16 @@ from app.dispatch.sessions import (
 )
 from app.dispatch.settings import (
     LOCAL_OWNER_EMAIL,
+    MODEL_SOURCE_ACCOUNT,
     DispatchModel,
     ModelNotConfiguredError,
-    resolve_dispatch_model,
+    choose_model_source,
+    resolve_session_model,
     resolve_space_folder,
+    session_destination,
     space_id_for_folder,
 )
+from app.dispatch.usage import watch_task as watch_usage
 from app.exception.exception import UserException
 from app.model.chat import Chat
 from app.model.enums import Status
@@ -169,6 +174,7 @@ def _build_chat(
         model_type=model.model_type,
         api_key=model.api_key,
         api_url=model.api_url,
+        extra_params=model.extra_params,
         language=session.language,
         timezone=session.timezone,
         # Same as Desktop: what a Task may actually do is decided by the
@@ -266,6 +272,8 @@ async def _admit(chat: Chat, request: Request) -> None:
         ) from exc
     await _detach(response.body_iterator)
     DISPATCHER.track(chat.project_id)
+    # A Task on the account's models is reported, so the account is charged.
+    await watch_usage(chat)
 
 
 def _validate_new_session(
@@ -309,6 +317,7 @@ def _validate_new_session(
         session_mode=session_mode,
         email=LOCAL_OWNER_EMAIL,
         model_type=(model_type or None),
+        model_source=choose_model_source(),
         language=language or "en",
         timezone=timezone,
     )
@@ -349,11 +358,48 @@ def _existing_session(
     return session
 
 
-def _resolve_model(session: DispatchSession) -> DispatchModel:
+def _model_refusal(
+    exc: ModelNotConfiguredError | AccountModelError,
+) -> DispatchError:
+    if isinstance(exc, AccountModelError):
+        return DispatchError(exc.status_code, exc.code, exc.message)
+    return DispatchError(409, "model_not_configured", str(exc))
+
+
+def _resolve_model_now(session: DispatchSession) -> DispatchModel:
     try:
-        return resolve_dispatch_model(session.model_type)
-    except ModelNotConfiguredError as exc:
-        raise DispatchError(409, "model_not_configured", str(exc)) from exc
+        return resolve_session_model(
+            session.model_source,
+            session.model_type,
+            new_session=not session.created_at,
+        )
+    except (ModelNotConfiguredError, AccountModelError) as exc:
+        raise _model_refusal(exc) from exc
+
+
+async def _resolve_model(session: DispatchSession) -> DispatchModel:
+    """The Session's model. For the account this asks the Eigent server."""
+
+    return await asyncio.to_thread(_resolve_model_now, session)
+
+
+def _destination(session: DispatchSession) -> str:
+    """What a queued Task of the Session is bound to, from local settings."""
+
+    try:
+        return session_destination(session.model_source, session.model_type)
+    except (ModelNotConfiguredError, AccountModelError) as exc:
+        raise _model_refusal(exc) from exc
+
+
+def _with_model(
+    session: DispatchSession, model: DispatchModel
+) -> DispatchSession:
+    """Keep the account model a new Session starts on for its later Tasks."""
+
+    if model.source != MODEL_SOURCE_ACCOUNT or not model.model_id:
+        return session
+    return session.with_model_type(model.model_id)
 
 
 def _task_response(
@@ -382,35 +428,39 @@ def _check_paths(session: DispatchSession, attachments: list[str]) -> None:
             )
 
 
-def _queued_model(
-    session: DispatchSession, request_id: str
-) -> tuple[DispatchModel | None, str | None]:
+def _queue_pause(session: DispatchSession, request_id: str) -> str | None:
+    """Why a queued Task cannot start under this computer's settings.
+
+    Read from local settings only, so a status request never waits on the
+    Eigent server. What only the server can say, such as an expired sign-in,
+    is found when the Task is admitted.
+    """
+
     if not current_cli_token() or not cli_scope_enabled("dispatch"):
-        return None, "Enable command line dispatch and restart Eigent."
+        return "Enable command line dispatch and restart Eigent."
     try:
-        model = _resolve_model(session)
+        destination = _destination(session)
     except DispatchError as exc:
-        return None, exc.message
+        return exc.message
     pin = pinned_destination(session.project_id, request_id)
     if pin is None:
-        return None, (
+        return (
             "Resend this Task with eigent send, the same Session, "
             "--request-id, text and attachments to confirm the current "
             "model settings."
         )
-    if pin != model.destination:
-        return (
-            None,
-            "Restore the model, provider and endpoint used when queued.",
-        )
-    return model, None
+    if pin != destination:
+        if session.model_source == MODEL_SOURCE_ACCOUNT:
+            return "Sign in to the Eigent account and server used when queued."
+        return "Restore the model, provider and endpoint used when queued."
+    return None
 
 
 def _queue_state(project_id: str, request_id: str) -> dict[str, str]:
     session = load_session(project_id)
     if session is None:
         return {}
-    _, reason = _queued_model(session, request_id)
+    reason = _queue_pause(session, request_id)
     return {"paused_reason": reason} if reason else {}
 
 
@@ -554,10 +604,10 @@ async def _repeated_start(
                 pin_destination,
                 owner_project,
                 run_id,
-                _resolve_model(session).destination,
+                await asyncio.to_thread(_destination, session),
             )
             DISPATCHER.wake()
-        _, reason = await asyncio.to_thread(_queued_model, session, run_id)
+        reason = await asyncio.to_thread(_queue_pause, session, run_id)
         if reason:
             raise DispatchError(409, "queued_task_paused", reason)
     return _task_response(session, run_id, status)
@@ -668,7 +718,7 @@ async def _start_new_task(
             project_id, session_mode=session_mode, model_type=model_type
         )
     await asyncio.to_thread(_check_paths, session, attachments)
-    model = _resolve_model(session)
+    model = await _resolve_model(session)
     await guard_legacy_execution_entry(journal, project_id=session.project_id)
 
     if not is_new_session:
@@ -681,8 +731,8 @@ async def _start_new_task(
         if pending:
             # Do not let later Tasks bypass a paused head or silently join
             # a queue that cannot advance under the current settings.
-            _, reason = await asyncio.to_thread(
-                _queued_model, session, pending[0].request_id
+            reason = await asyncio.to_thread(
+                _queue_pause, session, pending[0].request_id
             )
             if reason:
                 raise DispatchError(
@@ -699,7 +749,9 @@ async def _start_new_task(
                 model=model,
             )
     else:
-        session = await asyncio.to_thread(save_session, session)
+        session = await asyncio.to_thread(
+            save_session, _with_model(session, model)
+        )
 
     chat = _build_chat(
         session,
@@ -870,7 +922,7 @@ async def resume_task(
             f"{run.status}.",
         )
     await asyncio.to_thread(_check_paths, session, [])
-    model = _resolve_model(session)
+    model = await _resolve_model(session)
     await guard_legacy_execution_entry(
         journal, project_id=session.project_id, run_id=task_id
     )
@@ -1025,16 +1077,15 @@ class FollowUpDispatcher:
     async def _admit_queued(
         self, journal: SQLiteRunJournal, session: DispatchSession, row: Any
     ) -> None:
-        model, _ = await asyncio.to_thread(
-            _queued_model, session, row.request_id
-        )
-        if model is None:
+        if await asyncio.to_thread(_queue_pause, session, row.request_id):
             self._retries.pop(row.request_id, None)
             return
         try:
             await asyncio.to_thread(
                 _check_paths, session, list(row.attachment_paths)
             )
+            # For the account this asks the Eigent server for a fresh key.
+            model = await _resolve_model(session)
             chat = _build_chat(
                 session,
                 run_id=row.request_id,
@@ -1052,6 +1103,12 @@ class FollowUpDispatcher:
                     or not current_cli_token()
                     or not cli_scope_enabled("dispatch")
                 ):
+                    return
+                if model.destination != await asyncio.to_thread(
+                    pinned_destination, session.project_id, row.request_id
+                ):
+                    # The settings changed while the model was resolved:
+                    # the Task stays queued and shows why on the next pass.
                     return
                 await _admit(chat, internal_request())
         except _SessionBusy:

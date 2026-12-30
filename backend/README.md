@@ -152,7 +152,9 @@ uv run python -m eigent_cli brain start        # Background Eigent, no app
 uv run python -m eigent_cli brain stop
 ```
 
-- **Model.** Tasks started this way use the model in Eigent's own settings, in
+- **Model.** After `eigent login`, new Sessions use your Eigent account's
+  models (see [Which model Tasks use](../docs/cli.md#which-model-tasks-use)).
+  Otherwise Tasks started this way use the model in Eigent's own settings, in
   the environment or in `~/.eigent/.env`. The key is never sent by the CLI.
 
   | Variable                | Example                     | Notes                                    |

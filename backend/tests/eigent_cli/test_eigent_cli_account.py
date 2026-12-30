@@ -226,7 +226,11 @@ def _is_listening(port: int) -> bool:
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
-    for name in ("EIGENT_SERVER_URL", "EIGENT_SITE_URL"):
+    for name in (
+        "EIGENT_SERVER_URL",
+        "EIGENT_SITE_URL",
+        "EIGENT_MODEL_SOURCE",
+    ):
         monkeypatch.delenv(name, raising=False)
     # Never open a real browser or wait on a real terminal.
     monkeypatch.setattr(account_cli, "_open_browser", lambda url: False)
@@ -604,6 +608,7 @@ def test_login_json_reports_the_address_and_the_result(
         "email": "dana@example.com",
         "server_url": SERVER,
         "expires_at": EXPIRES_AT,
+        "model_source": "auto",
     }
 
 
@@ -1144,3 +1149,79 @@ def test_models_with_an_expired_sign_in_exits_7(server, capsys):
     assert "eigent login" in capsys.readouterr().err
     # The sign-in stays saved, so "eigent logout" can still end it.
     assert load_account() is not None
+
+
+# ------------------------------------------------- what Tasks then run on
+
+
+def test_login_says_new_sessions_now_run_on_the_account(
+    server, browser, capsys
+):
+    assert _run(server, "login") == 0
+
+    out = capsys.readouterr().out
+    assert "Signed in as dana@example.com." in out
+    assert "now run on your account's models and use its credits" in out
+    assert "--model ID" in out
+
+
+@pytest.mark.parametrize("where", ["environment", "settings file"])
+def test_login_says_when_the_own_key_setting_still_applies(
+    server, browser, capsys, monkeypatch, home, where
+):
+    if where == "environment":
+        monkeypatch.setenv("EIGENT_MODEL_SOURCE", " Own ")
+    else:
+        (home / ".eigent").mkdir(parents=True, exist_ok=True)
+        (home / ".eigent" / ".env").write_text(
+            "# settings\n"
+            "EIGENT_CLI_ACCESS=1\n"
+            "export EIGENT_MODEL_SOURCE='own'  # keep my key\n",
+            encoding="utf-8",
+        )
+
+    assert _run(server, "login") == 0
+
+    out = capsys.readouterr().out
+    assert "EIGENT_MODEL_SOURCE=own is set" in out
+    assert "now run on your account's models" not in out
+    assert account_cli.configured_model_source() == "own"
+
+
+def test_the_environment_wins_over_the_settings_file(home, monkeypatch):
+    (home / ".eigent").mkdir(parents=True, exist_ok=True)
+    (home / ".eigent" / ".env").write_text(
+        "EIGENT_MODEL_SOURCE=own\n", encoding="utf-8"
+    )
+    assert account_cli.configured_model_source() == "own"
+
+    monkeypatch.setenv("EIGENT_MODEL_SOURCE", "account")
+
+    assert account_cli.configured_model_source() == "account"
+
+
+def test_no_setting_and_no_settings_file_means_no_choice(home):
+    assert account_cli.configured_model_source() == ""
+
+
+def test_models_says_how_to_start_a_session_on_one(server, capsys):
+    _save_account(server)
+
+    assert _run(server, "models") == 0
+
+    assert "eigent run --model ID" in capsys.readouterr().out
+
+
+def test_models_says_when_the_own_key_setting_applies(
+    server, capsys, monkeypatch
+):
+    _save_account(server)
+    monkeypatch.setenv("EIGENT_MODEL_SOURCE", "own")
+
+    assert _run(server, "models") == 0
+    out = capsys.readouterr().out
+    assert "EIGENT_MODEL_SOURCE=own is set" in out
+    assert "eigent run --model ID" not in out
+
+    assert _run(server, "models", as_json=True) == 0
+    assert json.loads(capsys.readouterr().out)["model_source"] == "own"
