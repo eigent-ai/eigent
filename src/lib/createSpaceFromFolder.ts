@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import type { AppHost } from '@/host';
+import { loadSpaceHomeDevice, SPACE_HOME_METADATA_KEY } from '@/lib/spaceHome';
 import { createSyncedProjectInSpace } from '@/lib/spaceProject';
 import {
   bindWorkspaceToSpace,
@@ -54,7 +55,11 @@ function folderSpaceErrorDetails(error: unknown) {
   };
 }
 
-export function getFolderSpaceErrorMessage(error: unknown, t: TFunction) {
+export function getFolderSpaceErrorMessage(
+  error: unknown,
+  t: TFunction,
+  fallbackKey = 'layout.workspace-folder-space-create-failed'
+) {
   const { code, reason, status, message } = folderSpaceErrorDetails(error);
   if (code === 'workspace_binding_disabled' || status === 412) {
     return t('layout.workspace-folder-binding-local-only');
@@ -81,7 +86,7 @@ export function getFolderSpaceErrorMessage(error: unknown, t: TFunction) {
   if (code === 'invalid_workspace_path' || status === 403) {
     return t('layout.workspace-folder-unavailable');
   }
-  return t('layout.workspace-folder-space-create-failed');
+  return t(fallbackKey);
 }
 
 export interface CreateSpaceFromFolderInput {
@@ -190,6 +195,7 @@ export async function createSpaceFromFolderPicker({
 
   if (reusedSpaceId && previousSpace) {
     try {
+      const homeDevice = await loadSpaceHomeDevice();
       await spaceStore.updateSpaceOnServer(spaceId, {
         name: folderName,
         sourceType: 'folder',
@@ -199,6 +205,7 @@ export async function createSpaceFromFolderPicker({
           createdFrom,
           autoCreatedPlaceholder: false,
           bindingSource: 'space_local_brain',
+          ...(homeDevice ? { [SPACE_HOME_METADATA_KEY]: homeDevice } : {}),
         },
       });
     } catch (updateError) {

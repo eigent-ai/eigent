@@ -143,6 +143,45 @@ export const reconcileWorkspaceBindings = async (
     active_space_ids: activeSpaceIds,
   });
 
+export interface LocalSpaceQuery {
+  space_id: string;
+  project_ids: string[];
+}
+
+/** The Brain accepts this many Spaces in one question. */
+const LOCAL_SPACES_BATCH = 200;
+const LOCAL_SPACE_PROJECTS_MAX = 500;
+
+/**
+ * Which Spaces have a folder or Session files on this computer. A Space the
+ * Brain could not check is left out of the answer.
+ */
+export const fetchSpacesUsedHere = async (
+  email: string,
+  spaces: LocalSpaceQuery[],
+  userId?: string | number | null
+): Promise<Record<string, boolean>> => {
+  const usedHere: Record<string, boolean> = {};
+  for (let start = 0; start < spaces.length; start += LOCAL_SPACES_BATCH) {
+    const answer: {
+      spaces?: { space_id: string; used_here: boolean }[];
+    } | null = await fetchPost('/workspace/local-spaces', {
+      email,
+      ...(userId === undefined || userId === null ? {} : { user_id: userId }),
+      spaces: spaces
+        .slice(start, start + LOCAL_SPACES_BATCH)
+        .map(({ space_id, project_ids }) => ({
+          space_id,
+          project_ids: project_ids.slice(0, LOCAL_SPACE_PROJECTS_MAX),
+        })),
+    });
+    for (const space of answer?.spaces ?? []) {
+      usedHere[space.space_id] = space.used_here;
+    }
+  }
+  return usedHere;
+};
+
 export const refreshWorkspaceProject = async (
   spaceId: string,
   projectId: string,

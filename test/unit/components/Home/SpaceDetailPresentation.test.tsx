@@ -15,6 +15,7 @@
 import '@/api/http';
 
 import SpaceDetail from '@/components/Home/SpaceDetail';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { useSpaceStore, type Space } from '@/store/spaceStore';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -37,6 +38,9 @@ const research: Space = {
   schemaVersion: 1,
   createdAt: 0,
   updatedAt: 0,
+  metadata: {
+    homeDevice: { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' },
+  },
 };
 
 vi.mock('@/components/Home/hooks/useSpaceDetailData', () => ({
@@ -105,6 +109,7 @@ describe('SpaceDetail presentations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.pinned = [];
+    useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
     useSpaceStore.setState({ unpinSpace: mocks.unpinSpace });
   });
 
@@ -224,5 +229,29 @@ describe('SpaceDetail presentations', () => {
     );
     expect(screen.getByRole('tablist')).not.toHaveClass('-ml-ds-8');
     expect(screen.getByTestId('list-row-inset')).toHaveTextContent('px-3');
+  });
+
+  it('names the computer the Space is on, and offers no composer elsewhere', () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    renderDetail('home');
+
+    expect(screen.queryByTestId('space-quick-composer')).toBeNull();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'This Space lives on Studio iMac'
+    );
+    expect(screen.getByText('On Studio iMac · macOS')).toBeInTheDocument();
+  });
+
+  it('says so when the Space is on this computer', () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' },
+    });
+    renderDetail('home');
+
+    expect(screen.getByTestId('space-quick-composer')).toBeInTheDocument();
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.getByText('This computer')).toBeInTheDocument();
   });
 });

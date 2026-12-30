@@ -435,5 +435,6 @@
   "action-pause": "إيقاف مؤقت",
   "action-resume": "استئناف",
   "action-run-queued": "تم طلب التشغيل",
+  "action-run-queued-elsewhere": "تم الإرسال إلى الكمبيوتر الذي توجد عليه هذه المساحة. يبدأ التشغيل إذا كان Eigent مفتوحًا هناك.",
   "action-run-failed": "تعذر بدء هذا التشغيل. حاول مجددًا."
 }

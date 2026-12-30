@@ -31,6 +31,8 @@ from unittest.mock import patch
 import pytest
 
 from app.utils.workspace_resolver import (
+    SpaceFolderMissingError,
+    SpaceFolderNotUsableError,
     TaskSnapshot,
     WorkspaceBinding,
     WorkspaceResolver,
@@ -150,3 +152,105 @@ def test_freeze_honors_explicit_copy_workdir_mode_from_task_lock(
     copy_src, copy_dst = copy_baseline.call_args.args
     assert copy_src == source_root
     assert ".eigent" in str(copy_dst) or "/projects/" in str(copy_dst)
+
+
+EMAIL = "user@example.com"
+
+
+@pytest.fixture
+def local_home(monkeypatch, tmp_path: Path) -> Path:
+    home = tmp_path / "home"
+    (home / ".eigent").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(
+        "app.utils.workspace_resolver._binding_enabled_for_current_environment",
+        lambda: True,
+    )
+    return home
+
+
+@pytest.mark.parametrize(
+    "root_path",
+    [r"C:\Eigent\eigent-product", "relative/folder", "/no/such/folder"],
+)
+def test_folder_that_is_not_on_this_computer_is_refused(
+    local_home: Path, monkeypatch, root_path: str
+):
+    # A relative name must not resolve inside the Brain's own working folder.
+    monkeypatch.chdir(local_home)
+    (local_home / "relative" / "folder").mkdir(parents=True)
+    (local_home / r"C:\Eigent\eigent-product").mkdir()
+    resolver = WorkspaceResolver()
+
+    with pytest.raises(SpaceFolderMissingError) as caught:
+        resolver.ensure_space_binding(
+            EMAIL, "space_abc", root_path, user_id="42"
+        )
+
+    # Existing callers catch ValueError; admission reads the code.
+    assert isinstance(caught.value, ValueError)
+    assert isinstance(caught.value, SpaceFolderNotUsableError)
+    assert caught.value.code == "space_folder_missing"
+    assert resolver.store.get_binding(EMAIL, "space_abc", "42") is None
+
+
+def test_space_used_here_ignores_an_empty_blank_space_folder(
+    local_home: Path,
+):
+    resolver = WorkspaceResolver()
+    scratch = local_home / ".eigent" / "user_42" / "space_abc"
+    (scratch / ".git").mkdir(parents=True)
+    resolver.ensure_space_binding(
+        EMAIL, "space_abc", str(scratch), user_id="42"
+    )
+
+    assert not resolver.space_used_here(EMAIL, "space_abc", ["p1"], "42")
+
+    (scratch / "report.md").write_text("hello")
+    assert resolver.space_used_here(EMAIL, "space_abc", ["p1"], "42")
+
+
+def test_space_used_here_accepts_a_chosen_folder(
+    local_home: Path, tmp_path: Path
+):
+    resolver = WorkspaceResolver()
+    folder = tmp_path / "chosen"
+    folder.mkdir()
+    resolver.ensure_space_binding(
+        EMAIL, "space_abc", str(folder), user_id="42"
+    )
+    assert resolver.space_used_here(EMAIL, "space_abc", [], "42")
+
+    # A drive that is unplugged for now does not move the Space away.
+    folder.rmdir()
+    assert resolver.space_used_here(EMAIL, "space_abc", [], "42")
+
+
+@pytest.mark.parametrize(
+    "run_folder",
+    [
+        "user_42/project_p1/task_t1",
+        "user/project_p1/task_t1",
+        "user_42/spaces/space_abc/projects/p1/runs/t1",
+    ],
+)
+def test_space_used_here_finds_earlier_session_files(
+    local_home: Path, run_folder: str
+):
+    resolver = WorkspaceResolver()
+    assert not resolver.space_used_here(EMAIL, "space_abc", ["p1"], "42")
+
+    (local_home / ".eigent" / run_folder).mkdir(parents=True)
+
+    assert resolver.space_used_here(EMAIL, "space_abc", ["p1"], "42")
+    assert not resolver.space_used_here(EMAIL, "space_other", ["p2"], "42")
+
+
+def test_space_used_here_never_leaves_the_data_folder(local_home: Path):
+    (local_home / "outside" / "projects").mkdir(parents=True)
+    (local_home / "outside" / "projects" / "x").mkdir()
+
+    assert not WorkspaceResolver().space_used_here(
+        EMAIL, "../../../outside", ["../../outside"], "42"
+    )

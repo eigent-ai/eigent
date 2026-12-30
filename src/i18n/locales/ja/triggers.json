@@ -435,5 +435,6 @@
   "action-pause": "一時停止",
   "action-resume": "再開",
   "action-run-queued": "実行をリクエストしました",
+  "action-run-queued-elsewhere": "このスペースがあるコンピューターに送信しました。そこで Eigent が開いていれば実行されます。",
   "action-run-failed": "実行を開始できませんでした。もう一度お試しください。"
 }

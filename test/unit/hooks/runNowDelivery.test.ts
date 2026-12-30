@@ -42,6 +42,12 @@ vi.mock('@/api/http', () => ({
   ),
 }));
 
+const fetchSpace = vi.hoisted(() => vi.fn());
+vi.mock('@/service/spaceApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/service/spaceApi')>()),
+  proxyFetchSpace: fetchSpace,
+}));
+
 vi.mock('@/service/triggerApi', () => ({
   proxyFetchTriggerConfig: vi.fn(() => Promise.resolve({})),
   proxyUpdateTriggerExecution: vi.fn(() => Promise.resolve()),
@@ -68,9 +74,10 @@ vi.mock('sonner', () => ({
   toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
 
-import { fetchPost } from '@/api/http';
+import { fetchPost, proxyFetchGet } from '@/api/http';
 import { useExecutionSubscription } from '@/hooks/useExecutionSubscription';
 import { useTriggerTaskExecutor } from '@/hooks/useTriggerTaskExecutor';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { startRequestedExecution } from '@/lib/triggerExecutionRequests';
 import {
   proxyFetchPendingExecutions,
@@ -80,6 +87,7 @@ import {
 import { useAuthStore } from '@/store/authStore';
 import { useInstallationStore } from '@/store/installationStore';
 import { useProjectStore } from '@/store/projectStore';
+import { useSpaceStore, type Space } from '@/store/spaceStore';
 import { useTriggerStore } from '@/store/triggerStore';
 import {
   ExecutionStatus,
@@ -607,5 +615,108 @@ describe('Run now without the websocket', () => {
 
     expect(followUpPosts()).toHaveLength(1);
     view.unmount();
+  });
+
+  it.each([
+    ['has no Tasks yet', { tasks: [] }],
+    ['is restored from history', { tasks: [{ id: 7, task_id: 't1' }] }],
+    [
+      'once ran in the open Space',
+      { tasks: [{ id: 7, task_id: 't1' }], space_id: 'space-open' },
+    ],
+  ])(
+    'runs in its own Space, not the open one, when its Session %s',
+    async (_label, history) => {
+      useProjectStore.getState().removeProject('proj-run-now');
+      useSpaceStore.setState({ activeSpaceId: 'space-open' });
+      vi.mocked(proxyFetchGet).mockResolvedValueOnce(history);
+      const { view, socket } = await mountConnected();
+
+      await act(async () => {
+        socket.serverSend(scheduledCreated('own-space'));
+      });
+      await act(async () => {});
+
+      expect(followUpPosts()).toHaveLength(1);
+      expect(
+        useProjectStore.getState().getProjectById('proj-run-now')?.spaceId
+      ).toBe('space-1');
+      view.unmount();
+      useSpaceStore.setState({ activeSpaceId: null });
+    }
+  );
+
+  describe('with two computers signed in', () => {
+    const PC = { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' };
+    const MAC = { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' };
+    const spaceOn = (homeDevice?: typeof PC) =>
+      ({
+        id: 'space-1',
+        name: 'Research',
+        sourceType: 'blank',
+        status: 'active',
+        metadata: homeDevice ? { homeDevice } : undefined,
+      }) as unknown as Space;
+
+    beforeEach(() => {
+      useSpaceHomeStore.setState({ device: PC, usedElsewhere: {} });
+      useSpaceStore.setState({
+        spaces: {},
+        projectsBySpaceId: {},
+        projectIdIndex: {},
+      });
+      fetchSpace.mockReset().mockResolvedValue(spaceOn(MAC));
+    });
+    afterEach(() => {
+      useSpaceHomeStore.setState({ device: null });
+      useSpaceStore.setState({ spaces: {} });
+    });
+
+    it('leaves a run to the computer the Space is on, without an ack', async () => {
+      const { view, socket } = await mountConnected();
+
+      await act(async () => {
+        socket.serverSend(scheduledCreated('for-the-mac'));
+      });
+      await act(async () => {});
+
+      expect(fetchSpace).toHaveBeenCalledWith('space-1');
+      expect(socket.sent.map((m) => m.type)).toEqual(['subscribe']);
+      expect(followUpPosts()).toHaveLength(0);
+      expect(toast.info).not.toHaveBeenCalled();
+      view.unmount();
+    });
+
+    it.each([
+      ['the Space is on this computer', () => Promise.resolve(spaceOn(PC))],
+      ['no computer has claimed the Space', () => Promise.resolve(spaceOn())],
+      ['the server does not say', () => Promise.reject(new Error('offline'))],
+    ])('takes a run when %s', async (_label, answer) => {
+      fetchSpace.mockImplementation(answer);
+      const { view, socket } = await mountConnected();
+
+      await act(async () => {
+        socket.serverSend(scheduledCreated('for-this-pc'));
+      });
+      await act(async () => {});
+
+      expect(socket.sent.map((m) => m.type)).toEqual(['subscribe', 'ack']);
+      expect(followUpPosts().map((body) => body.request_id)).toEqual([
+        'scheduled:for-this-pc',
+      ]);
+      view.unmount();
+    });
+
+    it('does not claim a pending run that belongs to the other computer', async () => {
+      vi.mocked(proxyFetchPendingExecutions).mockResolvedValue([
+        pendingExecution('missed-by-the-mac', new Date()),
+      ]);
+      const { view } = await mountConnected();
+      await act(async () => {});
+
+      expect(claims()).toEqual([]);
+      expect(followUpPosts()).toHaveLength(0);
+      view.unmount();
+    });
   });
 });

@@ -28,12 +28,14 @@ import BottomBox from '@/components/ChatBox/BottomBox';
 import { SessionPaneProvider } from '@/hooks/useSessionPane';
 import { generateUniqueId } from '@/lib';
 import { runProjectionStore } from '@/lib/runEvents';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { errorCopy } from '@/lib/usageErrors';
 import { createChatStoreInstance } from '@/store/chatStore';
 import { resetConnectionConfig } from '@/store/connectionStore';
 import { resetFollowUpAdmissionClaims } from '@/store/followUpAdmissionClaims';
 import { resetSessionDrafts } from '@/store/sessionDraftStore';
 import { useSessionStartStore } from '@/store/sessionStartStore';
+import { useSpaceStore, type Space } from '@/store/spaceStore';
 import {
   acknowledgeUsageNotice,
   reportUsageIncident,
@@ -1319,6 +1321,79 @@ describe('ChatBox Component', async () => {
         });
       });
       expect(usePageTabStore.getState().workspaceReviewHandoffs).toEqual([]);
+    });
+  });
+
+  describe('Session of a Space on another computer', () => {
+    const previousSpaces = useSpaceStore.getState().spaces;
+    const chatWith = (task: Record<string, unknown>) => {
+      mockUseChatStoreAdapter.mockReturnValue({
+        projectStore: {
+          ...defaultProjectStoreState,
+          getProjectById: vi.fn(() => ({
+            queuedMessages: [],
+            spaceId: 'space-mac',
+          })),
+        } as any,
+        chatStore: {
+          ...defaultChatStoreState,
+          tasks: {
+            'test-task-id': {
+              ...defaultChatStoreState.tasks['test-task-id'],
+              ...task,
+            },
+          },
+        } as any,
+      });
+    };
+    const messages = [{ id: '1', role: 'user', content: 'Hello' }];
+
+    beforeEach(() => {
+      useSpaceHomeStore.setState({
+        device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+      });
+      useSpaceStore.setState({
+        spaces: {
+          'space-mac': {
+            id: 'space-mac',
+            name: 'Research',
+            sourceType: 'folder',
+            status: 'active',
+            metadata: { homeDevice: { id: 'desk_mac', name: 'Studio iMac' } },
+          } as unknown as Space,
+        },
+      });
+    });
+    afterEach(() => {
+      useSpaceHomeStore.setState({ device: null });
+      useSpaceStore.setState({ spaces: previousSpaces });
+    });
+
+    it('keeps the history and says where to go on', () => {
+      chatWith({ messages, hasMessages: true, status: 'finished' });
+      renderChatBox();
+
+      expect(screen.getByTestId('project-chat-container')).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'layout.space-home-notice-title'
+      );
+      expect(screen.queryByTestId('bottom-box')).toBeNull();
+    });
+
+    it('replaces the composer of an empty Session too', () => {
+      chatWith({});
+      renderChatBox();
+
+      expect(screen.getByRole('note')).toBeInTheDocument();
+      expect(screen.queryByTestId('bottom-box')).toBeNull();
+    });
+
+    it('keeps the controls of a Task that still runs here', () => {
+      chatWith({ messages, hasMessages: true, status: 'running' });
+      renderChatBox();
+
+      expect(screen.getByTestId('bottom-box')).toBeInTheDocument();
+      expect(screen.queryByRole('note')).toBeNull();
     });
   });
 

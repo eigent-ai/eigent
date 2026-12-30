@@ -622,6 +622,8 @@
   "notice-space-folder-home": "Eigent kann nicht direkt in deinem Benutzerordner arbeiten.",
   "notice-space-folder-app-data": "Eigent kann nicht in einem Ordner arbeiten, der seine eigenen App-Daten enthält.",
   "notice-space-folder-description": "Erstelle einen Bereich aus einem Ordner in deinem Benutzerordner, zum Beispiel Dokumente.",
+  "notice-space-folder-missing": "Eigent findet den Ordner dieses Space auf diesem Computer nicht.",
+  "notice-space-folder-missing-description": "Er wurde möglicherweise verschoben oder gelöscht, oder er liegt auf einem anderen Computer.",
   "model-key-needed": "Der Schlüssel für dieses Modell ist nicht auf diesem Gerät gespeichert. Geben Sie ihn unter Einstellungen > Modelle erneut ein.",
   "image-copy": "Bild kopieren",
   "image-copied": "Bild kopiert",

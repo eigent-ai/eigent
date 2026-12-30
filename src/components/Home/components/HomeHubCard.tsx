@@ -17,6 +17,7 @@ import AlertDialog from '@/components/ui/alertDialog';
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { Input } from '@/components/ui/input';
+import { getSpaceHomeLabel, useSpaceHome } from '@/lib/spaceHome';
 import {
   getSessionDisplayName,
   isPlaceholderProjectName,
@@ -90,7 +91,9 @@ function SpaceItemContent({
 
   const canManage = space.status === 'active' && !isLegacy;
   const title = space.name?.trim() || t('layout.spaces-untitled');
-  const spaceKindLabel = getSpaceKindLabel(space, t);
+  const spaceHome = useSpaceHome(space);
+  const spaceKindLabel =
+    getSpaceHomeLabel(spaceHome, t) ?? getSpaceKindLabel(space, t);
 
   const handleRename = useCallback(async () => {
     const nextName = renameValue.trim();

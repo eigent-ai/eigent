@@ -12,6 +12,8 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { useSpaceHomeStore } from '@/lib/spaceHome';
+import { claimSpaceHome, refreshSpaceHome } from '@/lib/spaceHomeClaims';
 import { useChatStore } from '@/store/chatStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
 import { usePageTabStore } from '@/store/pageTabStore';
@@ -55,6 +57,10 @@ vi.mock('@/lib/modelConfigurationStore', async (importOriginal) => {
     },
   };
 });
+vi.mock('@/lib/spaceHomeClaims', () => ({
+  claimSpaceHome: vi.fn(async () => {}),
+  refreshSpaceHome: vi.fn(async () => {}),
+}));
 vi.mock('@/api/http', () => ({
   fetchGet: (url: string, ...args: unknown[]) => {
     if (url === '/executions/capabilities')
@@ -295,6 +301,62 @@ describe('Space default through the real Chat start path', () => {
     project_id: 'session-1',
     accepted: { run_id: 'accepted-run-1', selection: acceptedSelection },
     restore_pending: false,
+  });
+
+  it('starts nothing for a Space on another computer', async () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+      usedElsewhere: { 'space-1': true },
+    });
+    try {
+      await expect(start()).rejects.toThrow(
+        'This Space lives on another computer. Open Eigent there to run Tasks.'
+      );
+    } finally {
+      useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
+    }
+
+    expect(mocks.localGet).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.sse).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the Space moved while this app was open', async () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    vi.mocked(refreshSpaceHome).mockImplementationOnce(async () => {
+      useSpaceHomeStore.setState({ usedElsewhere: { 'space-1': true } });
+    });
+    try {
+      await expect(start()).rejects.toThrow(
+        'This Space lives on another computer. Open Eigent there to run Tasks.'
+      );
+    } finally {
+      useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
+    }
+
+    expect(refreshSpaceHome).toHaveBeenCalledWith('space-1');
+    expect(mocks.sse).not.toHaveBeenCalled();
+    const { tasks, activeTaskId } = chat.getState();
+    expect(tasks[activeTaskId!]).toMatchObject({
+      isPending: false,
+      status: ChatTaskStatus.FINISHED,
+    });
+  });
+
+  it('claims the Space once the Brain has taken its Task', async () => {
+    await start().catch(() => {});
+
+    expect(mocks.sse).toHaveBeenCalledOnce();
+    expect(vi.mocked(claimSpaceHome).mock.calls).toEqual([['space-1']]);
+  });
+
+  it('claims nothing when the Brain refuses the Task', async () => {
+    mocks.sse.mockRejectedValue(new Error('refused'));
+    await start().catch(() => {});
+
+    expect(claimSpaceHome).not.toHaveBeenCalled();
   });
 
   it.each(

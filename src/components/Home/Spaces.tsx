@@ -90,8 +90,9 @@ export default function Spaces() {
 
   const getSubtitle = useCallback(
     (space: Space) => {
-      if (isLocalWorkspaceSpace(space)) {
-        return pathBasename(space.rootPath) || space.rootPath || '';
+      const folder = space.rootPath ?? space.homeRootPath;
+      if (folder || isLocalWorkspaceSpace(space)) {
+        return pathBasename(folder) || folder || '';
       }
       if (isLegacySpace(space)) {
         return t('layout.spaces-hub-legacy-description');

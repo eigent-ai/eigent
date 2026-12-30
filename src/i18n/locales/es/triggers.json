@@ -435,5 +435,6 @@
   "action-pause": "Pausar",
   "action-resume": "Reanudar",
   "action-run-queued": "Ejecución solicitada",
+  "action-run-queued-elsewhere": "Enviado al ordenador donde está este espacio. Se ejecuta si Eigent está abierto allí.",
   "action-run-failed": "No se pudo iniciar esta ejecución. Inténtalo de nuevo."
 }
