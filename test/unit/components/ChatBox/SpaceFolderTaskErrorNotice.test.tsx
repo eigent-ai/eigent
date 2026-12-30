@@ -59,6 +59,7 @@ describe('Space folder refusal', () => {
   it.each([
     ['space_folder_is_home', 'space-folder-home'],
     ['space_folder_holds_app_data', 'space-folder-app-data'],
+    ['space_folder_missing', 'space-folder-missing'],
   ] as const)(
     'turns the %s admission code into its own copy',
     async (code, reason) => {
@@ -105,5 +106,29 @@ describe('Space folder refusal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Use a local folder' }));
     expect(mocks.createSpaceFromFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains a folder that is gone instead of naming the home folder', () => {
+    render(
+      <AgentMessageCard
+        id="refused"
+        messageStep="error"
+        typewriter={false}
+        errorReason="space-folder-missing"
+        content={errorCopy('space-folder-missing')}
+      />
+    );
+
+    expect(
+      screen.getByText(
+        'Eigent can’t find this Space’s folder on this computer.'
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'It may have been moved or deleted, or it may be on another computer.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(DESCRIPTION)).toBeNull();
   });
 });

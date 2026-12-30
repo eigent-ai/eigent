@@ -435,5 +435,6 @@
   "action-pause": "Pause",
   "action-resume": "Resume",
   "action-run-queued": "Run requested",
+  "action-run-queued-elsewhere": "Sent to the computer this Space lives on. It runs if Eigent is open there.",
   "action-run-failed": "Could not start this run. Try again."
 }

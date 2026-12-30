@@ -27,15 +27,17 @@ import {
 import { DsIcon } from '@/components/ui/ds-icon';
 import { Input } from '@/components/ui/input';
 import { useSpaceSwitch } from '@/hooks/useSpaceSwitch';
+import { getSpaceHomeLabel, useSpaceHome } from '@/lib/spaceHome';
 import { getActiveSpaceTriggerLabel } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { WorkspaceTab } from '@/store/pageTabStore';
-import { useSpaceStore } from '@/store/spaceStore';
+import { useSpaceStore, type Space } from '@/store/spaceStore';
 import {
   Check,
   ChevronDown,
   Folder,
   Loader2,
+  Monitor,
   Plus,
   Search,
 } from 'lucide-react';
@@ -56,6 +58,19 @@ const FOOTER_TRIGGER_CLASS = cn(
   'focus-visible:ring-2 focus-visible:ring-ds-hairline-strong-default focus-visible:ring-offset-2 focus-visible:ring-offset-ds-neutral-subtle-default focus-visible:outline-none',
   'disabled:pointer-events-none disabled:opacity-50'
 );
+
+/** Says that a Space is on another computer, so a Session can't start here. */
+function SpaceElsewhereMark({ space }: { space: Space }) {
+  const { t } = useTranslation();
+  const home = useSpaceHome(space);
+  if (home.place !== 'elsewhere') return null;
+  const label = getSpaceHomeLabel(home, t) ?? undefined;
+  return (
+    <span title={label} className="flex shrink-0 text-ds-ink-muted-default">
+      <DsIcon icon={Monitor} aria-label={label} />
+    </span>
+  );
+}
 
 /**
  * The Space picker in Home's New session composer: the Space the Session will
@@ -209,6 +224,7 @@ export function NewSessionSpaceChip() {
                     <span className="min-w-0 flex-1 truncate">
                       {getActiveSpaceTriggerLabel(space.name, t)}
                     </span>
+                    <SpaceElsewhereMark space={space} />
                     {switchingSpaceId === space.id ? (
                       <DsIcon
                         icon={Loader2}

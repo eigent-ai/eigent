@@ -13,8 +13,10 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import i18n from '@/i18n';
+import { resolveAutomationHome } from '@/lib/automationHome';
 import { notifyExecutionError } from '@/lib/notifyError';
 import { queryClient, queryKeys } from '@/lib/queryClient';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { proxyFetchTriggerConfig } from '@/service/triggerApi';
 import { ActivityType, useActivityLogStore } from '@/store/activityLogStore';
 import { useAuthStore } from '@/store/authStore';
@@ -304,39 +306,62 @@ export function useExecutionSubscription(enabled: boolean = true) {
                 `[ExecutionSubscription] Execution created: ${message.execution_id}`
               );
 
-              // Send acknowledgment immediately
-              if (ws.readyState === WebSocket.OPEN) {
-                ws.send(
-                  JSON.stringify({
-                    type: 'ack',
-                    execution_id: message.execution_id,
-                  })
-                );
+              const takeExecution = () => {
+                // Send acknowledgment immediately
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'ack',
+                      execution_id: message.execution_id,
+                    })
+                  );
+                }
+
+                addLogRef.current({
+                  type: ActivityType.TriggerExecuted,
+                  message: i18n.t('triggers.execution-log-started', {
+                    defaultValue: '"{{name}}" execution started',
+                    name: triggerName,
+                  }),
+                  triggerId: message.trigger_id,
+                  triggerName: triggerName,
+                  executionId: message.execution_id,
+                });
+
+                // Emit WebSocket event with full context for task execution
+                // server provides task_prompt
+                emitWebSocketEventRef.current({
+                  triggerId: message.trigger_id,
+                  triggerName: triggerName,
+                  taskPrompt: taskPrompt,
+                  executionId: message.execution_id,
+                  timestamp: Date.now(),
+                  // New fields for programmatic task execution
+                  triggerType: message.trigger_type,
+                  projectId: message.project_id, // Future: triggers will be associated with projects
+                  spaceId: trigger?.space_id,
+                  inputData: message.input_data || {},
+                });
+              };
+
+              if (!useSpaceHomeStore.getState().device) {
+                takeExecution();
+                break;
               }
-
-              addLogRef.current({
-                type: ActivityType.TriggerExecuted,
-                message: i18n.t('triggers.execution-log-started', {
-                  defaultValue: '"{{name}}" execution started',
-                  name: triggerName,
-                }),
+              // Every signed-in computer gets this message. An ack from one
+              // that can't run the Task would hide that the right one is off.
+              void resolveAutomationHome({
                 triggerId: message.trigger_id,
-                triggerName: triggerName,
-                executionId: message.execution_id,
-              });
-
-              // Emit WebSocket event with full context for task execution
-              // server provides task_prompt
-              emitWebSocketEventRef.current({
-                triggerId: message.trigger_id,
-                triggerName: triggerName,
-                taskPrompt: taskPrompt,
-                executionId: message.execution_id,
-                timestamp: Date.now(),
-                // New fields for programmatic task execution
-                triggerType: message.trigger_type,
-                projectId: message.project_id, // Future: triggers will be associated with projects
-                inputData: message.input_data || {},
+                projectId: message.project_id,
+                spaceId: trigger?.space_id,
+              }).then((home) => {
+                if (home.place !== 'elsewhere') {
+                  takeExecution();
+                  return;
+                }
+                console.log(
+                  `[ExecutionSubscription] Left execution ${message.execution_id} to the computer its Space is on`
+                );
               });
               break;
             }

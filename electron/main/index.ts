@@ -99,7 +99,10 @@ import {
   resolveNativeMenuLocale,
 } from './commands/nativeMenuMessages';
 import { copyBrowserData } from './copy';
-import { getOrCreateDesktopInstanceId } from './desktopIdentity';
+import {
+  getDesktopDeviceName,
+  getOrCreateDesktopInstanceId,
+} from './desktopIdentity';
 import {
   getDefaultDeviceSettingsStore,
   registerDeviceSettingsIpcHandlers,
@@ -1680,6 +1683,12 @@ function registerIpcHandlers() {
     return resolveDesktopInstanceId(
       typeof legacyRendererId === 'string' ? legacyRendererId : null
     );
+  });
+  ipcMain.handle('get-desktop-device-name', (event) => {
+    if (!isAppRendererFrame(event)) {
+      throw new Error('Desktop identity is restricted to the app renderer');
+    }
+    return getDesktopDeviceName();
   });
   ipcMain.handle(
     'set-local-file-preview-roots',

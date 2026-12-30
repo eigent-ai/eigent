@@ -14,6 +14,10 @@
 
 import { proxyFetchGet } from '@/api/http';
 import i18n from '@/i18n';
+import {
+  resolveAutomationHome,
+  resolveAutomationSpaceId,
+} from '@/lib/automationHome';
 import { isGeneratedAutomationSessionName } from '@/lib/automationSessionName';
 import { notifyExecutionError } from '@/lib/notifyError';
 import { withoutTriggerPlaceholderTasks } from '@/lib/projectRuntimeHydration';
@@ -201,7 +205,13 @@ export function useTriggerTaskExecutor() {
           projectId,
           ProjectType.NORMAL,
           historyId,
-          false
+          false,
+          {
+            // Not the Space its history names first: an earlier version could
+            // run it in whichever Space was open.
+            spaceId:
+              (await resolveAutomationSpaceId(task)) || historyProject.space_id,
+          }
         );
 
         return { loaded: true, savedName };
@@ -229,6 +239,19 @@ export function useTriggerTaskExecutor() {
         task.id,
         task.triggerName
       );
+
+      // An execution this app found or asked for itself; the websocket has
+      // already left out the ones that belong to another computer.
+      if (
+        task.needsClaim &&
+        (await resolveAutomationHome(task)).place === 'elsewhere'
+      ) {
+        console.log(
+          '[TriggerTaskExecutor] Left to the computer its Space is on:',
+          task.executionId
+        );
+        return;
+      }
 
       // Show toast when execution starts
       toast.info(
@@ -261,6 +284,10 @@ export function useTriggerTaskExecutor() {
       try {
         const store = projectStoreRef.current;
         let targetProjectId = task.projectId;
+        // The open Space is the last guess: a run started there would work in
+        // the wrong folder.
+        const runSpaceId = async () =>
+          (await resolveAutomationSpaceId(task)) || activeSpaceId || undefined;
         if (targetProjectId)
           await requireLegacyExecution(executionScope(targetProjectId));
 
@@ -275,7 +302,7 @@ export function useTriggerTaskExecutor() {
             undefined,
             undefined,
             false,
-            { spaceId: task.spaceId || activeSpaceId || undefined }
+            { spaceId: await runSpaceId() }
           );
           console.log(
             '[TriggerTaskExecutor] Created new project:',
@@ -312,7 +339,7 @@ export function useTriggerTaskExecutor() {
                 undefined,
                 undefined,
                 false,
-                { spaceId: task.spaceId || activeSpaceId || undefined }
+                { spaceId: await runSpaceId() }
               );
             }
           } else {

@@ -1,9 +1,13 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 const DESKTOP_INSTANCE_ID_FILE = 'desktop-instance-id';
 const VALID_DESKTOP_INSTANCE_ID = /^desk_[A-Za-z0-9_-]{16,128}$/;
+const DEVICE_NAME_MAX = 80;
 
 export function getOrCreateDesktopInstanceId(
   userDataPath: string,
@@ -36,4 +40,30 @@ export function getOrCreateDesktopInstanceId(
     }
     return winner;
   }
+}
+
+/** The name set in macOS Settings, such as "Studio iMac"; empty on failure. */
+async function readMacComputerName(): Promise<string> {
+  try {
+    const { stdout } = await promisify(execFile)(
+      '/usr/sbin/scutil',
+      ['--get', 'ComputerName'],
+      { timeout: 2000 }
+    );
+    return stdout;
+  } catch {
+    return '';
+  }
+}
+
+/** The name people know this computer by, shown on the Spaces it holds. */
+export async function getDesktopDeviceName(
+  platform: string = process.platform,
+  readComputerName: () => Promise<string> = readMacComputerName
+): Promise<string> {
+  const computerName =
+    platform === 'darwin' ? (await readComputerName()).trim() : '';
+  // A Mac's host name is the network form, such as "studio-imac.local".
+  const name = computerName || os.hostname().replace(/\.local$/i, '');
+  return name.trim().slice(0, DEVICE_NAME_MAX);
 }

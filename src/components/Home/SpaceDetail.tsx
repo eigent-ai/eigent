@@ -26,12 +26,14 @@ import ContentHeader, {
   useFocusContentHeading,
 } from '@/components/Layout/ContentHeader';
 import OverviewIconFrame from '@/components/Layout/OverviewIconFrame';
+import { SpaceHomeNotice } from '@/components/SpaceHome/SpaceHomeNotice';
 import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipSimple } from '@/components/ui/tooltip';
 import { useSpaceSwitch } from '@/hooks/useSpaceSwitch';
+import { getSpaceHomeLabel, useSpaceHome } from '@/lib/spaceHome';
 import {
   getSpaceStatusLabel,
   isLegacySpace,
@@ -50,6 +52,7 @@ import {
   HardDrive,
   ListChecks,
   MessageCircle,
+  Monitor,
   Pin,
   PinOff,
   type LucideIcon,
@@ -307,6 +310,7 @@ export default function SpaceDetail({
   const [searchParams] = useSearchParams();
   const data = useSpaceDetailData(spaceId);
   const { space } = data;
+  const spaceHome = useSpaceHome(space);
   const spaceName = space?.name?.trim() || t('layout.spaces-untitled');
   const memoryTarget = resolveSpaceDetailMemoryTarget(
     spaceId,
@@ -372,9 +376,11 @@ export default function SpaceDetail({
     );
   }
 
-  const location = isLocalWorkspaceSpace(space)
-    ? t('layout.files-tab-local')
-    : t('layout.files-tab-remote');
+  const location =
+    getSpaceHomeLabel(spaceHome, t) ??
+    (isLocalWorkspaceSpace(space)
+      ? t('layout.files-tab-local')
+      : t('layout.files-tab-remote'));
   const description = space.description?.trim() || t('layout.no-description');
   const stats: SpaceStatItem[] = [
     {
@@ -401,7 +407,12 @@ export default function SpaceDetail({
       value: getSpaceStatusLabel(space.status, t),
     },
     {
-      icon: isLocalWorkspaceSpace(space) ? HardDrive : Cloud,
+      icon:
+        spaceHome.place === 'elsewhere'
+          ? Monitor
+          : spaceHome.place === 'here' || isLocalWorkspaceSpace(space)
+            ? HardDrive
+            : Cloud,
       label: t('layout.home-list-location'),
       value: location,
     },
@@ -547,10 +558,14 @@ export default function SpaceDetail({
                       </span>
                     </div>
                   </div>
-                  <SpaceQuickComposer
-                    spaceId={spaceId}
-                    readOnly={isLegacySpace(space)}
-                  />
+                  {spaceHome.place === 'elsewhere' ? (
+                    <SpaceHomeNotice space={space} />
+                  ) : (
+                    <SpaceQuickComposer
+                      spaceId={spaceId}
+                      readOnly={isLegacySpace(space)}
+                    />
+                  )}
                 </div>
                 <div
                   data-space-stats-list

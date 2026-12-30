@@ -626,6 +626,8 @@
   "notice-space-folder-home": "Eigent non può lavorare direttamente nella tua cartella home.",
   "notice-space-folder-app-data": "Eigent non può lavorare in una cartella che contiene i propri dati dell’app.",
   "notice-space-folder-description": "Crea uno spazio da una cartella all’interno della tua cartella home, ad esempio Documenti.",
+  "notice-space-folder-missing": "Eigent non trova la cartella di questo spazio su questo computer.",
+  "notice-space-folder-missing-description": "Potrebbe essere stata spostata o eliminata, oppure trovarsi su un altro computer.",
   "model-key-needed": "La chiave di questo modello non è salvata su questo dispositivo. Inseriscila di nuovo in Impostazioni > Modelli.",
   "image-copy": "Copia immagine",
   "image-copied": "Immagine copiata",

@@ -42,6 +42,7 @@ export type ErrorReason =
   | 'thinking-effort'
   | 'space-folder-home'
   | 'space-folder-app-data'
+  | 'space-folder-missing'
   | 'task';
 export interface ErrorContext {
   /** Routing selected for this request, never inferred from provider wording. */
@@ -68,13 +69,16 @@ const copyKeys: Record<ErrorReason, string> = {
   'thinking-effort': 'chat.notice-thinking-effort',
   'space-folder-home': 'chat.notice-space-folder-home',
   'space-folder-app-data': 'chat.notice-space-folder-app-data',
+  'space-folder-missing': 'chat.notice-space-folder-missing',
   task: 'chat.notice-task',
 };
 
 export const errorCopy = (reason: ErrorReason) => i18n.t(copyKeys[reason]);
 /** The Space's folder can't hold Tasks; a new folder Space is the way out. */
 export const isSpaceFolderReason = (reason: ErrorReason) =>
-  reason === 'space-folder-home' || reason === 'space-folder-app-data';
+  reason === 'space-folder-home' ||
+  reason === 'space-folder-app-data' ||
+  reason === 'space-folder-missing';
 export const isUsageReason = (reason: ErrorReason): reason is UsageReason =>
   [
     'credits',
@@ -179,6 +183,7 @@ export function classifyError(
   if (code === 'unsupported_thinking_effort') return 'thinking-effort';
   if (code === 'space_folder_is_home') return 'space-folder-home';
   if (code === 'space_folder_holds_app_data') return 'space-folder-app-data';
+  if (code === 'space_folder_missing') return 'space-folder-missing';
 
   const providerQuota =
     /insufficient_quota|insufficient[_ ]balance|余额不足|额度已用尽|quota.*exceed|credit.*(exhaust|insufficient)|run out of credit/.test(
@@ -267,6 +272,8 @@ export function errorPresentationReason(
         return 'space-folder-home';
       case 'space_folder_holds_app_data':
         return 'space-folder-app-data';
+      case 'space_folder_missing':
+        return 'space-folder-missing';
       case '20':
       case '22':
       case 'budget_exceeded':

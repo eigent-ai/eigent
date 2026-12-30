@@ -319,6 +319,7 @@ interface ElectronAPI {
   ) => Promise<import('@/shared/brainStreamRelay').BrainStreamRelayReadResult>;
   brainStreamRelayCancel?: (streamId: string) => Promise<boolean>;
   getDesktopInstanceId: (legacyRendererId?: string) => Promise<string>;
+  getDesktopDeviceName?: () => Promise<string>;
   restartBackend: () => Promise<{ success: boolean; error?: string }>;
   onInstallDependenciesStart: (callback: () => void) => void;
   onInstallDependenciesLog: (

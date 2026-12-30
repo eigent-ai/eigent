@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { isSpaceElsewhere } from '@/lib/spaceHome';
 import {
   createScratchWorkspaceForSpace,
   fetchWorkspaceCurrent,
@@ -94,6 +95,8 @@ export async function ensureScratchSpaceWorkspaceBinding({
 }: EnsureScratchSpaceWorkspaceBindingInput): Promise<string | null> {
   if (!space || space.sourceType !== 'blank') return space?.rootPath ?? null;
   if (space.rootPath) return space.rootPath;
+  // Its files are on another computer; an empty folder here would hide that.
+  if (isSpaceElsewhere(space)) return null;
   if (!email) return null;
 
   const key = bindingKey(email, userId, space.id);

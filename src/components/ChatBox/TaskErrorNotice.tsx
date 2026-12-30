@@ -100,7 +100,11 @@ export function TaskErrorNotice({
           )}
           {spaceFolder && (
             <DsText role="base">
-              {t('chat.notice-space-folder-description')}
+              {t(
+                reason === 'space-folder-missing'
+                  ? 'chat.notice-space-folder-missing-description'
+                  : 'chat.notice-space-folder-description'
+              )}
             </DsText>
           )}
           {usage && (
