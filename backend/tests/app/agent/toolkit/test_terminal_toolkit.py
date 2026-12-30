@@ -29,6 +29,7 @@ from app.agent.toolkit.terminal_toolkit import (
     BaseTerminalToolkit,
     TerminalToolkit,
     _isolated_local_command,
+    _original_isolated_local_command,
     _restore_isolated_commands_for_log,
 )
 from app.service.task import TaskLock, task_locks
@@ -263,6 +264,25 @@ class TestTerminalToolkit:
         )
 
         assert restored == f"--- Starting ---\n> {command}\nok\n"
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            'python -c "import sys; print(sys.prefix)"',
+            "python3 - <<'PY'\nprint('hi')\nPY",
+        ],
+    )
+    def test_venv_activation_is_removed_with_the_bootstrap(self, command):
+        # CAMEL puts the Task venv's activation in front of what it runs.
+        activate = "/Users/me/.eigent/task/.venv/bin/activate"
+        launched = f'. "{activate}" && {_isolated_local_command(command)}'
+
+        restored = _restore_isolated_commands_for_log(
+            f"--- Starting ---\n> {launched}\nok\n"
+        )
+
+        assert restored == f"--- Starting ---\n> {command}\nok\n"
+        assert _original_isolated_local_command(launched) == command
 
     @pytest.mark.skipif(os.name == "nt", reason="POSIX process groups only")
     def test_process_group_force_kill_reaps_direct_child(self, monkeypatch):

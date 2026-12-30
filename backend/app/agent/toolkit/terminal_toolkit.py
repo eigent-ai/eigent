@@ -137,6 +137,9 @@ _SHELL_QUOTED_WORD = r"""'[^']*'(?:"'"'[^']*')*"""
 _COMMAND_ECHO_PATTERN = re.compile(
     r"(?:--- Starting non-blocking session at [^\n]* ---\n)?> "
 )
+# CAMEL activates the Task's venv in front of every local command, so the
+# launcher follows `. "<venv>/bin/activate" && ` in the echo.
+_VENV_ACTIVATION_PREFIX = r'\. (?:"[^"\n]*"|' + _SHELL_QUOTED_WORD + r") && "
 _LOCAL_PROCESS_GROUP_GRACE_SECONDS = 0.35
 _WORKSPACE_LEASE_RETRY_INTERVAL_SECONDS = 0.1
 _WORKSPACE_LEASE_WAIT_MAX_SECONDS = 5.0
@@ -568,6 +571,9 @@ def _original_isolated_local_command(command: str) -> str | None:
         argv = shlex.split(command)
     except ValueError:
         return None
+    # A background session's history keeps CAMEL's venv activation too.
+    if len(argv) > 3 and argv[0] == "." and argv[2] == "&&":
+        argv = argv[3:]
     if (
         argv[:4]
         != [
@@ -591,7 +597,8 @@ def _restore_isolated_commands_for_log(content: str) -> str:
     # of parsing the echo line by line.
     bootstrap = re.escape(_isolated_local_command("").removesuffix("''"))
     return re.sub(
-        rf"^> {bootstrap}(?P<command>{_SHELL_QUOTED_WORD}|[^\s'\"]+)(?=\s|$)",
+        rf"^> (?:{_VENV_ACTIVATION_PREFIX})?{bootstrap}"
+        rf"(?P<command>{_SHELL_QUOTED_WORD}|[^\s'\"]+)(?=\s|$)",
         lambda match: "> " + shlex.split(match["command"])[0],
         content,
         flags=re.MULTILINE,
