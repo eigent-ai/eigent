@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { AboutSettings } from '@/components/Settings/SettingsOverview';
+import { UPDATE_NOTICE_MS } from '@/hooks/useDesktopUpdater';
 import { HostProvider } from '@/host';
 import {
   resetDesktopUpdateStore,
@@ -29,11 +30,14 @@ describe('Settings Overview updater', () => {
     on: vi.fn(),
     off: vi.fn(),
   };
-  const renderAbout = (withIpc = true) =>
+  const renderAbout = (
+    withIpc = true,
+    electronAPI: Record<string, unknown> = {}
+  ) =>
     render(
       <HostProvider
         host={{
-          electronAPI: withIpc ? {} : null,
+          electronAPI: withIpc ? electronAPI : null,
           ipcRenderer: withIpc ? ipcRenderer : null,
         }}
       >
@@ -84,6 +88,25 @@ describe('Settings Overview updater', () => {
     renderAbout();
     fireEvent.click(screen.getByRole('button', { name: 'Launch new version' }));
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('quit-and-install');
+  });
+
+  it('shows the notice first on macOS', () => {
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        useDesktopUpdateStore.getState().setDownloaded();
+      });
+      renderAbout(true, { getPlatform: () => 'darwin' });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Launch new version' })
+      );
+      expect(useDesktopUpdateStore.getState().phase).toBe('installing');
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(UPDATE_NOTICE_MS);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('falls back to the version action without Electron IPC', () => {

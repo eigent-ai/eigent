@@ -11,5 +11,7 @@
   "install": "Installieren",
   "downloading": "Aktualisierung wird heruntergeladen",
   "launch-new-version": "Neue Version starten",
-  "update-failed-retry": "Aktualisierung fehlgeschlagen — zum Wiederholen klicken"
+  "update-failed-retry": "Aktualisierung fehlgeschlagen — zum Wiederholen klicken",
+  "installing-title": "Eigent wird aktualisiert",
+  "installing-description": "Eigent wird geschlossen und öffnet sich in etwa einer Minute von selbst wieder. Bitte öffnen Sie es bis dahin nicht selbst."
 }

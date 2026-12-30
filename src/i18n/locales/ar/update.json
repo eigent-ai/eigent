@@ -11,5 +11,7 @@
   "install": "تثبيت",
   "downloading": "جارٍ تنزيل التحديث",
   "launch-new-version": "تشغيل الإصدار الجديد",
-  "update-failed-retry": "فشل التحديث — انقر لإعادة المحاولة"
+  "update-failed-retry": "فشل التحديث — انقر لإعادة المحاولة",
+  "installing-title": "جارٍ تحديث Eigent",
+  "installing-description": "سيُغلق Eigent ثم يُعاد فتحه تلقائيًا خلال دقيقة تقريبًا. يُرجى عدم فتحه بنفسك قبل ذلك."
 }

@@ -11,5 +11,7 @@
   "install": "インストール",
   "downloading": "アップデートをダウンロード中",
   "launch-new-version": "新しいバージョンを起動",
-  "update-failed-retry": "アップデートに失敗しました — クリックして再試行"
+  "update-failed-retry": "アップデートに失敗しました — クリックして再試行",
+  "installing-title": "Eigent をアップデート中",
+  "installing-description": "Eigent はいったん終了し、約 1 分後に自動で再び開きます。それまでご自分で開かないでください。"
 }

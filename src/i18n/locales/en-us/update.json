@@ -11,5 +11,7 @@
   "install": "Install",
   "downloading": "Downloading update",
   "launch-new-version": "Launch new version",
-  "update-failed-retry": "Update failed — click to retry"
+  "update-failed-retry": "Update failed — click to retry",
+  "installing-title": "Updating Eigent",
+  "installing-description": "Eigent will close and reopen by itself in about a minute. Please don't open it yourself before then."
 }
