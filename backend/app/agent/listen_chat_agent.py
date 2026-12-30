@@ -17,6 +17,7 @@ import inspect
 import json
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import AsyncExitStack
@@ -71,6 +72,8 @@ from app.run_runtime.tool_checkpoint import (
     dispatch_tool_checkpoint,
     finish_tool_checkpoint,
     prepare_tool_checkpoint,
+    record_tool_timeout,
+    resolve_tool_timeout_seconds,
     tool_checkpoint_scope,
 )
 from app.service.task import (
@@ -1390,6 +1393,11 @@ class ListenChatAgent(ChatAgent):
             )
             await run_owned_thread(dispatch_tool_checkpoint, checkpoint)
             dispatched = True
+            # Resolve after dispatch so human approval latency is never
+            # charged against the configured per-class tool timeout.
+            resolved_tool_timeout = await run_owned_thread(
+                resolve_tool_timeout_seconds, checkpoint
+            )
             # Activation is an execution projection. Do not publish it before
             # the durable permission gate authorizes and dispatches the tool.
             if not has_listen_decorator:
@@ -1411,44 +1419,92 @@ class ListenChatAgent(ChatAgent):
                 tool_checkpoint_scope(checkpoint),
                 step_scope(checkpoint.step_id),
             ):
-                # Try different invocation paths in order of preference
-                if hasattr(tool, "func") and hasattr(tool.func, "async_call"):
-                    # MCP FunctionTool: always use async_call (sync wrapper can timeout)
-                    result = await tool.func.async_call(**args)
 
-                elif hasattr(tool, "async_call") and callable(tool.async_call):
-                    # Case: tool itself has async_call
-                    # Sync tool execution must not block the owner event loop.
-                    # asyncio.to_thread copies the current Context, preserving
-                    # the Run/tool checkpoints needed by child-agent tool
-                    # callbacks while the queue consumer stays responsive.
-                    if hasattr(tool, "is_async") and not tool.is_async:
-                        result = await run_owned_thread(tool, **args)
-                        # Handle case where sync call returns a coroutine
-                        if inspect.isawaitable(result):
-                            result = await result
-                    else:
+                async def invoke_tool_call() -> Any:
+                    # Try different invocation paths in order of preference
+                    if hasattr(tool, "func") and hasattr(
+                        tool.func, "async_call"
+                    ):
+                        # MCP FunctionTool: always use async_call (sync wrapper can timeout)
+                        return await tool.func.async_call(**args)
+
+                    if hasattr(tool, "async_call") and callable(
+                        tool.async_call
+                    ):
+                        # Case: tool itself has async_call
+                        # Sync tool execution must not block the owner event loop.
+                        # asyncio.to_thread copies the current Context, preserving
+                        # the Run/tool checkpoints needed by child-agent tool
+                        # callbacks while the queue consumer stays responsive.
+                        if hasattr(tool, "is_async") and not tool.is_async:
+                            tool_result = await run_owned_thread(tool, **args)
+                            # Handle case where sync call returns a coroutine
+                            if inspect.isawaitable(tool_result):
+                                tool_result = await tool_result
+                            return tool_result
                         # Async tool: use async_call
-                        result = await tool.async_call(**args)
+                        return await tool.async_call(**args)
 
-                elif hasattr(tool, "func") and asyncio.iscoroutinefunction(
-                    tool.func
-                ):
-                    # Case: tool wraps a direct async function
-                    result = await tool.func(**args)
+                    if hasattr(tool, "func") and asyncio.iscoroutinefunction(
+                        tool.func
+                    ):
+                        # Case: tool wraps a direct async function
+                        return await tool.func(**args)
 
-                elif asyncio.iscoroutinefunction(tool):
-                    # Case: tool is itself a coroutine function
-                    result = await tool(**args)
+                    if asyncio.iscoroutinefunction(tool):
+                        # Case: tool is itself a coroutine function
+                        return await tool(**args)
 
-                else:
                     # Fallback sync call. to_thread propagates ContextVars and
                     # prevents a blocking AgentToolkit wait from starving
                     # approvals, timeline events, and child progress updates.
-                    result = await run_owned_thread(tool, **args)
+                    tool_result = await run_owned_thread(tool, **args)
                     # Handle case where synchronous call returns a coroutine
-                    if inspect.isawaitable(result):
-                        result = await result
+                    if inspect.isawaitable(tool_result):
+                        tool_result = await tool_result
+                    return tool_result
+
+                tool_started_at = time.time()
+                if resolved_tool_timeout is None:
+                    result = await invoke_tool_call()
+                else:
+                    timeout_seconds, timeout_policy_version = (
+                        resolved_tool_timeout
+                    )
+                    tool_timeout = ActiveExecutionTimeout(timeout_seconds)
+                    try:
+                        async with tool_timeout:
+                            result = await invoke_tool_call()
+                    except TimeoutError as timeout_error:
+                        # A TimeoutError raised by the tool itself, or an
+                        # outer cancellation, is not this tool timeout.
+                        if not tool_timeout.expired:
+                            raise
+                        execution_error = timeout_error
+                        recorded_status = await run_owned_thread(
+                            record_tool_timeout,
+                            checkpoint,
+                            policy_version=timeout_policy_version,
+                            started_at=tool_started_at,
+                            ended_at=time.time(),
+                        )
+                        result = {
+                            "error": (
+                                f"Error executing async tool "
+                                f"'{func_name}': tool timed out after "
+                                f"{timeout_seconds:g} seconds"
+                            ),
+                            "timeout_scope": "tool_timeout",
+                            "safety_class": checkpoint.safety_class.value,
+                            "status": recorded_status,
+                            "retryable": recorded_status == "timed_out",
+                        }
+                        logger.error(
+                            f"Async tool '{func_name}' timed out after "
+                            f"{timeout_seconds:g} seconds "
+                            f"({recorded_status})",
+                            exc_info=True,
+                        )
 
         except asyncio.CancelledError as error:
             # A quit is not this tool's outcome. Restart recovery closes an
