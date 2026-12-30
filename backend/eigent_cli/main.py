@@ -60,6 +60,10 @@ START_TIMEOUT_SECONDS = 180.0
 # Tries at starting one Task when Eigent does not answer. Each try sends
 # the same request id, so Eigent starts the Task at most once.
 START_TRIES = 3
+# How long to keep asking about a decision while Eigent is up but busy, and
+# the tries when it cannot be reached at all.
+DECISION_WAIT_SECONDS = 180.0
+DECISION_TRIES = 3
 SESSION_MODES = ("single-agent", "workforce")
 DESKTOP_APPROVAL_REQUIRED = (
     "This action needs Desktop approval. If the Task isn't available in "
@@ -241,11 +245,45 @@ def _decide(
     }
     if interaction.get("interaction_type") == "approval":
         body["action_digest"] = interaction.get("action_digest")
-    return client.post(
+    path = (
         f"/runs/{run_id}/interactions/{interaction['interaction_id']}"
-        "/decisions",
-        json=body,
+        "/decisions"
     )
+    try:
+        return client.post(path, json=body)
+    except CliError as exc:
+        if not exc.temporary:
+            raise
+        error = exc
+    click.echo(
+        "Eigent has not answered yet. Checking whether it recorded your "
+        "decision...",
+        err=True,
+    )
+    # Sending the same request again is the check: Eigent answers with the
+    # decision on record, and records this one only if there is none yet.
+    give_up_at = time.monotonic() + DECISION_WAIT_SECONDS
+    failures = 1
+    while time.monotonic() < give_up_at:
+        if not isinstance(error.__cause__, httpx.TimeoutException):
+            failures += 1
+            if failures > DECISION_TRIES:
+                break
+        time.sleep(1.0)
+        try:
+            return client.post(path, json=body)
+        except CliError as exc:
+            if exc.exit_code != EXIT_UNREACHABLE and not exc.temporary:
+                raise
+            error = exc
+            if not exc.temporary:
+                break
+    raise CliError(
+        f"{error.message}\nEigent did not confirm whether it recorded your "
+        f"decision. Run eigent show {run_id}: a request still listed there "
+        "was not decided.",
+        EXIT_UNREACHABLE,
+    ) from error
 
 
 def _report_decision(

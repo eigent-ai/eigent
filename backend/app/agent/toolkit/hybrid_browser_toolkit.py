@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,9 @@ from urllib.parse import urlparse
 
 import websockets
 import websockets.exceptions
+from camel.toolkits.hybrid_browser_toolkit import (
+    ws_wrapper as camel_ws_wrapper,
+)
 from camel.toolkits.hybrid_browser_toolkit.hybrid_browser_toolkit_ts import (
     HybridBrowserToolkit as BaseHybridBrowserToolkit,
 )
@@ -37,6 +41,34 @@ from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit
 
 logger = logging.getLogger("hybrid_browser_toolkit")
+
+_camel_browser_setup = camel_ws_wrapper.check_and_install_dependencies
+_camel_browser_dir = os.path.join(
+    os.path.dirname(camel_ws_wrapper.__file__), "ts"
+)
+_browser_setup_lock = threading.Lock()
+_browser_set_up = threading.Event()
+
+
+async def _set_up_browser_in_a_thread(ts_dir: str) -> tuple[str, str]:
+    """Run CAMEL's browser setup without holding up the event loop.
+
+    CAMEL declares it async but waits for npm in blocking calls. The first
+    one downloads for about a minute, and Eigent answered no request until it
+    was done. A cancelled caller leaves its setup running, so the lock keeps
+    the next one from reading a half-installed folder.
+    """
+
+    def set_up() -> tuple[str, str]:
+        with _browser_setup_lock:
+            commands = asyncio.run(_camel_browser_setup(ts_dir))
+            _browser_set_up.set()
+            return commands
+
+    return await asyncio.to_thread(set_up)
+
+
+camel_ws_wrapper.check_and_install_dependencies = _set_up_browser_in_a_thread
 
 # Navigation locks prevent concurrent visit_page conflicts (ERR_ABORTED) for
 # sessions sharing the same browser/CDP endpoint.
@@ -904,6 +936,11 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         global websocket_connection_pool
 
         await self._open_own_browser_if_needed()
+
+        if not _browser_set_up.is_set():
+            # The first setup can outlast the wait for the bring-up lock
+            # below, so finish it before any session holds that lock.
+            await _set_up_browser_in_a_thread(_camel_browser_dir)
 
         # Get session ID from config or use default
         session_id = self._ws_config.get("session_id", "default")
