@@ -1998,6 +1998,31 @@ describe('ChatBox timeline modes', () => {
     expect(trigger.querySelector('svg')).not.toHaveClass('opacity-0');
   });
 
+  it('keeps Preparing visible while the Workforce planner streams its draft', () => {
+    render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns([
+          {
+            ...base,
+            kind: 'activity',
+            id: 'planner-draft',
+            eventId: 'planner-draft',
+            runSequence: 1,
+            legacyStep: 'decompose_text',
+            activityType: 'work_log',
+            title: 'I will split it.\n\n<tasks>\n<task>Write the list',
+            status: 'running',
+          },
+          runningRunStatus(2),
+        ])}
+      />
+    );
+
+    expect(screen.getByText('Preparing to start tasks')).toBeInTheDocument();
+    expect(screen.queryByText(/I will split it|<task>/)).toBeNull();
+  });
+
   it('highlights only the latest running tool and hands off when it completes', () => {
     const firstTool = normalToolActivity({
       id: 'concurrent-read-start',

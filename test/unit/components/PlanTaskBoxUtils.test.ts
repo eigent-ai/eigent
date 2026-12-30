@@ -24,21 +24,20 @@ describe('parseStreamingTasks', () => {
     });
   });
 
-  it('falls back to raw streaming text before task tags arrive', () => {
+  it('leaves out what the planner writes around the task tags', () => {
     expect(parseStreamingTasks('Thinking through the subtasks')).toEqual({
-      tasks: ['Thinking through the subtasks'],
-      isStreaming: true,
-    });
-  });
-
-  it('does not display internal streaming chunk objects as raw text', () => {
-    expect(
-      parseStreamingTasks(
-        "msgs=[BaseMessage(role_name='System', meta_dict={}, reasoning_content='We')] stream_accumulate_mode='accumulate'"
-      )
-    ).toEqual({
       tasks: [],
       isStreaming: false,
+    });
+    expect(
+      parseStreamingTasks('Two workers fit.\n\n<tasks>\n<task>First task')
+    ).toEqual({ tasks: ['First task'], isStreaming: true });
+  });
+
+  it('does not show a closing tag that is still arriving', () => {
+    expect(parseStreamingTasks('<task>First task</ta')).toEqual({
+      tasks: ['First task'],
+      isStreaming: true,
     });
   });
 });
