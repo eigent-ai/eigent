@@ -96,7 +96,6 @@ described above.
 | Part                          | Setting                             | Default | Built in             |
 | ----------------------------- | ----------------------------------- | ------- | -------------------- |
 | Sandbox for a Session's tools | `EIGENT_SANDBOX_PROVIDER`           | `local` | `local`, `container` |
-| Channel adapters (a list)     | `EIGENT_CHANNEL_ADAPTERS`           | none    | none                 |
 | Backup of the run records     | `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`  | `none`               |
 
 - **Adding a provider.** Put it in a module of its own that defines
@@ -111,8 +110,6 @@ described above.
 - **A wrong setting stops the Brain at start.** An unknown provider name, or a
   module that cannot be loaded, is an error that names the setting. The Brain
   never falls back to the default without saying so.
-- Channel adapters are only registered and checked here. The Brain does not
-  start them yet.
 
 ### Run a Session's commands in a container
 
@@ -235,7 +232,6 @@ curl http://localhost:5001/health
 | `EIGENT_DEPLOYMENT_TYPE`            | (detected: container)               | See the table at the top of this file                               |
 | `EIGENT_PROVIDER_MODULES`           | -                                   | Extra provider modules; see [Replaceable parts](#replaceable-parts) |
 | `EIGENT_SANDBOX_PROVIDER`           | `local`                             | See [Replaceable parts](#replaceable-parts)                         |
-| `EIGENT_CHANNEL_ADAPTERS`           | -                                   | See [Replaceable parts](#replaceable-parts)                         |
 | `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`                              | See [Back up the run records](#back-up-the-run-records)             |
 
 ### Command-line client (`eigent`)

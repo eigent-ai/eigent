@@ -19,7 +19,6 @@ import pytest
 
 from app.hands.local_sandbox import LocalSandboxProvider
 from app.provider_registry import (
-    CHANNEL_ADAPTER,
     PROVIDER_MODULES_SETTING,
     RUN_RECORD_BACKUP,
     SANDBOX,
@@ -39,39 +38,6 @@ SANDBOX_MODULE = """
 
     def register_providers(registry):
         registry.register("sandbox", "from-new-file", NewFileSandbox)
-"""
-
-CHANNEL_MODULE = """
-    from app.channels.interface import IChannelAdapter
-
-
-    class _Adapter(IChannelAdapter):
-        channel_type = ""
-
-        async def start(self):
-            return None
-
-        async def stop(self):
-            return None
-
-        async def send_message(self, session_id, content):
-            return None
-
-        def get_channel_type(self):
-            return self.channel_type
-
-
-    class FirstAdapter(_Adapter):
-        channel_type = "first"
-
-
-    class SecondAdapter(_Adapter):
-        channel_type = "second"
-
-
-    def register_providers(registry):
-        registry.register("channel_adapter", "first", FirstAdapter)
-        registry.register("channel_adapter", "second", SecondAdapter)
 """
 
 
@@ -102,13 +68,11 @@ def test_defaults_keep_the_built_in_providers():
     registry = _registry()
 
     assert registry.check() == {
-        "sandbox": ("local",),
-        "channel_adapter": (),
-        "run_record_backup": ("none",),
+        "sandbox": "local",
+        "run_record_backup": "none",
     }
     assert not registry.is_configured(SANDBOX)
     assert registry.names(SANDBOX) == ("container", "local")
-    assert registry.get_all(CHANNEL_ADAPTER) == ()
 
 
 def test_the_default_provider_is_built_once_and_shared():
@@ -124,7 +88,7 @@ def test_a_setting_selects_a_built_in_provider():
     registry = _registry(EIGENT_SANDBOX_PROVIDER=" Container ")
 
     assert registry.is_configured(SANDBOX)
-    assert registry.selected(SANDBOX) == ("container",)
+    assert registry.selected(SANDBOX) == "container"
 
 
 def test_a_provider_in_a_new_file_is_used_without_editing_an_existing_one(
@@ -145,23 +109,6 @@ def test_a_provider_in_a_new_file_is_used_without_editing_an_existing_one(
     assert registry.names(SANDBOX) == ("container", "from-new-file", "local")
 
 
-def test_several_channel_adapters_are_selected_in_order(new_module):
-    module = new_module("eigent_test_new_file_channels", CHANNEL_MODULE)
-    registry = _registry(
-        EIGENT_PROVIDER_MODULES=module,
-        EIGENT_CHANNEL_ADAPTERS="second, first, second",
-    )
-
-    adapters = registry.get_all(CHANNEL_ADAPTER)
-
-    assert [adapter.get_channel_type() for adapter in adapters] == [
-        "second",
-        "first",
-    ]
-    with pytest.raises(ProviderConfigError, match="get_all"):
-        registry.get(CHANNEL_ADAPTER)
-
-
 def test_an_unknown_provider_name_is_refused_instead_of_defaulted():
     registry = _registry(EIGENT_SANDBOX_PROVIDER="objects")
 
@@ -179,7 +126,7 @@ def test_an_unknown_provider_name_is_refused_instead_of_defaulted():
 def test_one_provider_kinds_refuse_a_list():
     registry = _registry(EIGENT_SANDBOX_PROVIDER="local,container")
 
-    with pytest.raises(ProviderConfigError, match="one provider name"):
+    with pytest.raises(ProviderConfigError, match="local,container"):
         registry.selected(SANDBOX)
 
 
@@ -244,8 +191,8 @@ def test_settings_are_read_once_at_load():
     environment["EIGENT_SANDBOX_PROVIDER"] = "local"
     environment["EIGENT_RUN_RECORD_BACKUP_PROVIDER"] = "anything"
 
-    assert registry.selected(SANDBOX) == ("container",)
-    assert registry.selected(RUN_RECORD_BACKUP) == ("none",)
+    assert registry.selected(SANDBOX) == "container"
+    assert registry.selected(RUN_RECORD_BACKUP) == "none"
 
 
 def test_settings_are_handed_out_by_kind():
@@ -269,9 +216,8 @@ def test_start_up_loads_and_reports_the_selection(monkeypatch):
     monkeypatch.setattr(registry_module, "_registry", _registry())
 
     assert load_providers() == {
-        "sandbox": ("local",),
-        "channel_adapter": (),
-        "run_record_backup": ("none",),
+        "sandbox": "local",
+        "run_record_backup": "none",
     }
 
 

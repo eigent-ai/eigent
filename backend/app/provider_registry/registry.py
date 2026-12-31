@@ -66,12 +66,11 @@ class ProviderKind:
     interface: str
     """``module:Class`` every provider of this kind must implement."""
     setting: str
-    """Names the provider to use; a comma-separated list if ``multiple``."""
+    """Names the provider to use."""
     settings_prefix: str
     """Settings that start with this belong to the kind's providers."""
-    default: str | None = None
-    """Used when the setting is empty. None means no provider."""
-    multiple: bool = False
+    default: str
+    """Used when the setting is empty."""
 
 
 SANDBOX = ProviderKind(
@@ -81,14 +80,6 @@ SANDBOX = ProviderKind(
     settings_prefix="EIGENT_SANDBOX_",
     default="local",
 )
-CHANNEL_ADAPTER = ProviderKind(
-    name="channel_adapter",
-    interface="app.channels.interface:IChannelAdapter",
-    setting="EIGENT_CHANNEL_ADAPTERS",
-    settings_prefix="EIGENT_CHANNEL_",
-    multiple=True,
-)
-
 RUN_RECORD_BACKUP = ProviderKind(
     name="run_record_backup",
     interface="app.run_journal.backup:IRunRecordBackup",
@@ -99,7 +90,6 @@ RUN_RECORD_BACKUP = ProviderKind(
 
 PROVIDER_KINDS: tuple[ProviderKind, ...] = (
     SANDBOX,
-    CHANNEL_ADAPTER,
     RUN_RECORD_BACKUP,
 )
 
@@ -268,29 +258,22 @@ class ProviderRegistry:
         with self._lock:
             return tuple(sorted(self._factories[resolved.name]))
 
-    def selected(self, kind: ProviderKind | str) -> tuple[str, ...]:
-        """The provider names the settings choose, checked against the registry."""
+    def selected(self, kind: ProviderKind | str) -> str:
+        """The provider name the setting chooses, checked against the registry."""
 
         resolved = self.kind(kind)
         raw = self.settings(resolved).get(resolved.setting, "")
-        chosen = tuple(name.lower() for name in _split(raw))
-        if not resolved.multiple and len(chosen) > 1:
-            raise ProviderConfigError(
-                f"{resolved.setting} takes one provider name, got {raw!r}"
-            )
-        if not chosen and resolved.default is not None:
-            chosen = (resolved.default,)
+        name = raw.strip().lower() or resolved.default
         registered = self.names(resolved)
-        for name in chosen:
-            if name not in registered:
-                raise ProviderConfigError(
-                    f"{resolved.setting} names {name!r}, which is not a "
-                    f"registered {resolved.name} provider. Registered: "
-                    f"{', '.join(registered) or 'none'}. A provider in "
-                    f"another module must be listed in "
-                    f"{PROVIDER_MODULES_SETTING}."
-                )
-        return tuple(dict.fromkeys(chosen))
+        if name not in registered:
+            raise ProviderConfigError(
+                f"{resolved.setting} names {name!r}, which is not a "
+                f"registered {resolved.name} provider. Registered: "
+                f"{', '.join(registered) or 'none'}. A provider in "
+                f"another module must be listed in "
+                f"{PROVIDER_MODULES_SETTING}."
+            )
+        return name
 
     def create(
         self,
@@ -302,13 +285,7 @@ class ProviderRegistry:
 
         resolved = self.kind(kind)
         if name is None:
-            chosen = self.selected(resolved)
-            if len(chosen) != 1:
-                raise ProviderConfigError(
-                    f"{resolved.setting} selects {len(chosen)} "
-                    f"{resolved.name} providers; name the one to build"
-                )
-            name = chosen[0]
+            name = self.selected(resolved)
         self.load()
         with self._lock:
             factory = self._factories[resolved.name].get(name)
@@ -325,31 +302,17 @@ class ProviderRegistry:
             )
         return provider
 
-    def get(self, kind: ProviderKind | str) -> Any | None:
-        """The selected provider, built once and shared. None if none."""
+    def get(self, kind: ProviderKind | str) -> Any:
+        """The selected provider, built once and shared."""
 
         resolved = self.kind(kind)
-        if resolved.multiple:
-            raise ProviderConfigError(
-                f"{resolved.name} can have several providers; use get_all()"
-            )
-        providers = self.get_all(resolved)
-        return providers[0] if providers else None
+        key = (resolved.name, self.selected(resolved))
+        with self._lock:
+            if key not in self._instances:
+                self._instances[key] = self.create(*key)
+            return self._instances[key]
 
-    def get_all(self, kind: ProviderKind | str) -> tuple[Any, ...]:
-        """Every selected provider of the kind, built once and shared."""
-
-        resolved = self.kind(kind)
-        providers = []
-        for name in self.selected(resolved):
-            with self._lock:
-                key = (resolved.name, name)
-                if key not in self._instances:
-                    self._instances[key] = self.create(resolved, name)
-                providers.append(self._instances[key])
-        return tuple(providers)
-
-    def check(self) -> dict[str, tuple[str, ...]]:
+    def check(self) -> dict[str, str]:
         """Validate every setting; return the selection of each kind."""
 
         return {
@@ -375,7 +338,7 @@ def get_provider_registry() -> ProviderRegistry:
     return _registry
 
 
-def load_providers() -> dict[str, tuple[str, ...]]:
+def load_providers() -> dict[str, str]:
     """Load and validate the Brain's providers; called once at start."""
 
     registry = get_provider_registry()
@@ -383,9 +346,6 @@ def load_providers() -> dict[str, tuple[str, ...]]:
     selection = registry.check()
     logger.info(
         "Providers selected: %s",
-        ", ".join(
-            f"{kind}={'+'.join(names) or 'none'}"
-            for kind, names in selection.items()
-        ),
+        ", ".join(f"{kind}={name}" for kind, name in selection.items()),
     )
     return selection

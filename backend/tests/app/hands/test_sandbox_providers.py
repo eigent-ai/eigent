@@ -629,7 +629,7 @@ def test_a_sandbox_provider_is_a_hands_cluster():
 
 def test_local_is_the_default_and_the_setting_selects_container():
     default = ProviderRegistry(environment=lambda: {})
-    assert default.selected(SANDBOX) == ("local",)
+    assert default.selected(SANDBOX) == "local"
     assert isinstance(default.get(SANDBOX), LocalSandboxProvider)
 
     registry = ProviderRegistry(
@@ -638,7 +638,7 @@ def test_local_is_the_default_and_the_setting_selects_container():
             "EIGENT_SANDBOX_CONTAINER_IMAGE": "example/tools:3",
         }
     )
-    assert registry.selected(SANDBOX) == ("container",)
+    assert registry.selected(SANDBOX) == "container"
     provider = registry.create(
         SANDBOX, "container", host_os="posix", runner=FakeRunner()
     )

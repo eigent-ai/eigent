@@ -14,7 +14,6 @@
 
 from app.provider_registry.registry import (
     BUILTIN_PROVIDER_MODULES,
-    CHANNEL_ADAPTER,
     PROVIDER_KINDS,
     PROVIDER_MODULES_SETTING,
     RUN_RECORD_BACKUP,
@@ -28,7 +27,6 @@ from app.provider_registry.registry import (
 
 __all__ = [
     "BUILTIN_PROVIDER_MODULES",
-    "CHANNEL_ADAPTER",
     "PROVIDER_KINDS",
     "PROVIDER_MODULES_SETTING",
     "RUN_RECORD_BACKUP",
