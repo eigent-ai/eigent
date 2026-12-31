@@ -21,6 +21,7 @@ the commands it would give a container runtime, not a real container.
 import asyncio
 import os
 import shlex
+import time
 
 import pytest
 
@@ -81,6 +82,7 @@ def _provider(runner: FakeRunner, **options) -> ContainerSandboxProvider:
         "runner": runner,
         "host_os": "posix",
         "folder_exists": lambda _folder: True,
+        "brain_user": lambda: None,
     }
     values.update(options)
     return ContainerSandboxProvider(**values)
@@ -348,6 +350,34 @@ def test_container_settings_come_from_the_environment_names():
     assert provider.network == NETWORK_NONE
 
 
+def test_files_made_in_the_container_belong_to_the_brains_user():
+    def user_options(runner, **options):
+        _provider(runner, **options).create(_spec("/srv/space"))
+        (run,) = runner.commands("run")
+        return run[run.index("--user") : -6] if "--user" in run else []
+
+    mapped = {"brain_user": lambda: "1000:1000"}
+    options = user_options(FakeRunner(), **mapped)
+    assert options[:4] == ["--user", "1000:1000", "--env", "HOME=/tmp"]
+
+    # A rootless runtime maps the container's root to the Brain's user.
+    rootless = FakeRunner()
+    rootless.output["info"] = b"[name=seccomp,profile=builtin name=rootless]"
+    assert user_options(rootless, **mapped) == []
+    podman = FakeRunner()
+    podman.binary = "/usr/bin/podman"
+    assert user_options(podman, **mapped) == []
+    assert podman.commands("info") == []
+
+    # A Brain that runs as root, or on macOS, needs no user.
+    assert user_options(FakeRunner()) == []
+
+    chosen = user_options(FakeRunner(), user="root", **mapped)
+    assert chosen[:2] == ["--user", "root"]
+    with pytest.raises(SandboxError, match="EIGENT_SANDBOX_CONTAINER_USER"):
+        _provider(FakeRunner(), user="root --privileged")
+
+
 # -- container: use -------------------------------------------------------
 
 
@@ -502,6 +532,36 @@ def test_container_is_kept_for_the_sessions_next_task_until_idle():
     assert ["rm", "--force", sandbox.container] in runner.calls
     assert provider.status()["sandboxes"] == 1
     other.close()
+
+
+def test_an_idle_container_is_removed_when_no_other_task_runs():
+    runner = FakeRunner()
+    provider = _provider(runner, idle_seconds=0.05)
+    provider.create(_spec("/srv/space")).close()
+    assert provider.status()["sandboxes"] == 1
+
+    give_up_at = time.monotonic() + 5
+    while provider.status()["sandboxes"] and time.monotonic() < give_up_at:
+        time.sleep(0.02)
+
+    assert provider.status()["sandboxes"] == 0
+
+
+def test_containers_this_brain_left_behind_are_removed_at_first_use():
+    runner = FakeRunner()
+    runner.output["ps"] = b"left-1\nleft-2\n"
+    provider = _provider(runner, owner="brain-a")
+
+    provider.create(_spec("/srv/space"))
+    provider.create(_spec("/srv/space", session_id="session-2"))
+
+    # Only containers with this Brain's label are looked for, and only once.
+    (listed,) = runner.commands("ps")
+    assert listed[-1] == "label=eigent.sandbox.brain=brain-a"
+    removed = [call[2] for call in runner.commands("rm")]
+    assert removed[:2] == ["left-1", "left-2"]
+    for run in runner.commands("run"):
+        assert "eigent.sandbox.brain=brain-a" in run
 
 
 def test_every_container_is_removed_when_the_brain_stops():

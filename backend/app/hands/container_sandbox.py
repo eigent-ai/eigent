@@ -32,6 +32,7 @@ import posixpath
 import re
 import shlex
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -60,6 +61,7 @@ RUNTIME_SETTING = "EIGENT_SANDBOX_CONTAINER_RUNTIME"
 SHELL_SETTING = "EIGENT_SANDBOX_CONTAINER_SHELL"
 NETWORK_SETTING = "EIGENT_SANDBOX_CONTAINER_NETWORK"
 IDLE_SETTING = "EIGENT_SANDBOX_CONTAINER_IDLE_SECONDS"
+USER_SETTING = "EIGENT_SANDBOX_CONTAINER_USER"
 
 COMMAND_TAG_VARIABLE = "EIGENT_SANDBOX_COMMAND"
 
@@ -70,6 +72,10 @@ _RUN_TIMEOUT_SECONDS = 120.0
 
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _TAG = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_USER = re.compile(
+    r"[A-Za-z0-9_][A-Za-z0-9_.-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?"
+)
+_OWNER_LABEL = "eigent.sandbox.brain"
 
 # Ends every process that inherited the tag, with tools any image has.
 _STOP_SCRIPT = (
@@ -144,6 +150,19 @@ class _Mount:
     source: str
     target: str
     read_only: bool
+
+
+def _brain_user() -> str | None:
+    """The Brain's own user, where files made in a container keep its owner.
+
+    On Linux a bind mount shows a container's user ids as they are, so files
+    that a container makes as root belong to root on this machine too. Docker
+    on macOS gives them to the person who runs it.
+    """
+
+    if not sys.platform.startswith("linux") or os.getuid() == 0:
+        return None
+    return f"{os.getuid()}:{os.getgid()}"
 
 
 def _error_text(result: ContainerRunResult) -> str:
@@ -396,6 +415,15 @@ class ContainerFileAccess(IFileAccess):
         return path_or_id
 
 
+def _this_brain() -> str:
+    """One Brain owns a run journal, so its path tells two Brains apart."""
+
+    from app.run_journal.runtime import configured_run_journal_path
+
+    path = str(configured_run_journal_path().absolute())
+    return hashlib.sha256(path.encode()).hexdigest()[:12]
+
+
 class ContainerSandboxProvider(ISandboxProvider):
     name = "container"
 
@@ -408,7 +436,10 @@ class ContainerSandboxProvider(ISandboxProvider):
         shell: str = "sh",
         network: str = NETWORK_DEFAULT,
         idle_seconds: float = _DEFAULT_IDLE_SECONDS,
+        user: str = "",
+        owner: str | None = None,
         host_os: str = os.name,
+        brain_user: Callable[[], str | None] = _brain_user,
         folder_exists: Callable[[str], bool] = os.path.isdir,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -428,11 +459,23 @@ class ContainerSandboxProvider(ISandboxProvider):
             )
         if idle_seconds < 0:
             raise SandboxError(f"{IDLE_SETTING} must not be negative")
+        if user.strip() and not _USER.fullmatch(user.strip()):
+            raise SandboxError(
+                f"{USER_SETTING} must be a user or user:group, got {user!r}"
+            )
         self.image = image.strip()
         self.runner = runner or CliContainerRunner(runtime.strip() or "docker")
         self.shell = shell.strip() or "sh"
         self.network = network
         self._idle_seconds = idle_seconds
+        self._idle_timer: threading.Timer | None = None
+        self._user = user.strip()
+        self._user_options: tuple[str, ...] | None = None
+        self._brain_user = brain_user
+        # Marks this Brain's containers, so that it can tell the ones it left
+        # behind from those of another Brain on the same machine.
+        self._owner = owner
+        self._leftovers_removed = owner is None
         self._folder_exists = folder_exists
         self._clock = clock
         self._lock = threading.RLock()
@@ -460,6 +503,8 @@ class ContainerSandboxProvider(ISandboxProvider):
                 or NETWORK_DEFAULT
             ),
             "idle_seconds": idle_seconds,
+            "user": settings.get(USER_SETTING, ""),
+            "owner": _this_brain(),
         }
         values.update(options)
         return cls(**values)
@@ -480,6 +525,7 @@ class ContainerSandboxProvider(ISandboxProvider):
         )
         mounts = self._mounts(spec)
         with self._lock:
+            self._remove_leftovers()
             self._remove_idle()
             for sandbox in list(self._sandboxes.get(spec.session_id, ())):
                 if sandbox.network != network or not set(mounts) <= set(
@@ -559,6 +605,9 @@ class ContainerSandboxProvider(ISandboxProvider):
             "--label",
             f"eigent.sandbox.session={session}",
         ]
+        if self._owner is not None:
+            argv += ["--label", f"{_OWNER_LABEL}={self._owner}"]
+        argv += self._container_user()
         if network == NETWORK_NONE:
             argv += ["--network", "none"]
         for mount in mounts:
@@ -585,6 +634,35 @@ class ContainerSandboxProvider(ISandboxProvider):
             extra={"container": container, "folders": len(mounts)},
         )
         return sandbox
+
+    def _container_user(self) -> tuple[str, ...]:
+        """The options that set who runs commands in the container."""
+
+        if self._user:
+            return ("--user", self._user)
+        if self._user_options is None:
+            user = self._brain_user()
+            # Without root on this machine a runtime already maps the
+            # container's root to the Brain's own user.
+            if user is None or self._runtime_is_rootless():
+                self._user_options = ()
+            else:
+                # The image has no home folder for this user.
+                self._user_options = ("--user", user, "--env", "HOME=/tmp")
+        return self._user_options
+
+    def _runtime_is_rootless(self) -> bool:
+        if "podman" in os.path.basename(self.runner.binary):
+            return True
+        result = self.runner.run(
+            ["info", "--format", "{{.SecurityOptions}}"],
+            timeout=_CONTROL_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise SandboxError(
+                "The container runtime did not answer: " + _error_text(result)
+            )
+        return b"name=rootless" in result.stdout
 
     def _is_running(self, sandbox: ContainerSandbox) -> bool:
         try:
@@ -615,6 +693,30 @@ class ContainerSandboxProvider(ISandboxProvider):
                 extra={"container": container},
             )
 
+    def _remove_leftovers(self) -> None:
+        """Remove what this Brain left running when it did not stop cleanly."""
+
+        if self._leftovers_removed:
+            return
+        self._leftovers_removed = True
+        try:
+            result = self.runner.run(
+                [
+                    "ps",
+                    "--all",
+                    "--quiet",
+                    "--filter",
+                    f"label={_OWNER_LABEL}={self._owner}",
+                ],
+                timeout=_CONTROL_TIMEOUT_SECONDS,
+            )
+        except SandboxError as error:
+            logger.warning("Could not list leftover sandboxes: %s", error)
+            return
+        if result.returncode == 0:
+            for container in result.stdout.decode().split():
+                self._remove(container)
+
     def _forget(self, sandbox: ContainerSandbox) -> None:
         remaining = [
             other
@@ -637,6 +739,30 @@ class ContainerSandboxProvider(ISandboxProvider):
                 ):
                     self._forget(sandbox)
 
+    def _schedule_idle_removal(self) -> None:
+        """Come back for idle containers, also when no other Task runs."""
+
+        waiting = [
+            sandbox.idle_since
+            for sandboxes in self._sandboxes.values()
+            for sandbox in sandboxes
+            if sandbox.users <= 0
+        ]
+        if not waiting or self._idle_timer is not None:
+            return
+        remaining = min(waiting) + self._idle_seconds - self._clock()
+        self._idle_timer = threading.Timer(
+            max(remaining, 0.0) + 0.1, self._idle_removal_due
+        )
+        self._idle_timer.daemon = True
+        self._idle_timer.start()
+
+    def _idle_removal_due(self) -> None:
+        with self._lock:
+            self._idle_timer = None
+            self._remove_idle()
+            self._schedule_idle_removal()
+
     def release_use(self, sandbox: ContainerSandbox) -> None:
         """One user of the sandbox is done; remove it once it has been idle."""
 
@@ -646,6 +772,7 @@ class ContainerSandboxProvider(ISandboxProvider):
             if sandbox.users == 0:
                 sandbox.idle_since = self._clock()
             self._remove_idle()
+            self._schedule_idle_removal()
 
     def destroy(self, session_id: str) -> None:
         with self._lock:
@@ -654,6 +781,9 @@ class ContainerSandboxProvider(ISandboxProvider):
 
     def destroy_all(self) -> None:
         with self._lock:
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
+                self._idle_timer = None
             for session_id in list(self._sandboxes):
                 self.destroy(session_id)
 
