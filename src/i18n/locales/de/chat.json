@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "Willkommen bei Eigent",
+  "attachments-stay-here": "Dateien auf diesem Computer können in diesem Space nicht angehängt werden, weil er auf {{device}} läuft. Entferne sie oder lege sie dort im Ordner des Space ab.",
+  "connected-own-model": "Deine eigenen Modelleinstellungen bleiben auf diesem Computer. {{device}} verwendet das dort eingerichtete Modell.",
+  "connected-eigent-not-ready": "❌ {{device}} antwortet nicht. Prüfe, ob Eigent dort läuft, und versuche es dann erneut.",
   "how-can-i-help-you": "Wie kann ich Ihnen heute helfen?",
   "ask-placeholder": "Fragen Sie Eigent, Ihre Aufgaben zu automatisieren",
   "rich-input-rotate-1": "Marktforschung, Analysen und Berichte automatisieren",

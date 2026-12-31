@@ -1,5 +1,6 @@
 {
   "name": "Name",
+  "action-run-connected-space": "This Space runs on {{device}}. Automations can't run there yet.",
   "description": "Description",
   "trigger-type": "Trigger",
   "create-new": "Create automation",

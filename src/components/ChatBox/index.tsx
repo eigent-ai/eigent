@@ -42,6 +42,7 @@ import {
   isHumanInteractionReadOnly,
 } from '@/lib/approvalPresentation';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import { attachmentsRefusedMessage } from '@/lib/connections/connectedTask';
 import { onRunStreamReopened } from '@/lib/events/durableRunEvents';
 import {
   prepareColdAdmission,
@@ -1312,6 +1313,15 @@ function LegacyChatBox({ accountKey }: { accountKey: string }): JSX.Element {
       (composerAttachments?.length || 0) === 0
     )
       return;
+
+    // Said before anything is sent or queued, so the draft stays.
+    const attachmentsRefused = queuedRequestId
+      ? null
+      : attachmentsRefusedMessage(sessionSpace, composerAttachments, t);
+    if (attachmentsRefused) {
+      notifyError(attachmentsRefused);
+      return;
+    }
 
     const replyingToHuman = Boolean(
       _taskId &&

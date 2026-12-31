@@ -101,6 +101,10 @@ class Chat(BaseModel):
     # request carries no key: the saved key, address and provider settings are
     # read from the desktop app for this run and kept in memory only.
     model_credential: ModelCredentialReference | None = None
+    # The client leaves the model to this Brain: the one it is set up with
+    # (``EIGENT_MODEL_*``). An app on another computer sends this instead of a
+    # model whose key is saved on that computer.
+    use_brain_model: bool = False
     # Names the signed-in account on the user's device. Connector settings
     # saved there are read from the desktop app for this run.
     device_account: str | None = None

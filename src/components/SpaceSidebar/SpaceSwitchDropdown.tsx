@@ -27,6 +27,7 @@ import {
   GitBranch,
   Info,
   Loader2,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
@@ -68,6 +69,8 @@ export interface SpaceSwitchDropdownProps {
   onOpenSpaceSettings?: () => void;
   spaceSettingsShortcut?: string;
   onOpenMemorySettings?: () => void;
+  /** Choose the computer the Space runs on. */
+  onChooseLocation?: () => void;
   /** Pin Space / Unpin Space for the active Space. */
   pinMenu?: SpaceSwitchDropdownPinMenu;
   /** Delete Space; the caller confirms first. */
@@ -92,6 +95,7 @@ export function SpaceSwitchDropdown({
   onOpenSpaceSettings,
   spaceSettingsShortcut,
   onOpenMemorySettings,
+  onChooseLocation,
   pinMenu,
   onDeleteSpace,
   contentAlign = 'start',
@@ -178,6 +182,19 @@ export function SpaceSwitchDropdown({
                 defaultValue: 'Memory settings',
               })}
             </span>
+          </DropdownMenuItem>
+        ) : null}
+
+        {onChooseLocation ? (
+          <DropdownMenuItem
+            className="gap-2"
+            onSelect={() => {
+              setOpen(false);
+              onChooseLocation();
+            }}
+          >
+            <DsIcon icon={Monitor} aria-hidden />
+            <span>{t('layout.space-location-menu')}</span>
           </DropdownMenuItem>
         ) : null}
 

@@ -3,18 +3,23 @@
 The desktop app starts its own Eigent on this computer and talks to it. It can
 also talk to an Eigent that runs somewhere else, for example on a server you
 own. Each Eigent the app can reach is a **connection**: an address and where
-its access token is kept. A Space uses one connection.
+its access token is kept.
 
-With no connection set up, nothing changes: every Space uses the Eigent
-inside the app.
+A Space runs in one place: on one of your computers, or in an Eigent that you
+have a connection to. That place is part of the Space and is saved with it in
+your account, so every device agrees on it. Each device that should run Tasks
+there needs its own connection.
 
-This is a first, experimental step. There is no screen for it yet: you set it
-up in a file, and the [limits](#limits-today) below apply.
+With no connection set up, nothing changes.
+
+This is a first, experimental step. The connections are set up in a file, and
+the [limits](#limits-today) below apply.
 
 ## Set up a connection
 
 1. Start Eigent on the other machine with an access token; see
-   [Network access](../backend/README.md#network-access).
+   [Network access](../backend/README.md#network-access). It has to be a
+   version that states a `brain_id` in `GET /health`.
 2. On this computer, keep that token in an environment variable or in a file
    that only you can read.
 3. Create `~/.eigent/connections.json`:
@@ -27,58 +32,77 @@ up in a file, and the [limits](#limits-today) below apply.
          "id": "office",
          "name": "Office server",
          "url": "https://eigent.example",
-         "tokenEnv": "EIGENT_OFFICE_TOKEN",
-         "spaces": ["SPACE_ID"]
+         "tokenEnv": "EIGENT_OFFICE_TOKEN"
        }
      ]
    }
    ```
 
 4. Restart the app.
+5. Open the menu of a Space on Home and choose **Change computer**. For a Space
+   with a folder, give the full path of the folder on that machine.
 
-| Field         | Meaning                                                                              |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `id`          | A short name of your choice: letters, digits, `.`, `_` and `-`. `local` is taken     |
-| `name`        | Optional. A name for people                                                          |
-| `url`         | The address of that Eigent, `http` or `https`. Use `https` when it is on a network   |
-| `tokenEnv`    | The name of the environment variable that holds the access token                     |
-| `tokenFile`   | Or: a file that holds the access token. `~` is your home folder                      |
-| `spaces`      | The IDs of the Spaces that use this connection. Every other Space uses the app's own |
-| `sendAccount` | Optional, `false` by default. `true` also sends your Eigent sign-in to that Eigent   |
+| Field         | Meaning                                                                            |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `id`          | A short name of your choice: letters, digits, `.`, `_` and `-`. `local` is taken   |
+| `name`        | Optional. A name for people                                                        |
+| `url`         | The address of that Eigent, `http` or `https`. Use `https` when it is on a network |
+| `tokenEnv`    | The name of the environment variable that holds the access token                   |
+| `tokenFile`   | Or: a file that holds the access token. `~` is your home folder                    |
+| `sendAccount` | Optional, `false` by default. `true` also sends your Eigent sign-in to that Eigent |
 
 Give exactly one of `tokenEnv` and `tokenFile`. The token itself never goes
 into this file. An entry with a mistake is left out, and the app's log says
 which one and why.
 
+With an `http` address to another machine, others on the network can read the
+access token, your Tasks and your files. The app warns about it in **Change
+computer** and in its log.
+
 ## What happens
 
-- When you open a Space that uses a connection, the app sends its requests to
-  that address, with that access token. Tasks there run on that machine: its
-  folders, its files, its tools.
-- The app's own Eigent keeps running. Its credential is never sent to another
-  machine, and the other machine's token is never sent to it.
-- A Task keeps running on its machine when you switch to another Space or
-  close the app. When you open its Space again, the timeline continues after
-  the last event you saw.
+- Everything about the Space, its Sessions and its Tasks goes to the Eigent
+  where the Space runs, with that Eigent's access token. Tasks there use that
+  machine's folders, files and tools.
+- Everything else stays with the Eigent inside the app, whichever Space is
+  open: Settings, connectors, Skills, the browser and Remote Control. Its
+  credential is never sent to another machine, and the other machine's token is
+  never sent to it.
+- A Task keeps its timeline, and can ask you for approval, while you look at
+  another Space. It keeps running on its machine when you close the app.
 - If the connection drops, is closed on the way, or goes silent for 45
   seconds, the app opens the event stream again after the last event it
   received.
-- If a Space names a connection that is not in the file any more, its requests
-  fail with a message that says so. They are not sent to another Eigent.
+- When you take a connection out of the file, its Spaces stay where they are.
+  On this computer you can read their Sessions and not run Tasks, until you set
+  up the connection again or move the Space.
+- The app remembers which Eigent answered at an address. If another one answers
+  there, it gets nothing about your Spaces.
 - The app checks that it and that Eigent can work together before it starts a
   Task, and says which one to update when they cannot.
 
+Moving a Space copies no files. A Space with a Task that runs or waits for you
+can't be moved.
+
+## Models
+
+- An Eigent Cloud model works as usual. Starting a Task sends the key for it to
+  that Eigent, as it does for the one inside the app. Only connect to a machine
+  you trust with that key.
+- Your own model keys and sign-ins stay on this computer. That Eigent then uses
+  the model from its own settings, `EIGENT_MODEL_PLATFORM`,
+  `EIGENT_MODEL_TYPE` and the others in the
+  [Brain's settings](../backend/README.md), and the app tells you so.
+
 ## Limits today
 
-- Starting a Task sends the model you chose and its key to that Eigent, as it
-  does for the one inside the app. Only connect to a machine you trust with
-  that key.
-- The folder of such a Space is a folder on that machine. A folder you picked
-  on this computer is not there.
-- Files on the other machine cannot be previewed or downloaded in the app
-  yet, and attachments are read as paths on that machine.
-- Remote Control and the install and restart steps work with the app's own
-  Eigent only.
+- Files on this computer can't be attached in such a Space. Put them in its
+  folder on the other machine.
+- Connectors, tool servers and browsers set up on this computer are not used
+  there. The connectors of your account are used only with `sendAccount`.
+- Remote Control can't send messages to such a Space, and Automations don't run
+  in it.
+- The Memory page lists the memory of this computer's Spaces.
 - A web build has one connection, set when it is built (`VITE_BRAIN_ENDPOINT`
   and `VITE_BRAIN_ACCESS_TOKEN`).
 

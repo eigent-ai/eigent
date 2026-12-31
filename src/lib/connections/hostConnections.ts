@@ -23,7 +23,6 @@
 
 import type { AppHost } from '@/host/types';
 import { registerBrainConnection } from './registry';
-import { setSpaceConnection } from './spaceConnections';
 
 /** Register them; returns the ids that were added. Never throws. */
 export async function loadHostBrainConnections(
@@ -42,18 +41,11 @@ export async function loadHostBrainConnections(
           ...(connection.name ? { name: String(connection.name) } : {}),
           endpoint: String(connection.url),
           sendAccount: connection.sendAccount === true,
+          unencrypted: connection.unencrypted === true,
           getAccessToken: async () =>
             String((await api.getBrainConnectionToken(id)) ?? ''),
         });
         added.push(id);
-        // The Spaces the user listed for this connection use it.
-        for (const spaceId of Array.isArray(connection.spaces)
-          ? connection.spaces
-          : []) {
-          if (typeof spaceId === 'string' && spaceId) {
-            setSpaceConnection(spaceId, id);
-          }
-        }
       } catch (error) {
         console.warn('[connections] A connection was not usable', error);
       }

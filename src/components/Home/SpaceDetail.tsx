@@ -33,7 +33,11 @@ import { DsText } from '@/components/ui/ds-text';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TooltipSimple } from '@/components/ui/tooltip';
 import { useSpaceSwitch } from '@/hooks/useSpaceSwitch';
-import { getSpaceHomeLabel, useSpaceHome } from '@/lib/spaceHome';
+import {
+  getSpaceHomeLabel,
+  isHomeOnAnotherComputer,
+  useSpaceHome,
+} from '@/lib/spaceHome';
 import {
   getSpaceStatusLabel,
   isLegacySpace,
@@ -407,12 +411,11 @@ export default function SpaceDetail({
       value: getSpaceStatusLabel(space.status, t),
     },
     {
-      icon:
-        spaceHome.place === 'elsewhere'
-          ? Monitor
-          : spaceHome.place === 'here' || isLocalWorkspaceSpace(space)
-            ? HardDrive
-            : Cloud,
+      icon: isHomeOnAnotherComputer(spaceHome)
+        ? Monitor
+        : spaceHome.place === 'here' || isLocalWorkspaceSpace(space)
+          ? HardDrive
+          : Cloud,
       label: t('layout.home-list-location'),
       value: location,
     },

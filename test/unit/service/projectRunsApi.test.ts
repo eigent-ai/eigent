@@ -13,11 +13,13 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet, fetchPost } from '@/api/http';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import {
   ACTIVE_DURABLE_RUN_STATUSES,
   cancelProjectRun,
   fetchActiveProjectRuns,
   fetchProjectRuns,
+  fetchRunAttention,
   getResolvedRunModels,
   parseResolvedRunModel,
   projectResolvedRunModels,
@@ -287,5 +289,29 @@ describe('resolved Run models', () => {
     expect(listener).toHaveBeenCalledTimes(2);
     expect(getResolvedRunModels('project-2')).toEqual({});
     unsubscribe();
+  });
+
+  it('adds the Sessions that wait on a connected Eigent, without waiting for it', async () => {
+    const run = (project_id: string) => [{ project_id, state: 'waiting' }];
+    const office = deferred<unknown>();
+    fetchGetMock.mockImplementation((_path, _data, _headers, options) =>
+      options?.connectionId === 'office'
+        ? office.promise
+        : Promise.resolve(run('p-here'))
+    );
+    useSpaceHomeStore.setState({
+      brains: { brain_office: { connectionId: 'office', name: 'Office' } },
+    });
+    const projects = async () =>
+      (await fetchRunAttention()).map((item) => item.projectId);
+
+    expect(await projects()).toEqual(['p-here']);
+    office.resolve(run('p-there'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(await projects()).toEqual(['p-here', 'p-there']);
+
+    // Taken out of the connections: its last answer goes too.
+    useSpaceHomeStore.setState({ brains: {} });
+    expect(await projects()).toEqual(['p-here']);
   });
 });

@@ -15,6 +15,12 @@
 import type { AppHost } from '@/host';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import {
+  brainIdOfConnection,
+  refreshBrainIdentity,
+} from '@/lib/connections/identity';
+import { requireBrainConnection } from '@/lib/connections/registry';
+import type { DesktopDevice } from '@/lib/desktopIdentity';
+import {
   getRecordedSpaceHome,
   loadSpaceHomeDevice,
   resolveSpaceHome,
@@ -31,10 +37,12 @@ import {
 import {
   bindWorkspaceToSpace,
   fetchSpacesUsedHere,
+  fetchWorkspaceCapabilities,
   fetchWorkspaceCurrent,
   unbindWorkspaceFromBrain,
 } from '@/service/workspaceApi';
 import { getAuthStore } from '@/store/authStore';
+import { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
 import { useSpaceStore, type Space } from '@/store/spaceStore';
 
 /** A Task start waits this long for the newest home, then goes on. */
@@ -188,28 +196,34 @@ export async function settleSpaceHomes(
   );
 }
 
-export interface MoveSpaceHomeInput {
+interface PlaceSpaceInput {
   spaceId: string;
-  host: AppHost | null;
+  /** What the Space records as its home. */
+  home: DesktopDevice;
+  /** The Brain at that home. */
+  connectionId: string;
+  /** Finds the folder there for a folder Space; null when there is none. */
+  chooseFolder: () => Promise<string | null>;
 }
 
 /**
- * Makes this computer the home of a Space from another computer. A blank Space
- * starts with a new folder here; a folder Space asks for the folder to use.
- * No files are copied. Resolves false when the folder picker was closed.
+ * Makes another place the home of a Space. A blank Space starts with a new
+ * folder there; a folder Space uses the chosen one, which the Brain there
+ * checks. No files are copied. Resolves false when no folder was chosen.
  */
-export async function moveSpaceHomeHere({
+async function placeSpace({
   spaceId,
-  host,
-}: MoveSpaceHomeInput): Promise<boolean> {
-  const device = await loadSpaceHomeDevice();
+  home,
+  connectionId,
+  chooseFolder,
+}: PlaceSpaceInput): Promise<boolean> {
   const { email, user_id: userId } = getAuthStore();
   const accountKey = currentAccountKey();
-  if (!device || !email) throw new Error('This computer is not available');
+  if (!email) throw new Error('No account is signed in');
 
   const recordHome = () =>
     proxyUpdateSpace(spaceId, {
-      metadata: { [SPACE_HOME_METADATA_KEY]: device },
+      metadata: { [SPACE_HOME_METADATA_KEY]: home },
     });
   const space = await proxyFetchSpace(spaceId);
   if (space.sourceType !== 'folder') {
@@ -217,24 +231,31 @@ export async function moveSpaceHomeHere({
     return true;
   }
 
-  const selection = await host?.electronAPI?.selectFile?.({
-    properties: ['openDirectory'],
-  });
-  const folderPath = selection?.files?.[0]?.filePath;
-  if (!selection?.success || !folderPath) return false;
+  const folderPath = await chooseFolder();
+  if (!folderPath) return false;
 
+  // The Space still names its old home, so each request says which Brain.
+  const there = { connectionId };
   // The Brain checks the folder. It keeps one folder per Space, so an older
-  // one from when this Space was on this computer has to go first.
-  const previous = await fetchWorkspaceCurrent(spaceId, email, userId);
+  // one from when this Space was there before has to go first.
+  const previous = await fetchWorkspaceCurrent(spaceId, email, userId, there);
   const previousRoot = previous.binding?.workspace_root;
   const bind = (path: string) =>
-    bindWorkspaceToSpace({ space_id: spaceId, email, user_id: userId, path });
-  const unbind = () => unbindWorkspaceFromBrain(spaceId, email, userId);
+    bindWorkspaceToSpace(
+      { space_id: spaceId, email, user_id: userId, path },
+      there
+    );
+  const unbind = () => unbindWorkspaceFromBrain(spaceId, email, userId, there);
   let relocated = false;
   try {
     if (previousRoot && previousRoot !== folderPath) await unbind();
-    await bind(folderPath);
-    await proxyRelocateSpace(spaceId, { root_path: folderPath, force: true });
+    const bound = await bind(folderPath);
+    // A path typed for another computer may start with `~`; its Brain answers
+    // with the full one.
+    const root =
+      (connectionId !== LOCAL_CONNECTION_ID && bound.binding?.workspace_root) ||
+      folderPath;
+    await proxyRelocateSpace(spaceId, { root_path: root, force: true });
     relocated = true;
     storeSpace(await recordHome(), accountKey);
     return true;
@@ -259,4 +280,72 @@ export async function moveSpaceHomeHere({
     }
     throw error;
   }
+}
+
+export interface MoveSpaceHomeInput {
+  spaceId: string;
+  host: AppHost | null;
+}
+
+/** Makes this computer the home of a Space that runs somewhere else. */
+export async function moveSpaceHomeHere({
+  spaceId,
+  host,
+}: MoveSpaceHomeInput): Promise<boolean> {
+  const device = await loadSpaceHomeDevice();
+  if (!device) throw new Error('This computer is not available');
+  return placeSpace({
+    spaceId,
+    home: device,
+    connectionId: LOCAL_CONNECTION_ID,
+    chooseFolder: async () => {
+      const selection = await host?.electronAPI?.selectFile?.({
+        properties: ['openDirectory'],
+      });
+      return (selection?.success && selection.files?.[0]?.filePath) || null;
+    },
+  });
+}
+
+/** The Brain of a connection can't be a home: it is off, or too old. */
+export class ConnectedBrainUnavailableError extends Error {
+  constructor(readonly reason: 'offline' | 'no-identity') {
+    super(`The connected Brain can't be used: ${reason}`);
+    this.name = 'ConnectedBrainUnavailableError';
+  }
+}
+
+export interface MoveSpaceToConnectionInput {
+  spaceId: string;
+  connectionId: string;
+  /** For a folder Space: the folder, as a path on that computer. */
+  folderPath?: string;
+}
+
+/** Makes the Eigent behind a connection the home of a Space. */
+export async function moveSpaceToConnection({
+  spaceId,
+  connectionId,
+  folderPath,
+}: MoveSpaceToConnectionInput): Promise<boolean> {
+  // Ask who answers right now; the remembered id may be of another Brain.
+  if (!(await refreshBrainIdentity(connectionId))) {
+    throw new ConnectedBrainUnavailableError('offline');
+  }
+  const connection = requireBrainConnection(connectionId);
+  const brainId = brainIdOfConnection(connectionId);
+  if (!brainId) throw new ConnectedBrainUnavailableError('no-identity');
+  // Its health answer is open to everyone. This one needs the access token.
+  await fetchWorkspaceCapabilities({ connectionId });
+  return placeSpace({
+    spaceId,
+    // `name` is what apps without this connection show.
+    home: {
+      id: brainId,
+      name: connection.name || new URL(connection.endpoint).hostname,
+      platform: '',
+    },
+    connectionId,
+    chooseFolder: async () => folderPath?.trim() || null,
+  });
 }

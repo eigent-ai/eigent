@@ -13,7 +13,9 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet, fetchPost } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import type { DurableRunSummaryInput } from '@/lib/projector/runSummary';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import {
   createControlOperation,
   submitControlOperation,
@@ -239,6 +241,7 @@ export function fetchProjectRuns(
     void request.then(
       (response) => {
         recordResolvedRunModels(projectId, response);
+        rememberRuns(projectId, response);
         entry!.settled = true;
         if (inFlightProjectRuns.get(key) === entry) {
           inFlightProjectRuns.delete(key);
@@ -265,13 +268,20 @@ export function fetchProjectRuns(
   });
 }
 
+/** Later requests name only the Run; note which Session each one is of. */
+function rememberRuns(projectId: string, response: ProjectRunsResponse): void {
+  for (const run of Array.isArray(response?.runs) ? response.runs : []) {
+    if (typeof run?.run_id === 'string') rememberRun(run.run_id, projectId);
+  }
+}
+
 /** Read only canonical Runs that still own live execution state. */
-export function fetchActiveProjectRuns(
+export async function fetchActiveProjectRuns(
   projectId: string,
   signal?: AbortSignal,
   limit = 1
 ): Promise<ProjectRunsResponse> {
-  return fetchGet(
+  const response = (await fetchGet(
     '/runs',
     {
       project_id: projectId,
@@ -280,7 +290,9 @@ export function fetchActiveProjectRuns(
     },
     undefined,
     { signal }
-  ) as Promise<ProjectRunsResponse>;
+  )) as ProjectRunsResponse;
+  rememberRuns(projectId, response);
+  return response;
 }
 
 export type RunAttentionState = 'running' | 'waiting';
@@ -304,13 +316,52 @@ export function parseRunAttention(value: unknown): ProjectRunAttention[] {
   return rows;
 }
 
-/** Every Session with active work across all Spaces, from the local journal. */
+/** The last answer of each Brain on another computer, by connection. */
+const connectedAttention = new Map<string, ProjectRunAttention[]>();
+const connectedAttentionReads = new Set<string>();
+
+/**
+ * Ask the Brains on other computers too, without waiting for them: one that is
+ * slow or off must not hold up the marks of this computer's Sessions. Its last
+ * answer stands until it gives a new one.
+ */
+function readConnectedAttention(signal?: AbortSignal): ProjectRunAttention[] {
+  const connectionIds = Object.values(
+    useSpaceHomeStore.getState().brains ?? {}
+  ).map((brain) => brain.connectionId);
+  for (const connectionId of connectedAttention.keys()) {
+    if (!connectionIds.includes(connectionId)) {
+      connectedAttention.delete(connectionId);
+    }
+  }
+  for (const connectionId of connectionIds) {
+    if (connectedAttentionReads.has(connectionId)) continue;
+    connectedAttentionReads.add(connectionId);
+    void fetchGet('/runs/attention', undefined, undefined, {
+      signal,
+      connectionId,
+    })
+      .then((value) =>
+        connectedAttention.set(connectionId, parseRunAttention(value))
+      )
+      .catch(() => undefined)
+      .finally(() => connectedAttentionReads.delete(connectionId));
+  }
+  return [...connectedAttention.values()].flat();
+}
+
+/**
+ * Every Session with active work across all Spaces, from the journal of each
+ * Brain this app uses.
+ */
 export async function fetchRunAttention(
   signal?: AbortSignal
 ): Promise<ProjectRunAttention[]> {
-  return parseRunAttention(
+  const connected = readConnectedAttention(signal);
+  const local = parseRunAttention(
     await fetchGet('/runs/attention', undefined, undefined, { signal })
   );
+  return [...local, ...connected];
 }
 
 /** Cancel one exact durable Run; callers own stable request-id generation. */

@@ -18,6 +18,7 @@ import { useAuthStore } from '@/store/authStore';
 import { lazy, useEffect, useReducer } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import Layout from '@/components/Layout';
 import { getAppExtensionRoutes } from '@/extensions';
 import { warnAuthClearedForEnvironment } from '@/lib/authEnvironment';
@@ -211,7 +212,11 @@ const AppRoutes = () => {
           </Route>
           {/* Pages a build adds from its own files; none ship here. */}
           {getAppExtensionRoutes().map((route) => (
-            <Route key={route.path} path={route.path} element={route.element} />
+            <Route
+              key={route.path}
+              path={route.path}
+              element={<ErrorBoundary>{route.element}</ErrorBoundary>}
+            />
           ))}
           <Route
             path="/history"

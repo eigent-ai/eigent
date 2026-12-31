@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "Eigentへようこそ",
+  "attachments-stay-here": "このスペースは {{device}} で実行されるため、このコンピューターのファイルは添付できません。ファイルを外すか、そのコンピューターのスペースのフォルダに置いてください。",
+  "connected-own-model": "ご自身のモデル設定はこのコンピューターに残ります。{{device}} はそこで設定されたモデルを使います。",
+  "connected-eigent-not-ready": "❌ {{device}} が応答しません。そこで Eigent が起動しているか確認してから、もう一度お試しください。",
   "how-can-i-help-you": "本日はどのようなご用件でしょうか？",
   "ask-placeholder": "本日は何を達成したいですか？",
   "rich-input-rotate-1": "市場調査、分析、レポートを自動化",

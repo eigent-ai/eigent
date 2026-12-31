@@ -1,5 +1,8 @@
 {
   "codex-not-connected": "此设备上未连接 Codex。请在“设置 > 模型”中连接，或选择其他模型。",
+  "attachments-stay-here": "这个空间在 {{device}} 上运行，无法添加这台电脑上的文件。请移除它们，或把它们放到那台电脑上的空间文件夹中。",
+  "connected-own-model": "你自己的模型设置保留在这台电脑上。{{device}} 会使用那里设置的模型。",
+  "connected-eigent-not-ready": "❌ {{device}} 没有响应。请确认 Eigent 正在那里运行，然后重试。",
   "model-key-needed": "此模型的密钥未保存在此设备上。请在“设置 > 模型”中重新输入。",
   "welcome-to-eigent": "欢迎使用 Eigent",
   "how-can-i-help-you": "今天有什么可以帮你的吗？",

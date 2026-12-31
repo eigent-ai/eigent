@@ -14,6 +14,7 @@
 
 import { fetchGet, fetchPost, fetchPut } from '@/api/http';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import { rememberRequestOwner } from '@/lib/connections/requestOwners';
 import { getAuthStore } from '@/store/authStore';
 import i18next from 'i18next';
 import {
@@ -250,8 +251,10 @@ export const createWorkspaceBundleInstallProposal = async (input: {
   publisherNamespace: string;
   slug: string;
   version: number;
-}): Promise<WorkspaceBundleInstallSnapshot> =>
-  installationRequest('POST', '/workspace-bundles/install-proposals', {
+}): Promise<WorkspaceBundleInstallSnapshot> => {
+  // The next steps name only the proposal; they go where it was made.
+  rememberRequestOwner(input.proposalId, { spaceId: input.spaceId });
+  return installationRequest('POST', '/workspace-bundles/install-proposals', {
     proposal_id: input.proposalId,
     request_id: input.requestId,
     space_id: input.spaceId,
@@ -260,6 +263,7 @@ export const createWorkspaceBundleInstallProposal = async (input: {
     version: input.version,
     config_placement: 'sidecar',
   });
+};
 
 export const fetchWorkspaceBundleInstallProposal = async (
   proposalId: string

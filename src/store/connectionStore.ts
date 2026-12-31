@@ -14,11 +14,15 @@
 
 /**
  * Where Brain requests go: the endpoint, channel and upload id of each
- * connection, and which connection is the current one.
+ * connection.
  *
  * The app always has the connection `local`: the Brain inside the desktop app,
  * or in a web build the Brain it was built for. Other connections are
  * registered in `@/lib/connections`. Used by ConnectionProvider and http.ts.
+ *
+ * There is no "current" connection. A request goes to the connection it names,
+ * else to the one its Space uses (`routeBrainRequest`), else to `local`. What
+ * is on screen never decides it.
  */
 
 import { createHost } from '@/host/createHost';
@@ -95,7 +99,6 @@ const connectionStates = new Map<string, ConnectionState>([
 ]);
 let channel: ConnectionChannel = 'desktop';
 let authToken: string | undefined;
-let currentConnectionId = LOCAL_CONNECTION_ID;
 
 function stateOf(connectionId: string): ConnectionState {
   let state = connectionStates.get(connectionId);
@@ -107,22 +110,31 @@ function stateOf(connectionId: string): ConnectionState {
 }
 
 // A resolved desktop port fills an empty endpoint without changing its owner.
-// Reconfiguration/restart retires control operations issued to the old Brain,
-// and so does making another connection the current one.
+// Reconfiguration/restart retires control operations issued to the old Brain.
 let brainConnectionGeneration = 0;
 export function getBrainConnectionGeneration(): number {
   return brainConnectionGeneration;
 }
 
-/** The connection that requests use when they do not name one. */
-export function getCurrentConnectionId(): string {
-  return currentConnectionId;
+/** Finds the connection of the Space, Session or Task a request is about. */
+export type BrainRequestRouter = (
+  path: string,
+  data?: unknown
+) => string | Promise<string>;
+
+let requestRouter: BrainRequestRouter | null = null;
+
+/** Set by `@/lib/connections` when the app starts. `null` removes it. */
+export function setBrainRequestRouter(router: BrainRequestRouter | null): void {
+  requestRouter = router;
 }
 
-export function setCurrentConnectionId(connectionId: string): void {
-  if (connectionId === currentConnectionId) return;
-  currentConnectionId = connectionId;
-  brainConnectionGeneration += 1;
+/** The connection for a request that names none. `local` without a router. */
+export function routeBrainRequest(
+  path: string,
+  data?: unknown
+): string | Promise<string> {
+  return requestRouter ? requestRouter(path, data) : LOCAL_CONNECTION_ID;
 }
 
 /**
@@ -137,8 +149,7 @@ export function setConnectionConfig(
   if (
     config.brainEndpoint !== undefined &&
     state.brainEndpoint &&
-    config.brainEndpoint !== state.brainEndpoint &&
-    connectionId === currentConnectionId
+    config.brainEndpoint !== state.brainEndpoint
   ) {
     brainConnectionGeneration += 1;
   }
@@ -158,9 +169,9 @@ export function setConnectionConfig(
   }
 }
 
-/** The settings of one connection: the current one unless another is named. */
+/** The settings of one connection: `local` unless another is named. */
 export function getConnectionConfig(
-  connectionId: string = currentConnectionId
+  connectionId: string = LOCAL_CONNECTION_ID
 ): ConnectionConfig {
   const state = stateOf(connectionId);
   return {
@@ -173,7 +184,7 @@ export function getConnectionConfig(
 
 /**
  * Forget what is known about the `local` connection, for example when its
- * Brain restarts. Other connections and the current one are left alone.
+ * Brain restarts. Other connections are left alone.
  */
 export function resetConnectionConfig(): void {
   brainConnectionGeneration += 1;

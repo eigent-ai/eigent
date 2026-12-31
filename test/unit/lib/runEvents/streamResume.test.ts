@@ -16,14 +16,13 @@ import type { SSETransportOptions } from '@/api/http';
 import {
   registerBrainConnection,
   resetBrainConnections,
-  selectBrainConnection,
 } from '@/lib/connections/registry';
 import { runProjectionStore } from '@/lib/runEvents/projectionStore';
 import {
   RUN_STREAM_IDLE_TIMEOUT_MS,
   RunEventIngressRegistry,
 } from '@/lib/runEvents/registry';
-import { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
+import { setBrainRequestRouter } from '@/store/connectionStore';
 import { resetProjectEventStoresForTests } from '@/store/projectEventStore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -80,6 +79,7 @@ describe('Run event stream after a break', () => {
     resetProjectEventStoresForTests();
     runProjectionStore.clear();
     resetBrainConnections();
+    setBrainRequestRouter(null);
     registry = new RunEventIngressRegistry();
     streams = [];
     // The Run is still running whenever its status is read.
@@ -102,6 +102,7 @@ describe('Run event stream after a break', () => {
   afterEach(() => {
     registry.clear();
     resetBrainConnections();
+    setBrainRequestRouter(null);
     resetProjectEventStoresForTests();
     vi.useRealTimers();
   });
@@ -220,12 +221,12 @@ describe('Run event stream after a break', () => {
       endpoint: 'https://office.example',
       getAccessToken: () => 'office-token',
     });
-    selectBrainConnection('office');
+    setBrainRequestRouter(() => 'office');
     registry.ensureLocal(projectId, runId);
     await deliver(streams[0], 1);
 
-    // Another Space, on the Brain inside the app, becomes the active one.
-    selectBrainConnection(LOCAL_CONNECTION_ID);
+    // The Space moves to the Brain inside the app; this Task stays there.
+    setBrainRequestRouter(null);
     streams[0].close();
     await vi.advanceTimersByTimeAsync(600);
 

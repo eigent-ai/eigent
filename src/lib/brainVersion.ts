@@ -13,7 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 /**
- * Whether this app and the Brain it is connected to can work together.
+ * Whether this app and a Brain it is connected to can work together.
  *
  * A Brain states its version and the protocol version it speaks in the answer
  * of `GET /health` (docs/channel-protocol.md). The app reads them before it
@@ -32,6 +32,8 @@ export interface BrainVersionCheck {
   /** The Brain's own version, when it states one. */
   version: string | null;
   protocolVersion: number;
+  /** Which Brain this is, when it can be reached from other machines. */
+  brainId: string | null;
 }
 
 export function checkBrainVersion(health: unknown): BrainVersionCheck {
@@ -55,33 +57,37 @@ export function checkBrainVersion(health: unknown): BrainVersionCheck {
       : protocolVersion < MIN_PROTOCOL_VERSION
         ? 'older'
         : null;
-  return { mismatch, version, protocolVersion };
+  const brainId =
+    typeof body.brain_id === 'string' && body.brain_id ? body.brain_id : null;
+  return { mismatch, version, protocolVersion, brainId };
 }
 
-const checksByEndpoint = new Map<string, BrainVersionCheck>();
-let latestCheck: BrainVersionCheck | null = null;
+const checksByConnection = new Map<string, BrainVersionCheck>();
+const listeners = new Set<(connectionId: string) => void>();
 
-/** Keep what the Brain at `endpoint` answered to its last health check. */
-export function recordBrainHealth(endpoint: string, health: unknown): void {
-  latestCheck = checkBrainVersion(health);
-  checksByEndpoint.set(endpoint, latestCheck);
+/** Keep what the Brain of a connection answered to its last health check. */
+export function recordBrainHealth(connectionId: string, health: unknown): void {
+  checksByConnection.set(connectionId, checkBrainVersion(health));
+  listeners.forEach((listener) => listener(connectionId));
 }
 
-/** The last recorded check for `endpoint`, if it has been checked. */
+/** The last recorded check of a connection, if it has been checked. */
 export function getBrainVersionCheck(
-  endpoint: string
+  connectionId: string
 ): BrainVersionCheck | null {
-  return checksByEndpoint.get(endpoint) ?? null;
+  return checksByConnection.get(connectionId) ?? null;
 }
 
-/** The check of the most recent health answer, from any endpoint. */
-export function latestBrainVersionCheck(): BrainVersionCheck | null {
-  return latestCheck;
+/** Called after each recorded answer. */
+export function onBrainHealth(
+  listener: (connectionId: string) => void
+): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export function resetBrainVersionChecks(): void {
-  checksByEndpoint.clear();
-  latestCheck = null;
+  checksByConnection.clear();
 }
 
 /**

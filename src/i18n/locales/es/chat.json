@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "¡Bienvenido a Eigent!",
+  "attachments-stay-here": "Los archivos de este ordenador no se pueden adjuntar en este espacio porque se ejecuta en {{device}}. Quítalos o ponlos en la carpeta del espacio en ese ordenador.",
+  "connected-own-model": "Tus propios ajustes de modelo se quedan en este ordenador. {{device}} usa el modelo configurado allí.",
+  "connected-eigent-not-ready": "❌ {{device}} no responde. Comprueba que Eigent se esté ejecutando allí e inténtalo de nuevo.",
   "how-can-i-help-you": "¿Cómo puedo ayudarte hoy?",
   "ask-placeholder": "¿Qué necesitas lograr hoy?",
   "rich-input-rotate-1": "Automatiza investigación de mercado, análisis e informes",

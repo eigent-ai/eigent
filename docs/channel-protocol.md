@@ -62,6 +62,7 @@ and nothing else.
   "service": "eigent",
   "version": "1.0.13",
   "protocol_version": 1,
+  "brain_id": "brain_5f2c…",
   "capabilities": null
 }
 ```
@@ -69,6 +70,13 @@ and nothing else.
 `version` is the version of the Brain, or `unknown` when it cannot tell.
 `protocol_version` is the version of this page that it speaks; see
 [Versions](#versions).
+
+`brain_id` tells which Brain answers. It is random, stays the same across
+restarts and updates, and is kept in `~/.eigent/brain-id` on the Brain's
+machine (`EIGENT_BRAIN_ID` sets it by hand). A Brain without an access token
+serves only its own computer and states `null`, and older ones leave the field
+out. A client that keeps an address compares the id before it sends work there:
+another id means another Brain.
 
 `GET /health?detail=true` fills `capabilities` with what this Brain can do
 (terminal, browser, file system, MCP). Unlike the plain check, it needs the
@@ -384,10 +392,10 @@ Brain. The desktop app checks before it starts a Task.
 
 Two older ways to start a Task still work. New channels do not use them.
 
-| Route            | How it differs                                                                                                                                           |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /chat`     | The caller sends the model, its key and the folder in the request, and events come back on that same request. The desktop app starts Tasks here          |
-| `POST /messages` | Takes `content` and optional `project_id`, `task_id` and `attachments`, fills in the rest of a `/chat` request, and answers with the same kind of stream |
+| Route            | How it differs                                                                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /chat`     | The caller sends the model, its key and the folder in the request, and events come back on that same request. The desktop app starts Tasks here. With `use_brain_model: true` the Brain runs the Task on the model from its own settings instead |
+| `POST /messages` | Takes `content` and optional `project_id`, `task_id` and `attachments`, fills in the rest of a `/chat` request, and answers with the same kind of stream                                                                                         |
 
 Routes that steer a Task started on `/chat` are older in the same way:
 `/chat/{id}` and the routes under it (`human-reply`, `skip-task`, `add-task`,

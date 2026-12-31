@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet, fetchPost } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import { TERMINAL_RUN_STATUSES } from '@/lib/projector/runSummary';
 import { runProjectionStore } from '@/lib/runEvents/projectionStore';
 import {
@@ -148,6 +149,8 @@ export function createControlOperation(
     input.runId,
     input.interactionId,
   ]);
+  // The operation names only the Run; note whose it is, so it finds its Brain.
+  rememberRun(input.runId, input.projectId);
   const existing = operations.get(key) ?? terminalOperations.get(key);
   if (existing) {
     if (input.projectId && !existing.projectId)

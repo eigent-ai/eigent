@@ -26,11 +26,13 @@
  *         "id": "office",
  *         "name": "Office server",
  *         "url": "https://eigent.example",
- *         "tokenEnv": "EIGENT_OFFICE_TOKEN",
- *         "spaces": ["<id of a Space that runs there>"]
+ *         "tokenEnv": "EIGENT_OFFICE_TOKEN"
  *       }
  *     ]
  *   }
+ *
+ * It says how to reach them, not which Spaces run there: that is part of the
+ * Space, kept on the server, and chosen in the app.
  *
  * A connection says where its access token is kept (`tokenEnv`: the name of
  * an environment variable, or `tokenFile`: a file that holds it), never the
@@ -58,8 +60,6 @@ export interface BrainConnectionSetting {
   tokenEnv?: string;
   tokenFile?: string;
   sendAccount: boolean;
-  /** Ids of the Spaces that use this connection. */
-  spaces: string[];
 }
 
 /** What the app's window may know about a connection: no token. */
@@ -68,19 +68,19 @@ export interface BrainConnectionInfo {
   name?: string;
   url: string;
   sendAccount: boolean;
-  spaces: string[];
+  /** Plain http to another machine: the token can be read on the way. */
+  unencrypted: boolean;
 }
 
 export interface BrainConnectionSettings {
   connections: BrainConnectionSetting[];
-  /** Why an entry or the file was ignored, for the log. */
+  /** What is wrong with an entry or the file, for the log. */
   problems: string[];
 }
 
 const CONNECTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const MAX_CONNECTIONS = 32;
-const MAX_SPACES = 256;
 
 export function brainConnectionsFile(home: string = os.homedir()): string {
   return path.join(home, '.eigent', 'connections.json');
@@ -103,6 +103,17 @@ function usableUrl(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** True when what is sent to `url` can be read on the network. */
+export function isUnencrypted(url: string): boolean {
+  const { protocol, hostname } = new URL(url);
+  return (
+    protocol === 'http:' &&
+    hostname !== 'localhost' &&
+    hostname !== '[::1]' &&
+    !/^127\.\d+\.\d+\.\d+$/.test(hostname)
+  );
 }
 
 /** Check what the settings file holds. Entries that are wrong are left out. */
@@ -166,17 +177,12 @@ export function parseBrainConnectionSettings(
       url,
       ...(tokenEnv ? { tokenEnv } : { tokenFile }),
       sendAccount: item.sendAccount === true,
-      spaces: Array.isArray(item.spaces)
-        ? [
-            ...new Set(
-              item.spaces
-                .filter((space): space is string => typeof space === 'string')
-                .map((space) => space.trim())
-                .filter((space) => space && space.length <= 128)
-            ),
-          ].slice(0, MAX_SPACES)
-        : [],
     });
+    if (isUnencrypted(url)) {
+      problems.push(
+        `${label} (${id}): ${url} is not encrypted. The access token and your Tasks can be read on the network. Use an https address when you can.`
+      );
+    }
   }
   if (entries.length > MAX_CONNECTIONS) {
     problems.push(`Only the first ${MAX_CONNECTIONS} connections are used.`);
@@ -222,12 +228,12 @@ export function listBrainConnectionInfo(
   sources: BrainConnectionSources
 ): BrainConnectionInfo[] {
   return loadBrainConnectionSettings(sources).connections.map(
-    ({ id, name, url, sendAccount, spaces }) => ({
+    ({ id, name, url, sendAccount }) => ({
       id,
       ...(name ? { name } : {}),
       url,
       sendAccount,
-      spaces,
+      unencrypted: isUnencrypted(url),
     })
   );
 }

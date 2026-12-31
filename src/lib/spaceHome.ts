@@ -26,6 +26,12 @@ import { create } from 'zustand';
  */
 export const SPACE_HOME_METADATA_KEY = 'homeDevice';
 
+/**
+ * An Eigent that serves other computers states an id that starts with this
+ * (`brain_id`, docs/channel-protocol.md); the id of a computer does not.
+ */
+const BRAIN_ID_PREFIX = 'brain_';
+
 /** Metadata that names a folder of this computer and must not leave it. */
 const LOCAL_WORKSPACE_METADATA_KEYS = [
   'localWorkspaceRoot',
@@ -37,24 +43,49 @@ interface SpaceHomeState {
   device: DesktopDevice | null;
   /** Spaces with Sessions that this computer's Brain has never run. */
   usedElsewhere: Record<string, true>;
+  /**
+   * The Brains on other machines that this device has a connection to, by the
+   * id each one states (`@/lib/connections`).
+   */
+  brains?: Record<string, ConnectedBrain>;
+}
+
+export interface ConnectedBrain {
+  connectionId: string;
+  /** The name of the connection, or its address when it has none. */
+  name: string;
 }
 
 export const useSpaceHomeStore = create<SpaceHomeState>(() => ({
   device: null,
   usedElsewhere: {},
+  brains: {},
 }));
 
-export interface SpaceHome {
-  /**
-   * `unknown` keeps the behaviour from before homes were recorded: a browser,
-   * a legacy Space, or a Space that no computer has claimed yet.
-   */
-  place: 'here' | 'elsewhere' | 'unknown';
-  /** Name of the other computer, when it is recorded. */
-  name?: string;
-  /** Node platform of the other computer, recorded or read from the path. */
-  platform?: string;
-}
+export type SpaceHome =
+  | {
+      /**
+       * `unknown` keeps the behaviour from before homes were recorded: a
+       * browser, a legacy Space, or a Space that no computer has claimed yet.
+       */
+      place: 'here' | 'elsewhere' | 'unknown';
+      /** Name of the other computer, when it is recorded. */
+      name?: string;
+      /** Node platform of the other computer, recorded or read from the path. */
+      platform?: string;
+      /**
+       * That Eigent serves other computers: a connection to it, not opening
+       * the app there, is what lets this device run Tasks in the Space.
+       */
+      needsConnection?: boolean;
+    }
+  | {
+      /** On another computer that this device reaches through a connection. */
+      place: 'connected';
+      connectionId: string;
+      name: string;
+      platform?: string;
+    };
 
 const UNKNOWN_HOME: SpaceHome = { place: 'unknown' };
 
@@ -94,10 +125,20 @@ export function resolveSpaceHome(
   space: Space | null | undefined,
   state: SpaceHomeState = useSpaceHomeStore.getState()
 ): SpaceHome {
-  const { device, usedElsewhere } = state;
-  if (!space || !device || isLegacySpace(space)) return UNKNOWN_HOME;
+  const { device, usedElsewhere, brains } = state;
+  if (!space || isLegacySpace(space)) return UNKNOWN_HOME;
 
   const recorded = getRecordedSpaceHome(space);
+  const brain = recorded && brains?.[recorded.id];
+  if (brain) {
+    return {
+      place: 'connected',
+      connectionId: brain.connectionId,
+      name: brain.name,
+      platform: recorded.platform || undefined,
+    };
+  }
+  if (!device) return UNKNOWN_HOME;
   if (recorded) {
     return recorded.id === device.id
       ? { place: 'here' }
@@ -105,6 +146,9 @@ export function resolveSpaceHome(
           place: 'elsewhere',
           name: recorded.name || undefined,
           platform: recorded.platform || undefined,
+          ...(recorded.id.startsWith(BRAIN_ID_PREFIX)
+            ? { needsConnection: true }
+            : {}),
         };
   }
 
@@ -119,17 +163,26 @@ export function resolveSpaceHome(
   return usedElsewhere[space.id] ? { place: 'elsewhere' } : UNKNOWN_HOME;
 }
 
-/** Tasks, folders and files of this Space are on another computer. */
+/**
+ * The folder and files of this Space are on another computer, whether or not
+ * this device can reach it. Its Tasks may still be started from here, when the
+ * place is `connected`.
+ */
 export function isSpaceElsewhere(space: Space | null | undefined): boolean {
-  return resolveSpaceHome(space).place === 'elsewhere';
+  return isHomeOnAnotherComputer(resolveSpaceHome(space));
+}
+
+export function isHomeOnAnotherComputer(home: SpaceHome): boolean {
+  return home.place === 'elsewhere' || home.place === 'connected';
 }
 
 export function useSpaceHome(space: Space | null | undefined): SpaceHome {
   const device = useSpaceHomeStore((state) => state.device);
   const usedElsewhere = useSpaceHomeStore((state) => state.usedElsewhere);
+  const brains = useSpaceHomeStore((state) => state.brains);
   return useMemo(
-    () => resolveSpaceHome(space, { device, usedElsewhere }),
-    [device, space, usedElsewhere]
+    () => resolveSpaceHome(space, { device, usedElsewhere, brains }),
+    [brains, device, space, usedElsewhere]
   );
 }
 

@@ -24,6 +24,7 @@ import {
 } from '../../../electron/main/extensions';
 import {
   getAppExtensionMenuEntries,
+  getAppExtensionMenuLabel,
   getAppExtensionRoutes,
   getAppExtensions,
   registerAppExtension,
@@ -94,12 +95,54 @@ describe('app extensions in the window', () => {
     expect(() => registerAppExtension({ id: '' })).toThrow('needs an id');
   });
 
+  it('starts the app without an extension that fails', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    registerAppExtensionModules({
+      './a/index.ts': {
+        default: {
+          id: 'broken',
+          routes: [{ path: '/broken', element: createElement('div') }],
+          setup: () => {
+            throw new Error('boom');
+          },
+        },
+      },
+      './b/index.ts': { default: { id: 'later' } },
+      './c/index.ts': { default: { id: 'later' } },
+      './d/index.ts': { default: { id: '' } },
+    });
+
+    expect(getAppExtensions().map(({ id }) => id)).toEqual(['later']);
+    expect(getAppExtensionRoutes()).toEqual([]);
+    expect(logged).toHaveBeenCalledTimes(3);
+    logged.mockRestore();
+  });
+
+  it('shows a menu entry by its id when its label fails', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const entry = {
+      id: 'open-reports',
+      label: () => {
+        throw new Error('boom');
+      },
+      onSelect: vi.fn(),
+    };
+
+    expect(getAppExtensionMenuLabel(entry)).toBe('open-reports');
+    logged.mockRestore();
+  });
+
   it('is found by folder, and mounted in the router and the user menu', () => {
     expect(read('src/extensions/index.ts')).toContain(
       "import.meta.glob('./*/index.{ts,tsx}', { eager: true })"
     );
     expect(read('src/routers/index.tsx')).toContain(
       'getAppExtensionRoutes().map('
+    );
+    // A page that throws shows the error page in its place.
+    expect(read('src/routers/index.tsx')).toContain(
+      '<ErrorBoundary>{route.element}</ErrorBoundary>'
     );
     expect(read('src/components/TopBar/UserMenu.tsx')).toContain(
       'getAppExtensionMenuEntries().map('

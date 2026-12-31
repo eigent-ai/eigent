@@ -14,6 +14,7 @@
 // Licensed under the Apache License, Version 2.0 (the "License");
 
 import { fetchGet, sseTransport } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import { normalizeLocalRunEvent } from '@/lib/projector';
 import {
   isStoppedRunStatus,
@@ -24,7 +25,7 @@ import {
   RunStateReconciler,
   TERMINAL_RUN_EVENTS,
 } from '@/service/runStateReconciliation';
-import { getCurrentConnectionId } from '@/store/connectionStore';
+import { routeBrainRequest } from '@/store/connectionStore';
 import { getProjectEventStore } from '@/store/projectEventStore';
 import { RunEventIngress } from './ingress';
 import {
@@ -194,8 +195,9 @@ export class RunEventIngressRegistry {
       });
     };
     this.active.set(runId, entry);
-    // The stream belongs to the Brain it was opened on, for its whole life.
-    const connectionId = getCurrentConnectionId();
+    // Requests that name only this Run then find the Brain it runs on.
+    rememberRun(runId, projectId);
+    let connectionId: string | undefined;
     // The last sequence this stream delivered. Every reopening continues
     // after it, so nothing is lost and nothing is read twice.
     let cursor = lastSequence;
@@ -219,6 +221,13 @@ export class RunEventIngressRegistry {
       let delivered = false;
       let framesAtLastFailure = 0;
       try {
+        // The stream belongs to the Brain it was opened on, for its whole life.
+        if (connectionId === undefined) {
+          const routed = routeBrainRequest(
+            `/runs/${encodeURIComponent(runId)}`
+          );
+          connectionId = typeof routed === 'string' ? routed : await routed;
+        }
         await sseTransport({
           connectionId,
           url: `/runs/${encodeURIComponent(runId)}/stream?after_sequence=${cursor}`,

@@ -314,7 +314,8 @@ interface ElectronAPI {
       name?: string;
       url: string;
       sendAccount: boolean;
-      spaces?: string[];
+      /** Plain http to another machine. */
+      unencrypted?: boolean;
     }>
   >;
   /** The access token of one of them, or an empty string. */

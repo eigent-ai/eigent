@@ -20,6 +20,7 @@ import {
   proxyFetchPatch,
 } from '@/api/http';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import {
   captureDefaultModelSelection,
   type DefaultModelSelectionSnapshot,
@@ -132,8 +133,10 @@ export function assertExecutionScope(scope: ExecutionScope): void {
     throw new DOMException('Session owner left', 'AbortError');
 }
 
-function options(scope: ExecutionScope) {
+function options(scope: ExecutionScope, requestId?: string) {
   assertExecutionScope(scope);
+  // A path with only the request id still has to find the Session's Brain.
+  rememberRun(requestId, scope.projectId);
   return { expectedAccountKey: scope.accountKey, signal: scope.signal };
 }
 
@@ -355,7 +358,7 @@ export async function deliverSessionMessage(
           `/executions/${encodeURIComponent(intent.requestId)}`,
           undefined,
           undefined,
-          options(scope)
+          options(scope, intent.requestId)
         )
       );
       if (
@@ -403,7 +406,7 @@ export const cancelSessionExecution = (
       `/executions/${encodeURIComponent(requestId)}`,
       undefined,
       undefined,
-      options(scope)
+      options(scope, requestId)
     )
   );
 
@@ -418,7 +421,7 @@ export const sendSessionExecutionNow = (
       `/executions/${encodeURIComponent(requestId)}/delivery`,
       { delivery_mode: 'send_now', operation_id: operationId },
       undefined,
-      options(scope)
+      options(scope, requestId)
     )
   );
 
@@ -432,7 +435,7 @@ export async function fetchExecutionArtifacts(
       `/executions/${encodeURIComponent(requestId)}/artifacts`,
       undefined,
       undefined,
-      options(scope)
+      options(scope, requestId)
     )
   );
   if (
@@ -460,7 +463,7 @@ export async function readExecutionArtifact(
     fetchGetBlob(
       `/executions/${encodeURIComponent(requestId)}/artifacts/${encodeURIComponent(artifactId)}/content`,
       { offset: 0, length: 1024 * 1024 },
-      options(scope)
+      options(scope, requestId)
     )
   );
 }

@@ -25,6 +25,7 @@ registerAppExtensionModules(
 
 export {
   getAppExtensionMenuEntries,
+  getAppExtensionMenuLabel,
   getAppExtensionRoutes,
   getAppExtensions,
   registerAppExtension,

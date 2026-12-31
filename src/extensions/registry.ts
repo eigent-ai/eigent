@@ -51,6 +51,10 @@ export interface AppExtension {
 
 const extensions = new Map<string, AppExtension>();
 
+/**
+ * Add an extension. Throws when it can't be used, also when its `setup` fails;
+ * it is then not added.
+ */
 export function registerAppExtension(extension: AppExtension): void {
   if (!extension?.id) {
     throw new Error('An app extension needs an id');
@@ -58,8 +62,8 @@ export function registerAppExtension(extension: AppExtension): void {
   if (extensions.has(extension.id)) {
     throw new Error(`App extension "${extension.id}" is already registered`);
   }
-  extensions.set(extension.id, extension);
   extension.setup?.();
+  extensions.set(extension.id, extension);
 }
 
 export function getAppExtensions(): AppExtension[] {
@@ -76,6 +80,16 @@ export function getAppExtensionMenuEntries(): AppExtensionMenuEntry[] {
   );
 }
 
+/** The label of an entry, or its id when the entry can't give one. */
+export function getAppExtensionMenuLabel(entry: AppExtensionMenuEntry): string {
+  try {
+    return entry.label();
+  } catch (error) {
+    console.error(`[extensions] Menu entry "${entry.id}" has no label`, error);
+    return entry.id;
+  }
+}
+
 /** For tests. */
 export function resetAppExtensions(): void {
   extensions.clear();
@@ -83,7 +97,8 @@ export function resetAppExtensions(): void {
 
 /**
  * Register what a set of extension modules exports. A module default-exports
- * one `AppExtension` or a list of them; anything else is ignored.
+ * one `AppExtension` or a list of them; anything else is ignored. An extension
+ * that can't be registered is left out and logged: the app starts without it.
  */
 export function registerAppExtensionModules(
   modules: Record<string, unknown>
@@ -94,7 +109,11 @@ export function registerAppExtensionModules(
     const found = Array.isArray(exported) ? exported : [exported];
     for (const extension of found) {
       if (extension && typeof extension === 'object' && 'id' in extension) {
-        registerAppExtension(extension as AppExtension);
+        try {
+          registerAppExtension(extension as AppExtension);
+        } catch (error) {
+          console.error(`[extensions] ${path} was left out`, error);
+        }
       }
     }
   }

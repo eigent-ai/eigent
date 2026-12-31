@@ -1685,7 +1685,7 @@ describe('ChatStore - Core Functionality', () => {
           const startup = beginStartup();
           const rejected = startup.admission.catch((error) => error);
           // The health check that found the backend ready also read this.
-          recordBrainHealth('http://localhost:5001', {
+          recordBrainHealth('local', {
             status: 'ok',
             protocol_version: protocolVersion,
           });

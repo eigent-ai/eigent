@@ -28,6 +28,7 @@ import {
   setRemoteControlBridgeConnected,
   type RemoteControlBridgeError,
 } from '@/lib/remoteControl';
+import { isSpaceElsewhere } from '@/lib/spaceHome';
 import { executionScope } from '@/service/executionApi';
 import {
   createFollowUpRequest,
@@ -40,10 +41,12 @@ import {
 import { humanInteractionDecisionPath } from '@/service/humanInteractionApi';
 import { toLocalSpace, type ServerProject } from '@/service/spaceApi';
 import { getAuthStore } from '@/store/authStore';
+import { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
 import { useProjectStore } from '@/store/projectStore';
 import { requireLegacyExecution } from '@/store/sessionExecutionStore';
 import { projectMetaFromServer, useSpaceStore } from '@/store/spaceStore';
 import type { SessionModeType } from '@/types/constants';
+import i18next from 'i18next';
 import { useEffect, useRef } from 'react';
 
 type BridgeAck = {
@@ -364,7 +367,7 @@ async function getSpaceOperationBaseURL(): Promise<string> {
   if (typeof localApiUrl === 'string' && /^https?:\/\//.test(localApiUrl)) {
     return stripTrailingSlash(localApiUrl);
   }
-  return getBaseURL();
+  return getBaseURL(undefined, LOCAL_CONNECTION_ID);
 }
 
 function classifyBridgeError(error: any): any {
@@ -399,7 +402,9 @@ async function requestBrain(
     COMMAND_TIMEOUT_MS
   );
   try {
-    const baseURL = await getBaseURL();
+    // Always the Brain inside this app, whichever Space is open: the headers
+    // below carry the account and this window's own key to it.
+    const baseURL = await getBaseURL(undefined, LOCAL_CONNECTION_ID);
     const localControlCapability = await getLocalControlCapability();
     const response = await fetch(`${baseURL}${path}`, {
       method,
@@ -480,6 +485,22 @@ async function requestSpaceOperation(
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/**
+ * Remote Control drives the Eigent inside this app. A Space on another
+ * computer runs in the Eigent there, which this command can't be passed on to.
+ */
+function assertSpaceRunsHere(command: RemoteCommand): void {
+  const projectId = getCommandProjectId(command);
+  const { getProjectMeta, getSpaceById } = useSpaceStore.getState();
+  const spaceId = getProjectMeta(projectId)?.spaceId ?? command.space_id;
+  if (!isSpaceElsewhere(getSpaceById(spaceId))) return;
+  const error: any = new Error(
+    i18next.t('layout.remote-control-space-elsewhere')
+  );
+  error.code = 'BRIDGE_SPACE_ELSEWHERE';
+  throw error;
 }
 
 async function assertLocalTaskOnline(command: RemoteCommand, token: string) {
@@ -811,6 +832,8 @@ async function executeRemoteCommand(
   token: string,
   scheduleFollowUp?: (command: RemoteCommand) => void
 ): Promise<BridgeAck> {
+  // New work is refused; an answer to a Task that runs here still reaches it.
+  if (command.type === 'user_message') assertSpaceRunsHere(command);
   const executionProjectId = getCommandProjectId(command);
   if (executionProjectId)
     await requireLegacyExecution(executionScope(executionProjectId));

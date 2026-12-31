@@ -14,6 +14,7 @@
 // Licensed under the Apache License, Version 2.0 (the "License");
 
 import { fetchDelete, fetchGet, fetchPatch, fetchPost } from '@/api/http';
+import { rememberRequestOwner } from '@/lib/connections/requestOwners';
 
 export type MemoryScopeType = 'project' | 'space' | 'user';
 export type MemoryKind =
@@ -97,6 +98,17 @@ export interface MemoryReconciliationItem {
   resolved_at: number | null;
 }
 
+/** An entry is changed by its id alone; note whose it is, to find its Brain. */
+const rememberScope = (
+  recordId: string,
+  scopeType: MemoryScopeType,
+  scopeId: string
+) =>
+  rememberRequestOwner(recordId, {
+    spaceId: scopeType === 'space' ? scopeId : null,
+    projectId: scopeType === 'project' ? scopeId : null,
+  });
+
 const scopePath = (scopeType: MemoryScopeType, scopeId: string) =>
   `/memory/scopes/${encodeURIComponent(scopeType)}/${encodeURIComponent(scopeId)}`;
 
@@ -121,14 +133,19 @@ export const listMemoryScopeSummaries = (
     })),
   });
 
-export const listMemoryReconciliation = (
+export const listMemoryReconciliation = async (
   scopeType: MemoryScopeType,
   scopeId: string
-): Promise<{ items: MemoryReconciliationItem[] }> =>
-  fetchGet('/memory/reconciliation', {
+): Promise<{ items: MemoryReconciliationItem[] }> => {
+  const response = await fetchGet('/memory/reconciliation', {
     scope_type: scopeType,
     scope_id: scopeId,
   });
+  for (const item of response?.items ?? []) {
+    rememberScope(item.reconciliation_id, scopeType, scopeId);
+  }
+  return response;
+};
 
 export const resolveMemoryReconciliation = (
   reconciliationId: string,
@@ -181,8 +198,9 @@ export const createMemoryEntry = (
 export const updateMemoryEntry = (
   entry: MemoryEntry,
   input: { content: string; kind: MemoryKind; reason: string }
-) =>
-  fetchPatch(`/memory/entries/${encodeURIComponent(entry.memory_id)}`, {
+) => {
+  rememberScope(entry.memory_id, entry.scope_type, entry.scope_id);
+  return fetchPatch(`/memory/entries/${encodeURIComponent(entry.memory_id)}`, {
     request_id: crypto.randomUUID(),
     expected_version: entry.version,
     content: input.content,
@@ -192,12 +210,14 @@ export const updateMemoryEntry = (
     source_refs: entry.source_refs,
     reason: input.reason,
   });
+};
 
 const transitionMemoryEntry = (
   entry: MemoryEntry,
   operation: 'delete' | 'restore' | 'confirm' | 'pin',
   reason: string
 ) => {
+  rememberScope(entry.memory_id, entry.scope_type, entry.scope_id);
   const path = `/memory/entries/${encodeURIComponent(entry.memory_id)}`;
   const body = {
     request_id: crypto.randomUUID(),

@@ -16,13 +16,13 @@ import {
   brainVersionMismatchMessage,
   checkBrainVersion,
   getBrainVersionCheck,
-  latestBrainVersionCheck,
   MAX_PROTOCOL_VERSION,
   MIN_PROTOCOL_VERSION,
+  onBrainHealth,
   recordBrainHealth,
   resetBrainVersionChecks,
 } from '@/lib/brainVersion';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('brain version check', () => {
   beforeEach(() => resetBrainVersionChecks());
@@ -39,6 +39,7 @@ describe('brain version check', () => {
       mismatch: null,
       version: '1.2.3',
       protocolVersion: MAX_PROTOCOL_VERSION,
+      brainId: null,
     });
   });
 
@@ -53,6 +54,7 @@ describe('brain version check', () => {
         mismatch: null,
         version: null,
         protocolVersion: 1,
+        brainId: null,
       });
     }
   });
@@ -70,18 +72,26 @@ describe('brain version check', () => {
     expect(checkBrainVersion({ version: 'unknown' }).version).toBeNull();
   });
 
-  it('remembers the last health answer of each address', () => {
-    expect(latestBrainVersionCheck()).toBeNull();
+  it('remembers the last health answer of each connection', () => {
+    const heard = vi.fn();
+    const stop = onBrainHealth(heard);
 
-    recordBrainHealth('http://localhost:5001', { protocol_version: 1 });
-    recordBrainHealth('https://brain.example', { protocol_version: 2 });
+    recordBrainHealth('local', { protocol_version: 1 });
+    recordBrainHealth('office', {
+      protocol_version: 2,
+      brain_id: 'brain_office',
+    });
+    stop();
+    recordBrainHealth('lab', { protocol_version: 1 });
 
-    expect(getBrainVersionCheck('http://localhost:5001')?.mismatch).toBeNull();
-    expect(getBrainVersionCheck('https://brain.example')?.mismatch).toBe(
-      'newer'
-    );
-    expect(getBrainVersionCheck('http://other')).toBeNull();
-    expect(latestBrainVersionCheck()?.mismatch).toBe('newer');
+    // One Brain that is too new says nothing about the others.
+    expect(getBrainVersionCheck('local')?.mismatch).toBeNull();
+    expect(getBrainVersionCheck('office')).toMatchObject({
+      mismatch: 'newer',
+      brainId: 'brain_office',
+    });
+    expect(getBrainVersionCheck('other')).toBeNull();
+    expect(heard.mock.calls.map(([id]) => id)).toEqual(['local', 'office']);
   });
 
   it('says in plain words what to update', () => {

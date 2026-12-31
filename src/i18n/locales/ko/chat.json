@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "Eigent에 오신 것을 환영합니다",
+  "attachments-stay-here": "이 스페이스는 {{device}}에서 실행되므로 이 컴퓨터의 파일을 첨부할 수 없습니다. 파일을 제거하거나 그 컴퓨터의 스페이스 폴더에 넣으세요.",
+  "connected-own-model": "직접 설정한 모델은 이 컴퓨터에만 남습니다. {{device}}은(는) 그곳에 설정된 모델을 사용합니다.",
+  "connected-eigent-not-ready": "❌ {{device}}이(가) 응답하지 않습니다. 그곳에서 Eigent가 실행 중인지 확인한 후 다시 시도하세요.",
   "how-can-i-help-you": "무엇을 도와드릴까요?",
   "ask-placeholder": "오늘 무엇을 달성하고 싶으신가요?",
   "rich-input-rotate-1": "시장 조사, 분석, 보고서 자동화",

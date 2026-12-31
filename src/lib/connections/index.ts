@@ -14,32 +14,38 @@
 
 /**
  * The connection layer of the app: which Brains it can talk to
- * (`registry.ts`) and which one each Space uses (`spaceConnections.ts`).
+ * (`registry.ts`), which Brain answers at each (`identity.ts`) and which one a
+ * request goes to (`routing.ts`).
  */
 
-import { runEventIngressRegistry } from '@/lib/runEvents/registry';
-import { useSpaceStore } from '@/store/spaceStore';
-import { followActiveSpace } from './spaceConnections';
+import type { AppHost } from '@/host/types';
+import { setBrainRequestRouter } from '@/store/connectionStore';
+import { loadHostBrainConnections } from './hostConnections';
+import { followBrainIdentities, refreshBrainIdentities } from './identity';
+import { connectionForRequest, waitForConnections } from './routing';
 
 export * from './hostConnections';
+export * from './identity';
 export * from './registry';
-export * from './spaceConnections';
+export * from './requestOwners';
+export * from './routing';
 
 /**
- * Keep requests on the Brain of the Space on screen. Call once when the app
- * starts; the returned function stops it.
- *
- * When another Brain becomes the current one, the event streams that follow
- * Tasks on the Brain that was left are closed. Those Tasks keep running there.
- * Their streams open again, after the last event already shown, when their
- * Space is opened.
+ * Set up the connections of this device. Call once when the app starts, before
+ * anything is requested; the returned function takes it down.
  */
-export function followActiveSpaceConnection(): () => void {
-  return followActiveSpace(
-    {
-      getActiveSpaceId: () => useSpaceStore.getState().activeSpaceId,
-      subscribe: (listener) => useSpaceStore.subscribe(listener),
-    },
-    () => runEventIngressRegistry.clear()
+export function startBrainConnections(host: AppHost): () => void {
+  setBrainRequestRouter(connectionForRequest);
+  const stopIdentities = followBrainIdentities();
+  waitForConnections(
+    loadHostBrainConnections(host).then((ids) => {
+      // Requests wait for the list only. A Brain that is slow to say who it is
+      // holds up its own Spaces, not the app.
+      if (ids.length > 0) void refreshBrainIdentities();
+    })
   );
+  return () => {
+    stopIdentities();
+    setBrainRequestRouter(null);
+  };
 }

@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   brainConnectionsFile,
+  isUnencrypted,
   listBrainConnectionInfo,
   loadBrainConnectionSettings,
   localBrainUrl,
@@ -32,10 +33,6 @@ import {
   listBrainConnections,
   resetBrainConnections,
 } from '../../../../src/lib/connections/registry';
-import {
-  getSpaceConnectionId,
-  resetSpaceConnections,
-} from '../../../../src/lib/connections/spaceConnections';
 
 const read = (file: string) =>
   fs.readFileSync(path.resolve(process.cwd(), file), 'utf-8');
@@ -104,7 +101,6 @@ describe('connections the user set up', () => {
         url: 'http://192.168.1.20:5001',
         tokenFile: '~/.eigent/lab-token',
         sendAccount: true,
-        spaces: ['space-1', ' space-2 ', 'space-1', 7, ''],
       },
     ]);
 
@@ -116,17 +112,16 @@ describe('connections the user set up', () => {
           url: 'https://eigent.example',
           tokenEnv: 'EIGENT_OFFICE_TOKEN',
           sendAccount: false,
-          spaces: [],
         },
         {
           id: 'lab',
           url: 'http://192.168.1.20:5001',
           tokenFile: '~/.eigent/lab-token',
           sendAccount: true,
-          spaces: ['space-1', 'space-2'],
         },
       ],
-      problems: [],
+      // Said in the log: the token goes out in the open.
+      problems: [expect.stringContaining('is not encrypted')],
     });
     // The window is told everything but where the token is.
     expect(listBrainConnectionInfo(sources(text))).toEqual([
@@ -135,15 +130,42 @@ describe('connections the user set up', () => {
         name: 'Office server',
         url: 'https://eigent.example',
         sendAccount: false,
-        spaces: [],
+        unencrypted: false,
       },
       {
         id: 'lab',
         url: 'http://192.168.1.20:5001',
         sendAccount: true,
-        spaces: ['space-1', 'space-2'],
+        unencrypted: true,
       },
     ]);
+  });
+
+  it('warn about plain http to another computer only', () => {
+    for (const [url, unencrypted] of [
+      ['http://192.168.1.20:5001', true],
+      ['http://office.example', true],
+      ['https://office.example', false],
+      ['http://localhost:5001', false],
+      ['http://127.0.0.1:5001', false],
+    ] as const) {
+      expect([url, isUnencrypted(url)]).toEqual([url, unencrypted]);
+    }
+  });
+
+  it('no longer say which Spaces run there', () => {
+    const parsed = parseBrainConnectionSettings(
+      settings([
+        {
+          id: 'office',
+          url: 'https://a.example',
+          tokenEnv: 'OFFICE_TOKEN',
+          spaces: ['space-1'],
+        },
+      ])
+    );
+    expect(parsed.connections[0]).not.toHaveProperty('spaces');
+    expect(parsed.problems).toEqual([]);
   });
 
   it.each([
@@ -226,11 +248,9 @@ describe('connections the user set up', () => {
 describe('the app window', () => {
   beforeEach(() => {
     resetBrainConnections();
-    resetSpaceConnections();
   });
   afterEach(() => {
     resetBrainConnections();
-    resetSpaceConnections();
   });
 
   it('registers the connections and asks for a token only when needed', async () => {
@@ -242,7 +262,6 @@ describe('the app window', () => {
             id: 'office',
             url: 'https://eigent.example',
             sendAccount: false,
-            spaces: ['space-office'],
           },
           { id: 'local', url: 'https://taken.example', sendAccount: false },
           { id: 'bad', url: 'not an address', sendAccount: false },
@@ -253,9 +272,6 @@ describe('the app window', () => {
     });
 
     expect(added).toEqual(['office']);
-    // The Space the user listed for it now uses it; others do not.
-    expect(getSpaceConnectionId('space-office')).toBe('office');
-    expect(getSpaceConnectionId('space-other')).toBe('local');
     expect(getBrainConnectionToken).not.toHaveBeenCalled();
     const office = getBrainConnection('office')!;
     expect(office.endpoint).toBe('https://eigent.example');

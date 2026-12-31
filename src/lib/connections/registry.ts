@@ -26,10 +26,8 @@
 
 import { BRAIN_ACCESS_TOKEN_HEADER } from '@/lib/brainAccess';
 import {
-  getCurrentConnectionId,
   LOCAL_CONNECTION_ID,
   setConnectionConfig,
-  setCurrentConnectionId,
 } from '@/store/connectionStore';
 
 export { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
@@ -37,7 +35,7 @@ export { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
 export interface BrainConnection {
   /** Unique on this device. `local` is taken. */
   id: string;
-  /** A name for people; not shown anywhere yet. */
+  /** A name for people, shown where a Space says where it runs. */
   name?: string;
   /** The address of the Brain: http or https, no query. */
   endpoint: string;
@@ -51,6 +49,8 @@ export interface BrainConnection {
    * a Brain on another machine does not get the account by default.
    */
   sendAccount?: boolean;
+  /** Anyone on the way can read what is sent: plain http to another machine. */
+  unencrypted?: boolean;
 }
 
 const connections = new Map<string, BrainConnection>();
@@ -141,17 +141,7 @@ export async function brainConnectionHeaders(
   return token ? { [BRAIN_ACCESS_TOKEN_HEADER]: token } : {};
 }
 
-/** Make a connection the one that requests use when they name none. */
-export function selectBrainConnection(id: string): void {
-  setCurrentConnectionId(id);
-}
-
-export function currentBrainConnectionId(): string {
-  return getCurrentConnectionId();
-}
-
 /** For tests. */
 export function resetBrainConnections(): void {
   for (const id of [...connections.keys()]) unregisterBrainConnection(id);
-  setCurrentConnectionId(LOCAL_CONNECTION_ID);
 }

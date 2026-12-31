@@ -30,15 +30,14 @@ import {
   onBrainConnectionsChanged,
   registerBrainConnection,
   resetBrainConnections,
-  selectBrainConnection,
   unregisterBrainConnection,
 } from '@/lib/connections/registry';
 import {
   getBrainConnectionGeneration,
   getConnectionConfig,
-  getCurrentConnectionId,
   LOCAL_CONNECTION_ID,
   resetConnectionConfig,
+  setBrainRequestRouter,
   setConnectionConfig,
 } from '@/store/connectionStore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,6 +94,7 @@ describe('Brain connections', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    setBrainRequestRouter(null);
     resetBrainConnections();
     resetConnectionConfig();
   });
@@ -102,7 +102,6 @@ describe('Brain connections', () => {
   describe('with only the Brain inside the app', () => {
     it('sends every request where it always went, with the same headers', async () => {
       expect(listBrainConnections()).toEqual([]);
-      expect(getCurrentConnectionId()).toBe(LOCAL_CONNECTION_ID);
 
       await fetchGet('/runs');
 
@@ -165,8 +164,6 @@ describe('Brain connections', () => {
       expect(call.headers.has('Authorization')).toBe(false);
       expect(call.headers.has('X-User-ID')).toBe(false);
       expect(call.headers.get('X-Channel')).toBe('desktop');
-      // The current connection did not move.
-      expect(getCurrentConnectionId()).toBe(LOCAL_CONNECTION_ID);
     });
 
     it('gets the signed-in account only when the connection says so', async () => {
@@ -217,72 +214,84 @@ describe('Brain connections', () => {
     });
   });
 
-  describe('the current connection', () => {
+  describe('a request that names no connection', () => {
     beforeEach(() => registerOffice());
 
-    it('is used by every request that names none', async () => {
-      const generation = getBrainConnectionGeneration();
+    it('goes to the connection of what it is about', async () => {
+      setBrainRequestRouter((path, data) =>
+        path.startsWith('/runs') ||
+        (data as { space_id?: string })?.space_id === 'space-office'
+          ? 'office'
+          : LOCAL_CONNECTION_ID
+      );
 
-      selectBrainConnection('office');
-
-      expect(getBrainConnectionGeneration()).toBe(generation + 1);
-      expect(getConnectionConfig().brainEndpoint).toBe(OFFICE);
       await fetchGet('/runs');
-      await fetchGetBlob('/files/content');
+      await fetchGetBlob('/files/content', { space_id: 'space-office' });
+      await fetchPost('/chat', { space_id: 'space-office' });
+      await fetchGet('/settings');
       await uploadFileToBrain(new File(['x'], 'x.txt'));
       await checkBackendHealth();
+
       const calls = sent();
-      expect(calls.map((call) => call.url)).toEqual([
-        `${OFFICE}/runs`,
-        `${OFFICE}/files/content`,
-        `${OFFICE}/files`,
-        `${OFFICE}/health`,
+      expect(calls.map((call) => new URL(call.url).origin)).toEqual([
+        OFFICE,
+        OFFICE,
+        OFFICE,
+        LOCAL,
+        LOCAL,
+        LOCAL,
       ]);
       for (const call of calls.slice(0, 3)) {
         expect(call.headers.get(BRAIN_ACCESS_TOKEN_HEADER)).toBe(
           'office-token'
         );
         expect(call.headers.has(CAPABILITY_HEADER)).toBe(false);
+        expect(call.headers.has('Authorization')).toBe(false);
       }
-
-      selectBrainConnection(LOCAL_CONNECTION_ID);
-      await fetchGet('/runs');
-      expect(sent()[4].url).toBe(`${LOCAL}/runs`);
-      expect(sent()[4].headers.get(CAPABILITY_HEADER)).toBe('local-capability');
+      for (const call of calls.slice(3, 5)) {
+        expect(call.headers.get(CAPABILITY_HEADER)).toBe('local-capability');
+        expect(call.headers.has(BRAIN_ACCESS_TOKEN_HEADER)).toBe(false);
+      }
     });
 
-    it('does not change when the local Brain restarts or gets its address', () => {
-      selectBrainConnection('office');
+    it('waits for a router that has to find out first', async () => {
+      let decide!: (connectionId: string) => void;
+      setBrainRequestRouter(() => new Promise((resolve) => (decide = resolve)));
+
+      const answer = fetchGet('/runs');
+      await Promise.resolve();
+      expect(request).not.toHaveBeenCalled();
+      decide('office');
+      await answer;
+
+      expect(sent()[0].url).toBe(`${OFFICE}/runs`);
+    });
+
+    it('leaves the other connections alone when the local Brain restarts', () => {
       const generation = getBrainConnectionGeneration();
 
       // What the install and restart flow does for the Brain inside the app.
       setConnectionConfig({ brainEndpoint: 'http://localhost:5002' });
-
-      expect(getCurrentConnectionId()).toBe('office');
-      expect(getConnectionConfig().brainEndpoint).toBe(OFFICE);
-      expect(getConnectionConfig(LOCAL_CONNECTION_ID).brainEndpoint).toBe(
-        'http://localhost:5002'
-      );
-      expect(getBrainConnectionGeneration()).toBe(generation);
-
+      expect(getConnectionConfig().brainEndpoint).toBe('http://localhost:5002');
       resetConnectionConfig();
-      expect(getCurrentConnectionId()).toBe('office');
-      expect(getConnectionConfig().brainEndpoint).toBe(OFFICE);
+
+      expect(getConnectionConfig('office').brainEndpoint).toBe(OFFICE);
+      expect(getBrainConnectionGeneration()).toBeGreaterThan(generation);
     });
 
     it('keeps a stream on the connection it was opened on', async () => {
       const opened: string[] = [];
+      setBrainRequestRouter(() => 'office');
       request.mockImplementation(async (url: string, init?: RequestInit) => {
         opened.push(
           `${url} ${new Headers(init?.headers).get(BRAIN_ACCESS_TOKEN_HEADER)}`
         );
-        // The current connection changes while the stream is being opened.
-        selectBrainConnection(LOCAL_CONNECTION_ID);
+        // The Space moves while the stream is being opened.
+        setBrainRequestRouter(() => LOCAL_CONNECTION_ID);
         return new Response('', {
           headers: { 'content-type': 'text/event-stream' },
         });
       });
-      selectBrainConnection('office');
 
       await sseTransport({
         url: '/runs/run-1/stream?after_sequence=0',

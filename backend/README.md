@@ -20,6 +20,7 @@ uv run python main.py
 | `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                            |
 | `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                    |
 | `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)               |
+| `EIGENT_BRAIN_ID`                  | (made once)         | Id that `GET /health` states when there is an access token; kept in `~/.eigent/brain-id`  |
 | `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                     |
 | `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                            |
 | `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                         |
