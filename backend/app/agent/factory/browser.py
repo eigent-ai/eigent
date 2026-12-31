@@ -218,9 +218,22 @@ def browser_agent(
         browser.get("managedBy") == "electron" and browser.get("targetUrl")
         for browser in options.cdp_browsers
     )
-    use_browser = (hands is None or hands.can_use_browser()) and (
+    browser_allowed = hands is None or hands.can_use_browser()
+    use_browser = browser_allowed and (
         not electron_runtime or has_owned_electron_target
     )
+    if browser_allowed and not use_browser:
+        # The app must send an Eigent-owned target for every Browser Agent;
+        # say so, or the Agent silently falls back to curl in its terminal.
+        logger.warning(
+            "No Eigent embedded browser target was sent with this request; "
+            "Browser Toolkit is disabled for the Browser Agent",
+            extra={
+                "project_id": options.project_id,
+                "task_id": options.task_id,
+                "cdp_browsers": len(options.cdp_browsers),
+            },
+        )
     use_terminal = hands is None or hands.can_execute_terminal()
 
     # Acquire CDP browser from pool or use default port (only when browser enabled)

@@ -291,3 +291,51 @@ def test_electron_browser_agent_propagates_exact_owned_target(
     finally:
         browser_factory._cdp_pool_manager.release_by_task(options.task_id)
         task_locks.pop(options.task_id, None)
+
+
+def test_electron_browser_agent_without_owned_target_says_why(
+    sample_chat_data,
+):
+    """The app must send a target; if it does not, the log says so."""
+    sample_chat_data["cdp_browsers"] = []
+    options = Chat(**sample_chat_data)
+
+    from app.service.task import task_locks
+
+    task_locks[options.task_id] = MagicMock()
+    module = "app.agent.factory.browser"
+    try:
+        with (
+            patch.dict(os.environ, {"EIGENT_RUNTIME": "electron"}),
+            patch(f"{module}.agent_model", return_value=MagicMock()),
+            patch(
+                f"{module}.get_working_directory",
+                return_value="/tmp/test_workdir",
+            ),
+            patch("asyncio.create_task"),
+            patch(f"{module}.logger") as logger,
+            patch(f"{module}.HumanToolkit") as human,
+            patch(f"{module}.HybridBrowserToolkit") as browser_toolkit,
+            patch(f"{module}.TerminalToolkit") as terminal,
+            patch(f"{module}.NoteTakingToolkit") as notes,
+            patch(f"{module}.ScreenshotToolkit") as screenshots,
+            patch(f"{module}.SearchToolkit") as search,
+            patch(f"{module}.ToolkitMessageIntegration"),
+        ):
+            human.get_can_use_tools.return_value = []
+            terminal.return_value.shell_exec = MagicMock()
+            notes.return_value.get_tools.return_value = []
+            screenshots.return_value.get_tools.return_value = []
+            search.return_value = MagicMock()
+
+            browser_agent(options)
+
+            # Electron never falls back to the shared CDP port.
+            browser_toolkit.assert_not_called()
+            warnings = [call.args[0] for call in logger.warning.call_args_list]
+            assert any(
+                "No Eigent embedded browser target was sent" in message
+                for message in warnings
+            ), warnings
+    finally:
+        task_locks.pop(options.task_id, None)

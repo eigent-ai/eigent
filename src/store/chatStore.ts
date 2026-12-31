@@ -816,6 +816,10 @@ export function shouldEnsureBrowserForRequest(
   messageContent?: string
 ): boolean {
   if (includesBrowserAgent(workerList)) return true;
+  // Every Workforce has the built-in Browser Agent worker
+  // (backend construct_workforce), so it always needs an Eigent-owned
+  // browser target. Without one the Electron Brain turns its browser off.
+  if (sessionMode === SessionMode.WORKFORCE) return true;
   if (sessionMode !== SessionMode.SINGLE_AGENT) return false;
 
   const content = messageContent || '';
