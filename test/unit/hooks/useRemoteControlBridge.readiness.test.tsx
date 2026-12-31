@@ -31,6 +31,13 @@ vi.mock('@/client/platform', () => ({
 
 vi.mock('@/lib/remoteControl', () => remoteControlMocks);
 
+const getDesktopDevice = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/desktopIdentity', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/desktopIdentity')>()),
+  getDesktopDevice,
+}));
+
 import { useRemoteControlBridge } from '@/hooks/useRemoteControlBridge';
 
 class MockWebSocket {
@@ -61,6 +68,7 @@ describe('useRemoteControlBridge backend readiness', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sockets = [];
+    getDesktopDevice.mockResolvedValue(null);
     vi.stubGlobal('WebSocket', MockWebSocket);
   });
 
@@ -91,5 +99,42 @@ describe('useRemoteControlBridge backend readiness', () => {
     rerender({ backendReady: false });
     expect(sockets[0].close).toHaveBeenCalledTimes(1);
     unmount();
+  });
+
+  const subscribeFrame = async () => {
+    const { unmount } = renderHook(() =>
+      useRemoteControlBridge('desktop-token', true)
+    );
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0].readyState = MockWebSocket.OPEN;
+    sockets[0].onopen?.();
+    const frame = JSON.parse(sockets[0].send.mock.calls[0][0] as string);
+    unmount();
+    return frame;
+  };
+
+  it('tells the server the name and system of this computer', async () => {
+    getDesktopDevice.mockResolvedValue({
+      id: 'desktop-instance',
+      name: 'Studio Mac',
+      platform: 'darwin',
+    });
+
+    expect(await subscribeFrame()).toMatchObject({
+      type: 'subscribe',
+      desktop_instance_id: 'desktop-instance',
+      device_name: 'Studio Mac',
+      device_platform: 'darwin',
+    });
+  });
+
+  it('connects without a name when the computer has none', async () => {
+    getDesktopDevice.mockRejectedValue(new Error('no name'));
+
+    const frame = await subscribeFrame();
+
+    expect(frame.desktop_instance_id).toBe('desktop-instance');
+    expect(frame).not.toHaveProperty('device_name');
+    expect(frame).not.toHaveProperty('device_platform');
   });
 });
