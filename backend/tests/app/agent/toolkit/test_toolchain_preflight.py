@@ -4,10 +4,28 @@ import importlib.util
 import json
 import os
 import runpy
+import stat
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
+
+
+def load_preflight_module():
+    # Load the dependency-free probe without bootstrapping the app, dotenv,
+    # a model client, or the default journal in a developer's home directory.
+    source = (
+        Path(__file__).resolve().parents[4]
+        / "app/utils/toolchain_preflight.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "preflight_under_test", source
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @unittest.skipUnless(
@@ -22,19 +40,7 @@ class ToolchainPreflightTests(unittest.TestCase):
         self.worker_bin = self.root / "worker bin"
         self.worker_bin.mkdir()
         self.environment = {"PATH": str(self.worker_bin)}
-
-        # Load the dependency-free probe without bootstrapping the app, dotenv,
-        # a model client, or the default journal in a developer's home directory.
-        source = (
-            Path(__file__).resolve().parents[4]
-            / "app/utils/toolchain_preflight.py"
-        )
-        spec = importlib.util.spec_from_file_location(
-            "preflight_under_test", source
-        )
-        assert spec is not None and spec.loader is not None
-        self.module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.module)
+        self.module = load_preflight_module()
 
     def inspect(self, **kwargs):
         # None of the code under test may spawn even a version/login-shell probe.
@@ -352,6 +358,412 @@ class ToolchainPreflightTests(unittest.TestCase):
             self.assertFalse(Path(self.environment[key]).exists())
         self.assertNotIn("PRIVATE_SECRET", json.dumps(result))
         self.assertNotIn("do not expose", json.dumps(result))
+
+
+class FakeWindowsDirectories:
+    """Stands in for CreateFileW and GetFileInformationByHandleEx.
+
+    Opening a path behaves like FILE_FLAG_OPEN_REPARSE_POINT: a symlink is
+    opened itself and reported with the symlink reparse tag.
+    """
+
+    SYMLINK_TAG = 0xA000000C
+    CLOUD_TAG = 0x9000601A
+
+    def __init__(self):
+        self.handles = {}
+        self.opened = []
+        self.cloud = set()
+        self.became_links = set()
+        self._next = 100
+
+    def open_directory(self, path):
+        os.lstat(path)
+        self._next += 1
+        self.handles[self._next] = Path(path)
+        self.opened.append(Path(path))
+        return self._next
+
+    def attribute_tag(self, handle):
+        path = self.handles[handle]
+        info = os.lstat(path)
+        attributes = 0x10 if stat.S_ISDIR(info.st_mode) else 0x80
+        tag = 0
+        if stat.S_ISLNK(info.st_mode) or path in self.became_links:
+            attributes, tag = attributes | 0x400, self.SYMLINK_TAG
+        elif path in self.cloud:
+            attributes, tag = attributes | 0x400, self.CLOUD_TAG
+        return attributes, tag
+
+    def close(self, handle):
+        del self.handles[handle]
+
+
+@unittest.skipUnless(os.name == "posix", "uses POSIX symlinks as fixtures")
+class WindowsPreflightTests(unittest.TestCase):
+    """The Windows walk and PATHEXT rules, with the Win32 calls faked."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="eigent-preflight-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve() / "Space with spaces"
+        self.root.mkdir()
+        self.worker_bin = self.root / "worker bin"
+        self.worker_bin.mkdir()
+        self.module = load_preflight_module()
+        self.kernel = FakeWindowsDirectories()
+        for name, value in (
+            ("_WINDOWS", True),
+            ("_HAS_SCOPED_DIRECTORY_FDS", False),
+            ("_extended_path", str),
+            ("_open_windows_directory", self.kernel.open_directory),
+            ("_windows_attribute_tag", self.kernel.attribute_tag),
+            ("_close_windows_handle", self.kernel.close),
+        ):
+            patcher = patch.object(self.module, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def inspect(self, **kwargs):
+        with patch("subprocess.Popen", side_effect=AssertionError("spawn")):
+            return self.module.inspect_toolchain(
+                working_directory=self.root,
+                worker_environment=kwargs.pop(
+                    "worker_environment", {"PATH": str(self.worker_bin)}
+                ),
+                commands=kwargs.pop("commands", []),
+                **kwargs,
+            )
+
+    def frames(self, count=5):
+        directory = self.root / "output" / "resume frames"
+        directory.mkdir(parents=True)
+        for number in range(1, count + 1):
+            (directory / f"frame_{number:04d}.png").write_bytes(b"fixture")
+        return directory
+
+    def test_workspace_is_ready_instead_of_unsupported(self):
+        # HQ-272: every Windows probe used to answer unsupported_platform,
+        # which a Workforce Agent read as an unusable Space folder.
+        result = self.inspect()
+        self.assertEqual(
+            result["directory"],
+            {
+                "status": "ready",
+                "path": str(self.root),
+                "write_test_performed": False,
+            },
+        )
+        self.assertEqual(self.kernel.handles, {})
+
+    def test_sequence_scan_holds_every_directory_on_the_walk(self):
+        directory = self.frames()
+        held = []
+        original_stat = os.stat
+
+        def record(path, *args, **kwargs):
+            held.append(sorted(self.kernel.handles.values()))
+            return original_stat(path, *args, **kwargs)
+
+        with patch("os.stat", side_effect=record):
+            result = self.inspect(
+                directory=str(directory),
+                filename_pattern="frame_%04d.png",
+                end_number=5,
+            )
+        self.assertEqual(result["sequence"]["status"], "complete")
+        self.assertEqual(result["sequence"]["present_count"], 5)
+        self.assertEqual(
+            self.kernel.opened,
+            [self.root, self.root / "output", directory],
+        )
+        self.assertEqual(
+            held, [sorted([self.root, self.root / "output", directory])] * 5
+        )
+        self.assertEqual(self.kernel.handles, {})
+
+    def test_link_on_the_walk_is_rejected_and_not_followed(self):
+        outside = self.root.parent / "outside frames"
+        outside.mkdir()
+        (outside / "frame_0001.png").write_bytes(b"secret")
+        (self.root / "resume").symlink_to(outside, target_is_directory=True)
+        result = self.inspect(
+            directory="resume/inner",
+            filename_pattern="frame_%04d.png",
+            end_number=1,
+        )
+        self.assertEqual(result["directory"]["status"], "symlink_rejected")
+        self.assertEqual(result["sequence"], {"status": "not_inspected"})
+        self.assertNotIn(outside / "inner", self.kernel.opened)
+        self.assertEqual(self.kernel.handles, {})
+
+    def test_directory_turned_into_a_link_during_the_scan_is_discarded(self):
+        directory = self.frames()
+        original_stat = os.stat
+
+        def convert(path, *args, **kwargs):
+            if str(path).endswith("frame_0001.png"):
+                self.kernel.became_links.add(directory)
+            return original_stat(path, *args, **kwargs)
+
+        with patch("os.stat", side_effect=convert):
+            result = self.inspect(
+                directory=str(directory),
+                filename_pattern="frame_%04d.png",
+                end_number=5,
+            )
+        self.assertEqual(result["directory"]["status"], "symlink_rejected")
+        self.assertEqual(result["sequence"], {"status": "not_inspected"})
+        self.assertEqual(self.kernel.handles, {})
+
+    def test_cloud_placeholder_directory_is_not_a_link(self):
+        directory = self.frames()
+        self.kernel.cloud.update({self.root, directory})
+        result = self.inspect(
+            directory=str(directory),
+            filename_pattern="frame_%04d.png",
+            end_number=5,
+        )
+        self.assertEqual(result["directory"]["status"], "ready")
+        self.assertEqual(result["sequence"]["status"], "complete")
+
+    def test_missing_directory_and_file_on_the_walk(self):
+        (self.root / "notes.txt").write_text("fixture")
+        self.assertEqual(
+            self.inspect(directory="output/resume_frames")["directory"],
+            {"status": "missing"},
+        )
+        self.assertEqual(
+            self.inspect(directory="notes.txt")["directory"],
+            {"status": "not_directory"},
+        )
+        self.assertEqual(self.kernel.handles, {})
+
+    def test_stream_names_are_not_paths(self):
+        self.assertEqual(
+            self.inspect(directory="output:hidden")["directory"]["status"],
+            "invalid_path",
+        )
+        self.assertEqual(
+            self.inspect(filename_pattern="frame:%04d.png", end_number=5)[
+                "sequence"
+            ]["status"],
+            "invalid_request",
+        )
+        self.assertEqual(self.kernel.opened, [self.root])
+
+    def test_path_lookup_follows_pathext_order(self):
+        (self.worker_bin / "python.exe").write_text("never run")
+        (self.worker_bin / "python.cmd").write_text("never run")
+        (self.worker_bin / "ffmpeg").write_text("no extension: not run")
+        (self.worker_bin / "ffmpeg").chmod(0o755)
+        later_bin = self.root / "later bin"
+        later_bin.mkdir()
+        (later_bin / "uv.exe").write_text("never run")
+        environment = {
+            "PATH": f'"{self.worker_bin}"' + os.pathsep + str(later_bin),
+            "PATHEXT": ".COM;.EXE;.BAT;.CMD",
+        }
+        result = self.inspect(
+            commands=["python", "python.cmd", "ffmpeg", "uv"],
+            worker_environment=environment,
+        )
+        self.assertEqual(
+            [
+                (item["status"], item.get("path"))
+                for item in result["commands"]
+            ],
+            [
+                ("found_on_worker_path", str(self.worker_bin / "python.exe")),
+                ("found_on_worker_path", str(self.worker_bin / "python.cmd")),
+                ("not_found", None),
+                ("found_on_worker_path", str(later_bin / "uv.exe")),
+            ],
+        )
+
+    def test_pathext_comes_from_the_worker_with_a_safe_default(self):
+        (self.worker_bin / "tool.py").write_text("never run")
+        (self.worker_bin / "tool.exe").write_text("never run")
+        found = self.inspect(
+            commands=["tool"],
+            worker_environment={
+                "PATH": str(self.worker_bin),
+                "PATHEXT": ".PY;.EXE",
+            },
+        )["commands"][0]
+        self.assertEqual(found["path"], str(self.worker_bin / "tool.py"))
+        default = self.inspect(
+            commands=["tool"],
+            worker_environment={
+                "PATH": str(self.worker_bin),
+                "PATHEXT": "junk\x00",
+            },
+        )["commands"][0]
+        self.assertEqual(default["path"], str(self.worker_bin / "tool.exe"))
+
+    def test_explicit_workspace_command_uses_pathext(self):
+        (self.worker_bin / "a tool.cmd").write_text("never run")
+        (self.worker_bin / "readme").write_text("not a program")
+        result = self.inspect(
+            commands=["worker bin/a tool", "worker bin/readme"],
+        )
+        self.assertEqual(
+            [
+                (item["status"], item.get("path"))
+                for item in result["commands"]
+            ],
+            [
+                ("found_in_workspace", str(self.worker_bin / "a tool.cmd")),
+                ("not_executable", None),
+            ],
+        )
+        self.assertEqual(self.kernel.handles, {})
+
+
+class ReparsePointTests(unittest.TestCase):
+    def test_only_name_surrogates_count_as_links(self):
+        module = load_preflight_module()
+        regular = stat.S_IFREG | 0o644
+        cases = {
+            "plain file": (regular, 0, 0, False),
+            "symlink mode": (stat.S_IFLNK | 0o777, 0, 0, True),
+            "junction": (stat.S_IFDIR, 0x400, 0xA0000003, True),
+            "symlink tag": (regular, 0x400, 0xA000000C, True),
+            "OneDrive placeholder": (regular, 0x400, 0x9000601A, False),
+            "deduplicated file": (regular, 0x400, 0x80000013, False),
+        }
+        for name, (mode, attributes, tag, expected) in cases.items():
+            with self.subTest(name=name):
+                info = SimpleNamespace(
+                    st_mode=mode,
+                    st_file_attributes=attributes,
+                    st_reparse_tag=tag,
+                )
+                self.assertIs(module._is_link(info), expected)
+        unknown = SimpleNamespace(st_mode=regular, st_file_attributes=0x400)
+        self.assertTrue(module._is_link(unknown))
+
+
+@unittest.skipUnless(os.name == "nt", "real Windows directories")
+class RealWindowsPreflightTests(unittest.TestCase):
+    """Run on Windows; the Linux CI covers the same rules with fakes."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="eigent-preflight-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve() / "Space with spaces"
+        self.root.mkdir()
+        self.module = load_preflight_module()
+
+    def inspect(self, **kwargs):
+        return self.module.inspect_toolchain(
+            working_directory=self.root,
+            worker_environment=kwargs.pop("worker_environment", {}),
+            commands=kwargs.pop("commands", []),
+            **kwargs,
+        )
+
+    def deep_frames(self):
+        directory = self.root
+        while len(str(directory)) < 300:
+            directory = directory / ("nested folder " + "x" * 30)
+        directory = directory / "frames"
+        os.makedirs(self.module._extended_path(directory))
+        for number in range(1, 4):
+            with open(
+                self.module._extended_path(
+                    directory / f"frame_{number:04d}.png"
+                ),
+                "wb",
+            ) as handle:
+                handle.write(b"fixture")
+        return directory
+
+    def test_workspace_and_deep_sequence_are_inspected(self):
+        self.assertEqual(self.inspect()["directory"]["status"], "ready")
+        directory = self.deep_frames()
+        result = self.inspect(
+            directory=str(directory),
+            filename_pattern="frame_%04d.png",
+            end_number=3,
+        )
+        self.assertEqual(result["directory"]["status"], "ready")
+        self.assertEqual(result["sequence"]["status"], "complete")
+        self.assertEqual(result["sequence"]["present_count"], 3)
+
+    def test_junction_is_rejected(self):
+        import _winapi
+
+        outside = self.root.parent / "outside frames"
+        outside.mkdir()
+        (outside / "frame_0001.png").write_bytes(b"secret")
+        _winapi.CreateJunction(str(outside), str(self.root / "resume"))
+        result = self.inspect(
+            directory="resume", filename_pattern="frame_%04d.png", end_number=1
+        )
+        self.assertEqual(result["directory"]["status"], "symlink_rejected")
+        self.assertEqual(result["sequence"], {"status": "not_inspected"})
+
+    def test_held_directory_cannot_be_renamed_during_the_scan(self):
+        directory = self.root / "frames"
+        directory.mkdir()
+        for number in range(1, 4):
+            (directory / f"frame_{number:04d}.png").write_bytes(b"fixture")
+        refused = []
+        original_stat = os.stat
+
+        def try_rename(path, *args, **kwargs):
+            if str(path).endswith("frame_0001.png"):
+                try:
+                    os.rename(directory, self.root / "moved")
+                except PermissionError as error:
+                    refused.append(error)
+            return original_stat(path, *args, **kwargs)
+
+        with patch("os.stat", side_effect=try_rename):
+            result = self.inspect(
+                directory="frames",
+                filename_pattern="frame_%04d.png",
+                end_number=3,
+            )
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(result["sequence"]["status"], "complete")
+        os.rename(directory, self.root / "moved")
+
+    def test_windows_names_and_anchors(self):
+        drive = self.root.drive
+        for operand, status in (
+            (drive + "frames", "outside_workspace"),
+            ("\\frames", "outside_workspace"),
+            ("frames:stream", "invalid_path"),
+            ("CON", "missing"),
+        ):
+            with self.subTest(operand=operand):
+                self.assertEqual(
+                    self.inspect(directory=operand)["directory"]["status"],
+                    status,
+                )
+
+    def test_commands_are_found_through_pathext(self):
+        worker_bin = self.root / "worker bin"
+        worker_bin.mkdir()
+        (worker_bin / "tool.exe").write_bytes(b"never run")
+        environment = {"PATH": str(worker_bin), "PATHEXT": ".COM;.EXE"}
+        result = self.inspect(
+            commands=["tool", "worker bin\\tool", "missing"],
+            worker_environment=environment,
+        )
+        self.assertEqual(
+            [
+                (item["status"], item.get("path"))
+                for item in result["commands"]
+            ],
+            [
+                ("found_on_worker_path", str(worker_bin / "tool.exe")),
+                ("found_in_workspace", str(worker_bin / "tool.exe")),
+                ("not_found", None),
+            ],
+        )
 
 
 class PreflightPromptTests(unittest.TestCase):

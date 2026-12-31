@@ -252,6 +252,73 @@ def test_preflight_does_not_reselect_integrated_runtime_after_run_change(
     toolkit._create_layered_venv.assert_not_called()
 
 
+def _preflight(toolkit):
+    return next(
+        tool
+        for tool in toolkit.get_tools()
+        if tool.get_function_name() == "terminal_preflight"
+    )
+
+
+def test_space_path_operands_read_the_agent_checkout(
+    toolkit, run_context, tmp_path
+):
+    # HQ-272: the planner hands Workforce Agents the Space path, while their
+    # commands run in their own checkout. Preflight maps it like shell_exec.
+    space = tmp_path / "Space"
+    space.mkdir()
+    checkout = tmp_path / "worktrees" / "developer agent"
+    frames = checkout / "output" / "frames"
+    frames.mkdir(parents=True)
+    (frames / "frame_0001.png").write_bytes(b"fixture")
+    tool = checkout / "tools" / "render"
+    tool.parent.mkdir()
+    tool.write_text("fixture, never executed")
+    tool.chmod(0o755)
+    context = replace(run_context, working_directory=space)
+    toolkit.working_dir = str(checkout)
+    toolkit._workspace_run_id = context.run_id
+    with run_context_scope(context):
+        result = json.loads(
+            _preflight(toolkit).func(
+                commands=[str(space / "tools" / "render"), "blender"],
+                directory=str(space / "output" / "frames"),
+                filename_pattern="frame_%04d.png",
+                end_number=1,
+            )
+        )
+        outside = json.loads(
+            _preflight(toolkit).func(
+                commands=[], directory=str(tmp_path / "worktrees")
+            )
+        )
+    assert result["working_directory"] == str(checkout)
+    assert result["directory"] == {
+        "status": "ready",
+        "path": str(frames),
+        "write_test_performed": False,
+    }
+    assert result["sequence"]["status"] == "complete"
+    assert result["commands"][0]["status"] == "found_in_workspace"
+    assert result["commands"][0]["path"] == str(tool)
+    assert result["commands"][1]["status"] == "not_found"
+    assert outside["directory"] == {"status": "outside_workspace"}
+
+
+def test_preflight_after_a_run_change_reads_the_space_like_pwd(
+    toolkit, run_context, tmp_path
+):
+    space = tmp_path / "Space"
+    space.mkdir()
+    toolkit.working_dir = str(tmp_path / "worktrees" / "earlier run")
+    toolkit._workspace_run_id = "earlier-run"
+    context = replace(run_context, working_directory=space)
+    with run_context_scope(context):
+        result = json.loads(_preflight(toolkit).func(commands=[]))
+    assert result["working_directory"] == str(space)
+    assert result["directory"]["status"] == "ready"
+
+
 def test_preflight_completion_does_not_settle_a_background_tool(
     toolkit, current_runtime, tmp_path, monkeypatch
 ):

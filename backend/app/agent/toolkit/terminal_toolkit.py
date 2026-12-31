@@ -173,6 +173,33 @@ def _remap_workspace_command(
     )
 
 
+def _remap_workspace_operand(
+    operand: str,
+    *,
+    visible_root: Path,
+    mutation_root: Path,
+) -> str:
+    """Map one whole path from the visible Space into the admitted checkout.
+
+    terminal_preflight takes whole paths, not shell text, and must read a
+    Space path the way the next shell command would after
+    `_remap_workspace_command`.  Relative paths already follow the cwd.
+    """
+
+    path = Path(operand)
+    if not path.is_absolute():
+        return operand
+    for source in dict.fromkeys(
+        (visible_root, visible_root.expanduser().resolve())
+    ):
+        try:
+            relative = path.relative_to(source)
+        except ValueError:
+            continue
+        return str(mutation_root / relative)
+    return operand
+
+
 def is_secret_broker_environment_key(name: str) -> bool:
     return bool(_SECRET_BROKER_ENVIRONMENT_KEY.fullmatch(name.strip().upper()))
 
@@ -820,6 +847,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             runtime_environment = self._runtime_env_vars
             for key in (
                 "PATH",
+                "PATHEXT",
                 "EIGENT_RUNTIME_DIR",
                 "EIGENT_CACHE_DIR",
                 "EIGENT_INTERMEDIATE_DIR",
@@ -847,8 +875,34 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     [str(Path(venv) / bin_dir)]
                     + ([environment["PATH"]] if "PATH" in environment else [])
                 )
+        root = Path(self.working_dir)
+        run_context = run_context_for_task(self.api_task_id)
+        if run_context is not None:
+            visible_root = Path(run_context.working_directory)
+            if getattr(self, "_workspace_run_id", None) != run_context.run_id:
+                # Same answer as `pwd`: this Run has not started a command,
+                # so the cwd left by an earlier Run is not its workspace.
+                root = visible_root
+            # Agents are told the Space path, while a Workforce Agent's
+            # commands run in its own checkout; read it as shell_exec does.
+            directory = (
+                _remap_workspace_operand(
+                    directory, visible_root=visible_root, mutation_root=root
+                )
+                if directory is not None
+                else None
+            )
+            commands = [
+                _remap_workspace_operand(
+                    command, visible_root=visible_root, mutation_root=root
+                )
+                if isinstance(command, str)
+                and ("/" in command or "\\" in command)
+                else command
+                for command in commands
+            ]
         report = inspect_toolchain(
-            working_directory=Path(self.working_dir),
+            working_directory=root,
             worker_environment=environment,
             commands=commands,
             directory=directory,
