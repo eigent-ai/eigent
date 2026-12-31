@@ -491,6 +491,7 @@
   "space-location-confirm": "Sposta spazio",
   "space-location-folder-label": "Cartella su quel computer",
   "space-location-folder-note": "Il percorso completo di una cartella già presente lì.",
+  "space-location-folder-unavailable": "{{device}} non può usare quella cartella. Controlla il percorso e che la cartella esista lì.",
   "space-location-unencrypted": "La connessione a {{address}} non è crittografata. Altre persone nella rete potrebbero leggere le tue attività e i tuoi file. Se puoi, usa un indirizzo https.",
   "space-location-checking": "Verifica della connessione…",
   "space-location-offline": "{{device}} non risponde. Verifica che Eigent sia in esecuzione lì e raggiungibile da qui.",

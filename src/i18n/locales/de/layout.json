@@ -491,6 +491,7 @@
   "space-location-confirm": "Space verschieben",
   "space-location-folder-label": "Ordner auf diesem anderen Computer",
   "space-location-folder-note": "Der vollständige Pfad eines Ordners, den es dort bereits gibt.",
+  "space-location-folder-unavailable": "{{device}} kann diesen Ordner nicht verwenden. Prüfe den Pfad und ob der Ordner dort existiert.",
   "space-location-unencrypted": "Die Verbindung zu {{address}} ist nicht verschlüsselt. Andere im Netzwerk könnten deine Aufgaben und Dateien lesen. Verwende nach Möglichkeit eine https-Adresse.",
   "space-location-checking": "Verbindung wird geprüft…",
   "space-location-offline": "{{device}} antwortet nicht. Prüfe, ob Eigent dort läuft und von hier erreichbar ist.",

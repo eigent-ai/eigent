@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   fetchSpace: vi.fn(),
   identity: vi.fn(),
   relocate: vi.fn(),
+  scratch: vi.fn(),
   unbind: vi.fn(),
   update: vi.fn(),
   usedHere: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@/service/spaceApi', () => ({
 }));
 vi.mock('@/service/workspaceApi', () => ({
   bindWorkspaceToSpace: mocks.bind,
+  createScratchWorkspaceForSpace: mocks.scratch,
   fetchSpacesUsedHere: mocks.usedHere,
   fetchWorkspaceCapabilities: mocks.capabilities,
   fetchWorkspaceCurrent: mocks.current,
@@ -391,6 +393,10 @@ describe('moveSpaceToConnection', () => {
       },
     });
     expect(mocks.capabilities).toHaveBeenCalledWith(OFFICE);
+    expect(mocks.scratch).toHaveBeenCalledWith(
+      { space_id: 'a', email: 'ana@example.com', user_id: 2 },
+      OFFICE
+    );
     expect(mocks.bind).not.toHaveBeenCalled();
   });
 

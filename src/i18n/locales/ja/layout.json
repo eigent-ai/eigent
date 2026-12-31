@@ -482,6 +482,7 @@
   "space-location-confirm": "スペースを移動",
   "space-location-folder-label": "そのコンピューター上のフォルダ",
   "space-location-folder-note": "そこにすでにあるフォルダのフルパス。",
+  "space-location-folder-unavailable": "{{device}} はそのフォルダを使えません。パスと、フォルダがそこにあることを確認してください。",
   "space-location-unencrypted": "{{address}} への接続は暗号化されていません。同じネットワークの他の人がタスクやファイルを読み取る可能性があります。できれば https のアドレスを使ってください。",
   "space-location-checking": "接続を確認しています…",
   "space-location-offline": "{{device}} が応答しません。そこで Eigent が起動していて、ここから接続できるか確認してください。",

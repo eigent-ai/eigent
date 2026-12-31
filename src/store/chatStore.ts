@@ -91,6 +91,7 @@ import {
 } from '@/lib/runEvents';
 import { rememberRunModel } from '@/lib/runModelSelection';
 import { runTerminalReasonText } from '@/lib/runTerminalReason';
+import { connectedSpaceRoot } from '@/lib/scratchSpaceWorkspace';
 import { buildSearchRuntimeConfig } from '@/lib/searchConfig';
 import { hasSessionPane } from '@/lib/sessionPaneLifetime';
 import { getSpaceElsewhereMessage, resolveSpaceHome } from '@/lib/spaceHome';
@@ -4118,7 +4119,14 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         : null;
       // The folder is a path on the computer that runs the Task.
       const spaceRootPath = !onThisComputer
-        ? requestSpace?.homeRootPath || undefined
+        ? (!type &&
+            (await connectedSpaceRoot({
+              email,
+              userId: getAuthStore().user_id,
+              space: requestSpace,
+              connectionId,
+            }))) ||
+          undefined
         : isLocalWorkspaceSpace(requestSpace)
           ? requestSpace?.rootPath || undefined
           : undefined;

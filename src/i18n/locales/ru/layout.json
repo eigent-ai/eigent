@@ -482,6 +482,7 @@
   "space-location-confirm": "Переместить пространство",
   "space-location-folder-label": "Папка на том компьютере",
   "space-location-folder-note": "Полный путь к папке, которая там уже есть.",
+  "space-location-folder-unavailable": "{{device}} не может использовать эту папку. Проверьте путь и что папка там существует.",
   "space-location-unencrypted": "Соединение с {{address}} не зашифровано. Другие пользователи сети могут прочитать ваши задачи и файлы. По возможности используйте адрес https.",
   "space-location-checking": "Проверка соединения…",
   "space-location-offline": "{{device}} не отвечает. Проверьте, что Eigent там запущен и доступен отсюда.",

@@ -482,6 +482,7 @@
   "space-location-confirm": "Déplacer l’espace",
   "space-location-folder-label": "Dossier sur cet autre ordinateur",
   "space-location-folder-note": "Le chemin complet d’un dossier qui s’y trouve déjà.",
+  "space-location-folder-unavailable": "{{device}} ne peut pas utiliser ce dossier. Vérifiez le chemin et que le dossier existe là-bas.",
   "space-location-unencrypted": "La connexion à {{address}} n’est pas chiffrée. D’autres personnes sur le réseau pourraient lire vos tâches et vos fichiers. Utilisez une adresse https si possible.",
   "space-location-checking": "Vérification de la connexion…",
   "space-location-offline": "{{device}} ne répond pas. Vérifiez qu’Eigent y est lancé et qu’il est accessible d’ici.",

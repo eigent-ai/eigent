@@ -105,6 +105,13 @@ function shouldAttachAuthHeader(url: string): boolean {
   return !url.includes('http://') && !url.includes('https://');
 }
 
+/** Headers that carry the signed-in account or this app's own credential. */
+const ACCOUNT_HEADERS = new Set([
+  'authorization',
+  'x-user-id',
+  LOCAL_CONTROL_CAPABILITY_HEADER.toLowerCase(),
+]);
+
 async function buildBrainHeaders(
   url: string,
   customHeaders: Record<string, string> = {},
@@ -126,6 +133,10 @@ async function buildBrainHeaders(
     // the Brain inside this app. It gets the signed-in account only when the
     // connection says so.
     const connection = requireBrainConnection(connectionId);
+    // Also when a caller added it by hand.
+    for (const name of Object.keys(headers)) {
+      if (ACCOUNT_HEADERS.has(name.toLowerCase())) delete headers[name];
+    }
     if (shouldAttachAuthHeader(url)) {
       Object.assign(headers, await brainConnectionHeaders(connection));
       if (connection.sendAccount && token) {

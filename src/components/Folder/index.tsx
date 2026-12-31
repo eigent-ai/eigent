@@ -1251,8 +1251,7 @@ export default function Folder({
   // A folder on another computer is read through the Eigent there.
   const isConnectedSpace = useSpaceHome(activeSpace).place === 'connected';
   const useBrainWorkspaceFiles = Boolean(
-    fileSpaceId &&
-    (activeSpace?.rootPath || (isConnectedSpace && activeSpace?.homeRootPath))
+    fileSpaceId && (activeSpace?.rootPath || isConnectedSpace)
   );
   const useSpaceScopedRemoteFiles =
     !isLocalWorkspaceSpace(activeSpace) && !useBrainWorkspaceFiles;

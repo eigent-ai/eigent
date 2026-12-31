@@ -482,6 +482,7 @@
   "space-location-confirm": "نقل المساحة",
   "space-location-folder-label": "المجلد على ذلك الكمبيوتر",
   "space-location-folder-note": "المسار الكامل لمجلد موجود هناك بالفعل.",
+  "space-location-folder-unavailable": "لا يمكن لـ {{device}} استخدام ذلك المجلد. تحقق من المسار ومن وجود المجلد هناك.",
   "space-location-unencrypted": "الاتصال بـ {{address}} غير مشفّر. قد يتمكن آخرون على الشبكة من قراءة مهامك وملفاتك. استخدم عنوان https إن أمكن.",
   "space-location-checking": "جارٍ التحقق من الاتصال…",
   "space-location-offline": "{{device}} لا يستجيب. تأكد من أن Eigent يعمل هناك ومن إمكانية الوصول إليه من هنا.",

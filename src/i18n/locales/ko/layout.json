@@ -482,6 +482,7 @@
   "space-location-confirm": "스페이스 이동",
   "space-location-folder-label": "해당 컴퓨터의 폴더",
   "space-location-folder-note": "그 컴퓨터에 이미 있는 폴더의 전체 경로입니다.",
+  "space-location-folder-unavailable": "{{device}}에서 그 폴더를 사용할 수 없습니다. 경로와 폴더가 그곳에 있는지 확인하세요.",
   "space-location-unencrypted": "{{address}} 연결은 암호화되지 않았습니다. 네트워크의 다른 사람이 작업과 파일을 읽을 수 있습니다. 가능하면 https 주소를 사용하세요.",
   "space-location-checking": "연결 확인 중…",
   "space-location-offline": "{{device}}이(가) 응답하지 않습니다. 그곳에서 Eigent가 실행 중이고 여기에서 연결할 수 있는지 확인하세요.",

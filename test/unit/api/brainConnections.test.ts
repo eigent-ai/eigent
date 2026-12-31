@@ -166,6 +166,29 @@ describe('Brain connections', () => {
       expect(call.headers.get('X-Channel')).toBe('desktop');
     });
 
+    it('does not get the account from a header that a caller added', async () => {
+      request.mockImplementation(
+        async () =>
+          new Response('', {
+            headers: { 'content-type': 'text/event-stream' },
+          })
+      );
+
+      // What reopening a Session does.
+      await sseTransport({
+        url: '/runs/run-1/stream?after_sequence=0',
+        method: 'GET',
+        connectionId: 'office',
+        extraHeaders: { Authorization: 'Bearer account-token' },
+        onmessage: () => undefined,
+      });
+
+      const [call] = sent();
+      expect(call.url).toContain(`${OFFICE}/runs/run-1/stream`);
+      expect(call.headers.get(BRAIN_ACCESS_TOKEN_HEADER)).toBe('office-token');
+      expect(call.headers.has('Authorization')).toBe(false);
+    });
+
     it('gets the signed-in account only when the connection says so', async () => {
       registerOffice({ sendAccount: true });
 

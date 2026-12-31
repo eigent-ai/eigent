@@ -129,8 +129,12 @@ export const bindWorkspaceToSpace = async (
     : fetchPost('/workspace/bind', payload);
 
 export const createScratchWorkspaceForSpace = async (
-  payload: WorkspaceScratchPayload
-): Promise<WorkspaceCurrent> => fetchPost('/workspace/scratch', payload);
+  payload: WorkspaceScratchPayload,
+  options?: WorkspaceRequestOptions
+): Promise<WorkspaceCurrent> =>
+  options
+    ? fetchPost('/workspace/scratch', payload, undefined, options)
+    : fetchPost('/workspace/scratch', payload);
 
 export const unbindWorkspaceFromBrain = async (
   spaceId: string,

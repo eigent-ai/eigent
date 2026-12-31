@@ -36,6 +36,7 @@ import {
 } from '@/service/spaceApi';
 import {
   bindWorkspaceToSpace,
+  createScratchWorkspaceForSpace,
   fetchSpacesUsedHere,
   fetchWorkspaceCapabilities,
   fetchWorkspaceCurrent,
@@ -227,6 +228,13 @@ async function placeSpace({
     });
   const space = await proxyFetchSpace(spaceId);
   if (space.sourceType !== 'folder') {
+    if (connectionId !== LOCAL_CONNECTION_ID) {
+      // That Eigent makes the folder now, so Files can show it right away.
+      await createScratchWorkspaceForSpace(
+        { space_id: spaceId, email, user_id: userId },
+        { connectionId }
+      );
+    }
     storeSpace(await recordHome(), accountKey);
     return true;
   }

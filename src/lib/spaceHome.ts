@@ -13,7 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { getDesktopDevice, type DesktopDevice } from '@/lib/desktopIdentity';
-import { isLegacySpace } from '@/lib/spaceLabel';
+import { isLegacySpace, isLocalWorkspaceSpace } from '@/lib/spaceLabel';
 import type { Space } from '@/store/spaceStore';
 import type { TFunction } from 'i18next';
 import { useMemo } from 'react';
@@ -270,4 +270,22 @@ export function getSpaceElsewhereMessage(home: SpaceHome, t: TFunction) {
   return home.name
     ? t('layout.space-home-task-refused', { device: home.name })
     : t('layout.space-home-task-refused-unknown');
+}
+
+/**
+ * True when Tasks of a Space work in one folder that Eigent can reach: a
+ * folder of this computer, or one of the Eigent that a connection leads to.
+ */
+export function hasWorkspaceFolder(space: Space | null | undefined): boolean {
+  return (
+    isLocalWorkspaceSpace(space) ||
+    resolveSpaceHome(space).place === 'connected'
+  );
+}
+
+/** How a new Session of a Space writes: in its folder, or to outputs only. */
+export function newSessionWorkdirMode(
+  space: Space | null | undefined
+): 'direct-write' | 'artifact-only' {
+  return hasWorkspaceFolder(space) ? 'direct-write' : 'artifact-only';
 }

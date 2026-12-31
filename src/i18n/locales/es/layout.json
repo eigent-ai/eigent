@@ -482,6 +482,7 @@
   "space-location-confirm": "Mover espacio",
   "space-location-folder-label": "Carpeta en ese ordenador",
   "space-location-folder-note": "La ruta completa de una carpeta que ya existe allí.",
+  "space-location-folder-unavailable": "{{device}} no puede usar esa carpeta. Comprueba la ruta y que la carpeta exista allí.",
   "space-location-unencrypted": "La conexión con {{address}} no está cifrada. Otras personas de la red podrían leer tus tareas y archivos. Usa una dirección https si puedes.",
   "space-location-checking": "Comprobando la conexión…",
   "space-location-offline": "{{device}} no responde. Comprueba que Eigent se esté ejecutando allí y que puedas acceder desde aquí.",

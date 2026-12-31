@@ -484,6 +484,7 @@
   "space-location-confirm": "移动空间",
   "space-location-folder-label": "那台电脑上的文件夹",
   "space-location-folder-note": "那台电脑上已有文件夹的完整路径。",
+  "space-location-folder-unavailable": "{{device}} 无法使用该文件夹。请检查路径，并确认该文件夹在那里存在。",
   "space-location-unencrypted": "与 {{address}} 的连接未加密。同一网络中的其他人可能会读到你的任务和文件。请尽量使用 https 地址。",
   "space-location-checking": "正在检查连接…",
   "space-location-offline": "{{device}} 没有响应。请确认 Eigent 正在那里运行，并且从这里可以访问。",

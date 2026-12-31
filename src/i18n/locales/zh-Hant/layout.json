@@ -484,6 +484,7 @@
   "space-location-confirm": "移動空間",
   "space-location-folder-label": "那台電腦上的資料夾",
   "space-location-folder-note": "那台電腦上已有資料夾的完整路徑。",
+  "space-location-folder-unavailable": "{{device}} 無法使用該資料夾。請檢查路徑，並確認該資料夾在那裡存在。",
   "space-location-unencrypted": "與 {{address}} 的連線未加密。同一網路中的其他人可能會讀到你的任務和檔案。請盡量使用 https 位址。",
   "space-location-checking": "正在檢查連線…",
   "space-location-offline": "{{device}} 沒有回應。請確認 Eigent 正在那裡執行，並且可以從這裡連線。",

@@ -16,7 +16,10 @@ import {
   getRecordedSpaceHome,
   getSpaceElsewhereMessage,
   getSpaceHomeLabel,
+  hasWorkspaceFolder,
+  newSessionWorkdirMode,
   resolveSpaceHome,
+  useSpaceHomeStore,
   withoutLocalWorkspaceMetadata,
   withSpaceHome,
 } from '@/lib/spaceHome';
@@ -114,7 +117,6 @@ describe('resolveSpaceHome', () => {
 
 describe('withSpaceHome', () => {
   it('keeps a folder of another computer out of rootPath', async () => {
-    const { useSpaceHomeStore } = await import('@/lib/spaceHome');
     useSpaceHomeStore.setState(on(PC));
     const recorded = space({
       rootFingerprint: { inode: 1 },
@@ -197,5 +199,39 @@ describe('withoutLocalWorkspaceMetadata', () => {
     });
     expect(metadata.localWorkspaceRoot).toBeTruthy();
     expect(withoutLocalWorkspaceMetadata(undefined)).toBeUndefined();
+  });
+});
+
+describe('where a new Session writes', () => {
+  const at = (id: string) =>
+    withSpaceHome({
+      id: 'space',
+      name: 'Research',
+      sourceType: 'folder',
+      rootPath: '/home/dev/research',
+      status: 'active',
+      schemaVersion: 2,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata: { homeDevice: { id, name: 'Office' } },
+    });
+
+  it('is the folder there when a connection leads to it', () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_here', name: 'Studio iMac', platform: 'darwin' },
+      usedElsewhere: {},
+      brains: { brain_office: { connectionId: 'office', name: 'Office' } },
+    });
+
+    const connected = at('brain_office');
+    // Still no path that code here could take for a folder of this computer.
+    expect(connected.rootPath).toBeNull();
+    expect(hasWorkspaceFolder(connected)).toBe(true);
+    expect(newSessionWorkdirMode(connected)).toBe('direct-write');
+
+    // Another computer, or an Eigent this device has no connection to.
+    expect(newSessionWorkdirMode(at('desk_other'))).toBe('artifact-only');
+    expect(newSessionWorkdirMode(at('brain_other'))).toBe('artifact-only');
+    useSpaceHomeStore.setState({ brains: {} });
   });
 });

@@ -491,6 +491,7 @@
   "space-location-confirm": "Move Space",
   "space-location-folder-label": "Folder on that computer",
   "space-location-folder-note": "The full path of a folder that is already there.",
+  "space-location-folder-unavailable": "{{device}} can't use that folder. Check the path, and that the folder exists there.",
   "space-location-unencrypted": "The connection to {{address}} isn't encrypted. Others on the network could read your Tasks and files. Use an https address if you can.",
   "space-location-checking": "Checking the connection…",
   "space-location-offline": "{{device}} isn't answering. Check that Eigent is running there and that you can reach it from here.",

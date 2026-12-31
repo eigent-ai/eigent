@@ -12,7 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { isLocalWorkspaceSpace } from '@/lib/spaceLabel';
+import { hasWorkspaceFolder } from '@/lib/spaceHome';
 import {
   bootstrapWorkspaceGit,
   createWorkspaceSavePoint,
@@ -70,7 +70,7 @@ export function useWorkspaceSavePoint({
     space &&
     email &&
     !spaceId.startsWith('legacy_') &&
-    isLocalWorkspaceSpace(space)
+    hasWorkspaceFolder(space)
   );
   const eigentOwnedSpace = space?.sourceType === 'blank';
 

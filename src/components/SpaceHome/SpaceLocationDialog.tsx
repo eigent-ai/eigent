@@ -13,7 +13,13 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { Alert } from '@/components/ui/alert';
-import ConfirmModal from '@/components/ui/alertDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogContentSection,
+  DialogFooter,
+  DialogHeader,
+} from '@/components/ui/dialog';
 import { DsText } from '@/components/ui/ds-text';
 import { Input } from '@/components/ui/input';
 import {
@@ -63,7 +69,15 @@ function moveErrorMessage(
   if (device && status === 401) {
     return t('layout.space-location-refused', { device });
   }
-  return getFolderSpaceErrorMessage(error, t, 'layout.space-location-failed');
+  const message = getFolderSpaceErrorMessage(
+    error,
+    t,
+    'layout.space-location-failed'
+  );
+  // That text names this device; the folder is on the other one.
+  return device && message === t('layout.workspace-folder-unavailable')
+    ? t('layout.space-location-folder-unavailable', { device })
+    : message;
 }
 
 interface SpaceLocationDialogProps {
@@ -166,93 +180,104 @@ function OpenSpaceLocationDialog({
   };
 
   return (
-    <ConfirmModal
-      isOpen
-      onClose={() => {
-        if (!moving) onClose();
-      }}
-      onConfirm={() => void move()}
-      closeOnConfirm={false}
-      title={t('layout.space-location-title')}
-      message={t('layout.space-location-description')}
-      confirmText={t('layout.space-location-confirm')}
-      confirmVariant="primary"
-      confirmDisabled={
-        moving ||
-        !target ||
-        target === current ||
-        busy ||
-        Boolean(unusable) ||
-        (Boolean(connection) && checking) ||
-        (needsFolder && !folder.trim())
-      }
-    >
-      <div className="flex min-w-0 flex-col gap-ds-12">
-        <div className="flex min-w-0 flex-col gap-ds-6">
-          <DsText id={labelId} role="meta" weight="semibold">
-            {t('layout.space-location-label')}
-          </DsText>
-          <Select
-            value={target}
-            disabled={moving}
-            onValueChange={(value) => {
-              setTarget(value);
-              setFailure(null);
-            }}
-          >
-            <SelectTrigger wrapperClassName="w-full" aria-labelledby={labelId}>
-              <SelectValue placeholder={home.name ?? undefined} />
-            </SelectTrigger>
-            <SelectContent fitTrigger>
-              <SelectItem value={LOCAL_CONNECTION_ID}>
-                {t('layout.space-home-this-computer')}
-              </SelectItem>
-              {connections.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {connectionName(item)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {needsFolder && target !== current ? (
-          <Input
-            title={t('layout.space-location-folder-label')}
-            aria-label={t('layout.space-location-folder-label')}
-            note={t('layout.space-location-folder-note')}
-            value={folder}
-            disabled={moving}
-            placeholder="/home/me/project"
-            onChange={(event) => {
-              setFolder(event.target.value);
-              setFailure(null);
-            }}
-          />
-        ) : null}
-        {connection?.unencrypted ? (
-          <Alert role="note" tone="warning">
-            <DsText role="base">
-              {t('layout.space-location-unencrypted', {
-                address: connection.endpoint,
-              })}
+    <Dialog open onOpenChange={(open) => !open && !moving && onClose()}>
+      <DialogContent
+        size="sm"
+        overlayVariant="dimmed"
+        showCloseButton={!moving}
+        aria-describedby={undefined}
+      >
+        <DialogHeader
+          title={t('layout.space-location-title')}
+          subtitle={t('layout.space-location-description')}
+        />
+        <DialogContentSection className="flex min-w-0 flex-col gap-ds-12">
+          <div className="flex min-w-0 flex-col gap-ds-6">
+            <DsText id={labelId} role="meta" weight="semibold">
+              {t('layout.space-location-label')}
             </DsText>
-          </Alert>
-        ) : null}
-        <div role="status" aria-live="polite">
-          {problem || (connection && checking) ? (
-            <DsText
-              role="base"
-              className={
-                problem
-                  ? 'text-ds-text-error-default-default'
-                  : 'text-ds-ink-muted-default'
-              }
+            <Select
+              value={target}
+              disabled={moving}
+              onValueChange={(value) => {
+                setTarget(value);
+                setFailure(null);
+              }}
             >
-              {problem ?? t('layout.space-location-checking')}
-            </DsText>
+              <SelectTrigger
+                wrapperClassName="w-full"
+                aria-labelledby={labelId}
+              >
+                <SelectValue placeholder={home.name ?? undefined} />
+              </SelectTrigger>
+              <SelectContent fitTrigger>
+                <SelectItem value={LOCAL_CONNECTION_ID}>
+                  {t('layout.space-home-this-computer')}
+                </SelectItem>
+                {connections.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {connectionName(item)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {needsFolder && target !== current ? (
+            <Input
+              title={t('layout.space-location-folder-label')}
+              aria-label={t('layout.space-location-folder-label')}
+              note={t('layout.space-location-folder-note')}
+              value={folder}
+              disabled={moving}
+              placeholder="/home/me/project"
+              onChange={(event) => {
+                setFolder(event.target.value);
+                setFailure(null);
+              }}
+            />
           ) : null}
-        </div>
-      </div>
-    </ConfirmModal>
+          {connection?.unencrypted ? (
+            <Alert role="note" tone="warning">
+              <DsText role="base">
+                {t('layout.space-location-unencrypted', {
+                  address: connection.endpoint,
+                })}
+              </DsText>
+            </Alert>
+          ) : null}
+          <div role="status" aria-live="polite">
+            {problem || (connection && checking) ? (
+              <DsText
+                role="base"
+                className={
+                  problem
+                    ? 'text-ds-text-error-default-default'
+                    : 'text-ds-ink-muted-default'
+                }
+              >
+                {problem ?? t('layout.space-location-checking')}
+              </DsText>
+            ) : null}
+          </div>
+        </DialogContentSection>
+        <DialogFooter
+          showCancelButton
+          showConfirmButton
+          cancelButtonDisabled={moving}
+          onCancel={onClose}
+          confirmButtonText={t('layout.space-location-confirm')}
+          confirmButtonDisabled={
+            moving ||
+            !target ||
+            target === current ||
+            busy ||
+            Boolean(unusable) ||
+            (Boolean(connection) && checking) ||
+            (needsFolder && !folder.trim())
+          }
+          onConfirm={() => void move()}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
