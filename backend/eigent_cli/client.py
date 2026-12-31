@@ -33,6 +33,9 @@ from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 CLI_TOKEN_HEADER = "X-Eigent-CLI-Token"
 BRAIN_URL_ENV = "EIGENT_BRAIN_URL"
 CLI_TOKEN_ENV = "EIGENT_CLI_TOKEN"
+# Carries the Eigent account a Task runs on. Not Authorization: the app signs
+# its Eigent in to the server with that one.
+ACCOUNT_TOKEN_HEADER = "X-Eigent-Account-Token"
 BRAIN_ACCESS_TOKEN_HEADER = "X-Eigent-Brain-Token"
 BRAIN_ACCESS_TOKEN_ENV = "EIGENT_BRAIN_ACCESS_TOKEN"
 
@@ -57,6 +60,17 @@ TERMINAL_STATUS_EXIT = {
     "timed_out": EXIT_DEADLINE,
 }
 
+# Refusals about the Eigent sign-in a Task would run on. They exit like
+# other sign-in problems, and "eigent login" is what fixes them.
+ACCOUNT_SIGN_IN_CODES = frozenset(
+    {
+        "account_sign_in_required",
+        "account_sign_in_expired",
+        "account_server_not_allowed",
+        "account_server_unreachable",
+    }
+)
+
 ENABLE_HINT = (
     "turn on Command line access in the app's Settings > General (or set "
     "EIGENT_CLI_ACCESS=1 in your environment or in ~/.eigent/.env) and "
@@ -71,6 +85,7 @@ class CliError(Exception):
         exit_code: int = EXIT_FAILED,
         *,
         temporary: bool = False,
+        code: str | None = None,
     ):
         super().__init__(message)
         self.message = message
@@ -78,6 +93,8 @@ class CliError(Exception):
         # No answer, or Eigent could not answer just now: the same request
         # may work if sent again.
         self.temporary = temporary
+        # The stable code of Eigent's refusal, when it gave one.
+        self.code = code
 
 
 class NoRunningEigent(CliError):
@@ -518,6 +535,33 @@ class BrainClient:
             transport=transport,
         )
 
+    @property
+    def is_encrypted(self) -> bool:
+        """Whether nobody on a network can read what is sent there."""
+
+        connection = self._auth.connection
+        return not (
+            isinstance(connection, AddressConnection)
+            and connection.sends_token_unencrypted
+        )
+
+    def account_server(self) -> str | None:
+        """The Eigent server whose sign-in this Eigent can use, if any.
+
+        Asked with no credential, and only the Eigent this client is for
+        can answer.
+        """
+
+        connection = self._auth.connection
+        try:
+            reply = self._http.send(connection.probe(), auth=None)
+        except httpx.TransportError as exc:
+            raise self._unreachable(exc) from exc
+        connection.verify(reply)
+        body = _health_body(reply)
+        server = body.get("account_server") if isinstance(body, dict) else None
+        return server if isinstance(server, str) and server else None
+
     def skip_protocol_check(self) -> None:
         """For the commands that stop work: they must reach any Eigent."""
 
@@ -548,6 +592,8 @@ class BrainClient:
         if response.status_code < 400:
             return
         code, message = _detail_message(response)
+        if code in ACCOUNT_SIGN_IN_CODES:
+            raise CliError(message, EXIT_UNREACHABLE, code=code)
         if code == "cli_access_disabled":
             raise CliError(
                 "CLI access is turned off in this Eigent. To use it, "
@@ -565,6 +611,7 @@ class BrainClient:
         raise CliError(
             f"{message} (HTTP {response.status_code})",
             temporary=response.status_code in {502, 503, 504},
+            code=code,
         )
 
     def request(self, method: str, path: str, **kwargs: Any) -> Any:

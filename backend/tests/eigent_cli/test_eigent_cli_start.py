@@ -481,7 +481,9 @@ def test_brain_start_leaves_a_running_eigent_alone(monkeypatch, capsys):
     monkeypatch.setattr(
         background,
         "start_background",
-        lambda port=None: pytest.fail("must not start a second one"),
+        lambda port=None, **_options: pytest.fail(
+            "must not start a second one"
+        ),
     )
 
     assert _real_context("brain", "start") == 0
@@ -492,7 +494,7 @@ def test_brain_start_starts_one_when_nothing_runs(monkeypatch, capsys):
     ports: list[int | None] = []
     monkeypatch.setattr(background, "find_running", lambda url=None: None)
 
-    def start(port: int | None = None) -> Connection:
+    def start(port: int | None = None, **_options) -> Connection:
         ports.append(port)
         return Connection(base_url=URL, token=TOKEN, pid=os.getpid())
 
@@ -570,7 +572,7 @@ def test_run_starts_eigent_when_nothing_is_running(
     monkeypatch.delenv("EIGENT_BRAIN_URL", raising=False)
     started: list[bool] = []
 
-    def start(port: int | None = None) -> Connection:
+    def start(port: int | None = None, **_options) -> Connection:
         started.append(True)
         return Connection(base_url=URL, token=TOKEN, pid=os.getpid())
 
@@ -588,7 +590,9 @@ def test_run_no_start_fails_with_exit_7(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         background,
         "start_background",
-        lambda port=None: pytest.fail("--no-start must not start one"),
+        lambda port=None, **_options: pytest.fail(
+            "--no-start must not start one"
+        ),
     )
 
     code = _real_context("run", "hi", "--space", str(tmp_path), "--no-start")
@@ -626,7 +630,9 @@ def test_start_waits_for_the_new_eigent_not_a_stale_address(
     # Left behind by an Eigent that was killed: same port, older start.
     _publish(tmp_path, pid=1, host="127.0.0.1", port=5151, started_at=1.0)
     monkeypatch.setattr(background, "pick_port", lambda port=None: 5151)
-    monkeypatch.setattr(background, "spawn", lambda port: _Process())
+    monkeypatch.setattr(
+        background, "spawn", lambda port, **_options: _Process()
+    )
     checks: list[str] = []
 
     def reachable(connection: Connection, timeout: float = 3.0) -> bool:
@@ -695,7 +701,9 @@ def test_run_waits_for_an_app_that_is_still_starting(
     monkeypatch.setattr(
         background,
         "start_background",
-        lambda port=None: pytest.fail("must not start a second one"),
+        lambda port=None, **_options: pytest.fail(
+            "must not start a second one"
+        ),
     )
     monkeypatch.setattr(cli_main, "BrainClient", lambda conn: _client(brain))
 
@@ -725,7 +733,7 @@ def test_start_uses_an_app_that_started_at_the_same_moment(
 ):
     monkeypatch.setattr(background, "pick_port", lambda port=None: 5152)
 
-    def spawn(_port: int) -> _Process:
+    def spawn(_port: int, **_options) -> _Process:
         # The app took the journal first, so this one exits.
         starting.publish()
         return _Process(3)
@@ -742,7 +750,9 @@ def test_start_explains_an_eigent_running_without_cli_access(
 ):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(background, "pick_port", lambda port=None: 5151)
-    monkeypatch.setattr(background, "spawn", lambda port: _Process(3))
+    monkeypatch.setattr(
+        background, "spawn", lambda port, **_options: _Process(3)
+    )
     background.log_path().parent.mkdir(parents=True)
     background.log_path().write_text(
         "RuntimeError: Another Eigent process (pid 7) is already using "
@@ -761,7 +771,9 @@ def test_start_explains_an_eigent_running_without_cli_access(
 def test_start_points_at_the_log_when_eigent_exits(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(background, "pick_port", lambda port=None: 5151)
-    monkeypatch.setattr(background, "spawn", lambda port: _Process(1))
+    monkeypatch.setattr(
+        background, "spawn", lambda port, **_options: _Process(1)
+    )
 
     with pytest.raises(CliError) as exc_info:
         background.start_background()

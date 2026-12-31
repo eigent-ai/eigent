@@ -175,7 +175,9 @@ def _start_failure(code: int | None) -> CliError:
     )
 
 
-def spawn(port: int) -> subprocess.Popen[bytes]:
+def spawn(
+    port: int, *, account_server: str | None = None
+) -> subprocess.Popen[bytes]:
     folder = backend_dir()
     env = dict(os.environ)
     for key in ("PYTHONPATH", "PYTHONHOME", CLI_TOKEN_ENV):
@@ -185,6 +187,10 @@ def spawn(port: int) -> subprocess.Popen[bytes]:
     # The CLI is this Eigent's only client: require its token on every route.
     env["EIGENT_CLI_BACKGROUND"] = "1"
     env["EIGENT_BRAIN_PORT"] = str(port)
+    if account_server:
+        # The server this computer is signed in at, so that Tasks can run on
+        # that account.
+        env["EIGENT_SERVER_URL"] = account_server
     log_path().parent.mkdir(parents=True, exist_ok=True)
     options: dict[str, object] = {}
     if sys.platform == "win32":
@@ -209,7 +215,10 @@ def spawn(port: int) -> subprocess.Popen[bytes]:
 
 
 def start_background(
-    port: int | None = None, *, timeout: float = START_TIMEOUT_SECONDS
+    port: int | None = None,
+    *,
+    account_server: str | None = None,
+    timeout: float = START_TIMEOUT_SECONDS,
 ) -> Connection:
     """Start Eigent in the background and wait until it answers."""
 
@@ -217,7 +226,7 @@ def start_background(
     # Not the process id: on Windows a virtual environment's python.exe is
     # a launcher, and the backend runs in its child.
     spawned_at = time.time() - 1.0
-    process = spawn(chosen_port)
+    process = spawn(chosen_port, account_server=account_server)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         code = process.poll()
