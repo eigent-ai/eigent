@@ -86,7 +86,12 @@ export function ChannelSetup({
         />
       ))}
       <DsText as="p" role="meta" className="text-ds-ink-muted-default">
-        {t('setting.channels.consent', { service })}
+        {t(
+          channel.credentials.length
+            ? 'setting.channels.consent'
+            : 'setting.channels.consent-relayed',
+          { service }
+        )}
       </DsText>
       <div className="flex flex-wrap justify-end gap-ds-control-gap">
         {help ? (

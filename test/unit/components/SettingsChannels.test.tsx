@@ -319,6 +319,41 @@ describe('Settings > Channels', () => {
     expect(api.disconnectChannel).toHaveBeenCalledWith('telegram');
   });
 
+  it('turns on a channel that needs no credential, after its own notice', async () => {
+    const whatsapp = {
+      ...telegram,
+      channel: 'whatsapp',
+      label: 'WhatsApp',
+      credentials: [],
+    };
+    show(whatsapp);
+    const user = userEvent.setup();
+    render(<Channels />);
+
+    expect(
+      await screen.findByText('setting.channels.consent-relayed WhatsApp')
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'setting.channels.connect' })
+    );
+    expect(api.changeChannel).toHaveBeenCalledWith('whatsapp', {
+      enabled: true,
+      credentials: {},
+    });
+
+    show({ ...whatsapp, enabled: true, state: 'connected', account: '+49 1' });
+    expect(
+      await screen.findByText(
+        'setting.channels.state-connected +49 1 WhatsApp',
+        {},
+        { timeout: 4500 }
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('setting.channels.whatsapp-change-credential')
+    ).not.toBeInTheDocument();
+  });
+
   it('says that a model is missing', async () => {
     show(connected, { configured: false });
     render(<Channels />);

@@ -664,6 +664,10 @@
     "telegram-setup": "Telegram에서 @BotFather를 열고 /newbot을 보낸 다음 받은 토큰을 복사하세요. 봇은 내 소유이며 토큰은 이 컴퓨터에 보관됩니다.",
     "telegram-token": "봇 토큰",
     "telegram-help": "BotFather 열기",
-    "telegram-change-credential": "토큰 변경"
+    "telegram-change-credential": "토큰 변경",
+    "whatsapp-setup": "WhatsApp은 Eigent 계정을 통해 작동하므로 먼저 Eigent에 로그인하세요. Meta가 AI 어시스턴트를 허용하는 국가의 전화번호에서만 사용할 수 있습니다.",
+    "consent-relayed": "내 메시지와 Eigent의 답변은 이를 저장하는 {{service}}와(과) Eigent 서버를 거칩니다. 서버는 이 컴퓨터가 받을 때까지 최대 하루 동안 암호화해 보관합니다. 메시지는 아래에서 선택한 모델로도 전송됩니다. Eigent는 이를 모델 학습에 사용하지 않습니다. 언제든지 연결을 해제할 수 있습니다.",
+    "problem-sign_in_needed": "이 컴퓨터에서 Eigent에 로그인하세요. {{service}}은(는) Eigent 계정을 통해 작동합니다.",
+    "problem-not_offered": "이 Eigent 서버에서는 아직 {{service}}을(를) 사용할 수 없습니다."
   }
 }

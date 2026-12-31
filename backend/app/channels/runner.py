@@ -23,6 +23,7 @@ from collections.abc import Callable
 from typing import Any
 
 import app.channels.telegram  # noqa: F401  registers the channel
+import app.channels.whatsapp  # noqa: F401  registers the channel
 from app.channels.access import set_channel_on
 from app.channels.conversation import ChatService
 from app.channels.interface import (
@@ -176,6 +177,7 @@ class _Channel:
                         self.store,
                         self.desk,
                         label=self.definition.label,
+                        privacy_note=self.definition.privacy_note,
                         poll_seconds=self._poll,
                     )
                     self.service.start()
@@ -445,6 +447,7 @@ class ChannelRunner:
             channel.store,
             channel.desk,
             label=channel.definition.label,
+            privacy_note=channel.definition.privacy_note,
         )
         await service.unpair(chat_id)
 

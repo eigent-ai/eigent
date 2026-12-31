@@ -55,6 +55,8 @@ const KNOWN_PROBLEMS = new Set([
   'credential_malformed',
   'used_elsewhere',
   'unreachable',
+  'sign_in_needed',
+  'not_offered',
   'internal',
 ]);
 
@@ -71,7 +73,11 @@ export function ChannelSettings({ channel, onChanged }: ChannelSettingsProps) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
 
   const service = channel.label;
-  const isSetUp = channel.credentials.every((field) => field.is_set);
+  const needsCredentials = channel.credentials.length > 0;
+  // Without a credential, turning the channel on is all the setup there is.
+  const isSetUp = needsCredentials
+    ? channel.credentials.every((field) => field.is_set)
+    : channel.enabled || channel.chats.length > 0;
   // A credential that the service refused has to be typed again.
   const isRefused = channel.problem_code?.startsWith('credential_') ?? false;
   const showSetup = !isSetUp || editing || (isRefused && channel.enabled);
@@ -194,15 +200,17 @@ export function ChannelSettings({ channel, onChanged }: ChannelSettingsProps) {
               />
             ) : (
               <div className="flex flex-wrap gap-ds-control-gap">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setEditing(true)}
-                >
-                  {t(`setting.channels.${channel.channel}-change-credential`)}
-                </Button>
+                {needsCredentials ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setEditing(true)}
+                  >
+                    {t(`setting.channels.${channel.channel}-change-credential`)}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"

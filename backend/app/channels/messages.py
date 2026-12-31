@@ -114,10 +114,10 @@ _OPERATIONS = {
 }
 
 
-def privacy(service: str) -> str:
+def privacy(service: str, note: str = "") -> str:
     return (
         f"Your messages, and Eigent's answers, pass through {service} and are "
-        f"stored there under {service}'s terms.\n\n"
+        f"stored there under {service}'s terms.{' ' if note else ''}{note}\n\n"
         "Eigent runs on your computer. It sends your messages to the model "
         "that is set up there, and to the tools a Task uses. On the computer "
         "it keeps the Session, and which chat is connected. Your messages "

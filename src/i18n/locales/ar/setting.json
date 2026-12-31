@@ -689,6 +689,10 @@
     "telegram-setup": "في Telegram، افتح @BotFather وأرسل /newbot ثم انسخ الرمز الذي يعطيك إياه. البوت ملكك، ويبقى رمزه على هذا الكمبيوتر.",
     "telegram-token": "رمز البوت",
     "telegram-help": "فتح BotFather",
-    "telegram-change-credential": "تغيير الرمز"
+    "telegram-change-credential": "تغيير الرمز",
+    "whatsapp-setup": "يعمل WhatsApp من خلال حسابك في Eigent، لذا سجّل الدخول إلى Eigent أولًا. وهو متاح فقط لأرقام هواتف البلدان التي تسمح فيها Meta بمساعدي الذكاء الاصطناعي.",
+    "consent-relayed": "تمر رسائلك وإجابات Eigent عبر {{service}} الذي يخزّنها، وعبر خادم Eigent الذي يحتفظ بها مشفّرة حتى يستلمها هذا الكمبيوتر، لمدة يوم واحد كحد أقصى. تُرسَل رسائلك أيضًا إلى النموذج الذي تختاره أدناه. لا يستخدمها Eigent لتدريب النماذج. يمكنك قطع الاتصال في أي وقت.",
+    "problem-sign_in_needed": "سجّل الدخول إلى Eigent على هذا الكمبيوتر. يعمل {{service}} من خلال حسابك في Eigent.",
+    "problem-not_offered": "لا يتوفر {{service}} على خادم Eigent هذا بعد."
   }
 }

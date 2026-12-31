@@ -675,6 +675,10 @@
     "telegram-setup": "在 Telegram 中打开 @BotFather，发送 /newbot，然后复制它给你的令牌。机器人属于你，令牌保存在这台电脑上。",
     "telegram-token": "机器人令牌",
     "telegram-help": "打开 BotFather",
-    "telegram-change-credential": "更改令牌"
+    "telegram-change-credential": "更改令牌",
+    "whatsapp-setup": "WhatsApp 通过你的 Eigent 账号工作，因此请先登录 Eigent。仅支持 Meta 允许 AI 助手的国家的电话号码。",
+    "consent-relayed": "你的消息和 Eigent 的回答会经过 {{service}}（会保存它们）以及 Eigent 的服务器。服务器会加密保存它们，直到这台电脑收到为止，最长一天。你的消息还会发送给你在下方选择的模型。Eigent 不会用它们训练模型。你可以随时断开连接。",
+    "problem-sign_in_needed": "请在这台电脑上登录 Eigent。{{service}} 通过你的 Eigent 账号工作。",
+    "problem-not_offered": "此 Eigent 服务器尚未提供 {{service}}。"
   }
 }
