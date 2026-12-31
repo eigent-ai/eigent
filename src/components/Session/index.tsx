@@ -65,6 +65,7 @@ import {
   usePreviewResize,
 } from './layout/usePreviewResize';
 import { SessionSidePanel } from './SidePanel';
+import { useSessionHistoryFallback } from './useSessionHistoryFallback';
 
 /**
  * Session layout: header and chat with optional Summary (left group) beside an
@@ -525,6 +526,7 @@ function SessionContent({
     !isNewProject &&
     !chatStore &&
     sessionExecution.state.route?.route === 'legacy';
+  useSessionHistoryFallback(activeProjectId, waitingForChatStore);
   // The page's own waits; the chat timeline reports its first history load.
   // Only the legacy view shows the history that `loadProjectFromHistory`
   // replays, so only it waits for that replay here. In the event-native view

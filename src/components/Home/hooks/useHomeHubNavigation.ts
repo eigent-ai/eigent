@@ -17,6 +17,7 @@ import {
   computeProjectFreshnessAnchor,
   loadProjectFromHistory,
 } from '@/lib/replay';
+import { openSessionInShell } from '@/lib/sessionOpen';
 import { shellDetailBackState } from '@/lib/shellRoutes';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
@@ -85,9 +86,11 @@ export function useHomeHubNavigation() {
           if (project.space_id) {
             setActiveSpace(project.space_id);
           }
-          projectStore.setActiveProject(projectId);
-          setActiveWorkspaceTab('project');
           navigate('/');
+          // The active Space's Sessions are in the store before their history
+          // is read, so being there doesn't mean loaded. Open it the way its
+          // sidebar row does, which reads the history only when it's missing.
+          await openSessionInShell(projectId);
           return;
         }
 
@@ -149,9 +152,9 @@ export function useHomeHubNavigation() {
             setActiveSpace(project?.space_id || task.space_id!);
           }
           projectStore.setHistoryId(projectId, historyId);
-          projectStore.setActiveProject(projectId);
-          setActiveWorkspaceTab('project');
           navigate('/');
+          // Same as openProject: the store entry may not have its history yet.
+          await openSessionInShell(projectId);
           return;
         }
 
