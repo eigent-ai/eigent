@@ -428,8 +428,10 @@ async def cleanup_resources():
 
     shutdown_cli_access()
     from app.dispatch.service import DISPATCHER
+    from app.dispatch.usage import stop_watches
 
     await DISPATCHER.stop()
+    await stop_watches()
     pending_reconciliation = globals().get("deferred_reconciliation")
     if pending_reconciliation is not None:
         await pending_reconciliation.stop()

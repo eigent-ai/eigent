@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from app.auth.cli_access import current_cli_token
 from app.auth.local_control import _is_loopback
 from app.component.environment import env
+from app.dispatch.account import account_server
 from app.router_layer.hands_resolver import get_environment_hands
 from app.utils.app_version import resolve_app_version
 from app.utils.browser_launcher import _is_cdp_available, is_cdp_url_available
@@ -49,6 +50,8 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     protocol_version: int
+    # The Eigent server whose account sign-in this Brain can use for a Task.
+    account_server: str | None = None
     capabilities: dict | None = None
 
 
@@ -86,6 +89,7 @@ async def health_check(detail: bool = Query(False)):
         service="eigent",
         version=brain_version(),
         protocol_version=PROTOCOL_VERSION,
+        account_server=account_server(),
     )
     if detail:
         hands = get_environment_hands()

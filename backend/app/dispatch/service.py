@@ -36,6 +36,12 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.auth.cli_access import cli_scope_enabled, current_cli_token
+from app.dispatch.account import (
+    ACCOUNT_TOKEN_HEADER,
+    AccountModelError,
+    SignIn,
+    sign_in_required,
+)
 from app.dispatch.sessions import (
     CLI_SESSION_PREFIX,
     DispatchSession,
@@ -49,12 +55,16 @@ from app.dispatch.sessions import (
 )
 from app.dispatch.settings import (
     LOCAL_OWNER_EMAIL,
+    MODEL_SOURCE_ACCOUNT,
+    MODEL_SOURCE_OWN,
     DispatchModel,
     ModelNotConfiguredError,
     resolve_dispatch_model,
+    resolve_session_model,
     resolve_space_folder,
     space_id_for_folder,
 )
+from app.dispatch.usage import watch_task as watch_usage
 from app.exception.exception import UserException
 from app.model.chat import Chat
 from app.model.enums import Status
@@ -93,6 +103,12 @@ _STARTS_IN_FLIGHT: dict[
 _QUEUE_LOCKS: WeakValueDictionary[
     tuple[asyncio.AbstractEventLoop, str], asyncio.Lock
 ] = WeakValueDictionary()
+
+
+# The sign-in of each account Session that has Tasks waiting in line, by
+# Session. Only here, in memory: after a restart those Tasks pause until the
+# sign-in is sent again.
+_WAITING_SIGN_INS: dict[str, SignIn] = {}
 
 
 def _queue_lock(task_id: str) -> asyncio.Lock:
@@ -169,6 +185,7 @@ def _build_chat(
         model_type=model.model_type,
         api_key=model.api_key,
         api_url=model.api_url,
+        extra_params=model.extra_params,
         language=session.language,
         timezone=session.timezone,
         # Same as Desktop: what a Task may actually do is decided by the
@@ -241,7 +258,9 @@ def _refusal(exc: HTTPException) -> DispatchError | _SessionBusy:
     )
 
 
-async def _admit(chat: Chat, request: Request) -> None:
+async def _admit(
+    chat: Chat, request: Request, sign_in: SignIn | None = None
+) -> None:
     """Run ``/chat`` admission for a Chat the Brain built."""
 
     # Imported late: the controller imports most of the Brain.
@@ -251,8 +270,12 @@ async def _admit(chat: Chat, request: Request) -> None:
     # step_solve starts the plan on its own. This holds for a direct
     # ``eigent run`` as much as for a queued Task.
     # A Desktop caller may also have supplied account credentials. A local
-    # CLI Task must never inherit those for legacy step projection.
-    if request.headers.get("authorization"):
+    # CLI Task must never inherit those for legacy step projection. The
+    # sign-in a Task came with goes no further than its model and its usage.
+    if (
+        request.headers.get("authorization")
+        or ACCOUNT_TOKEN_HEADER in request.headers
+    ):
         request = Request({**request.scope, "headers": []})
     request.state.auto_start_plan = True
     await _retire_idle_consumer(chat.project_id)
@@ -266,6 +289,8 @@ async def _admit(chat: Chat, request: Request) -> None:
         ) from exc
     await _detach(response.body_iterator)
     DISPATCHER.track(chat.project_id)
+    # A Task on the account's models is reported, so the account is charged.
+    await watch_usage(chat, sign_in)
 
 
 def _validate_new_session(
@@ -273,6 +298,7 @@ def _validate_new_session(
     space_root_path: str | None,
     session_mode: str | None,
     model_type: str | None,
+    model_source: str | None,
     language: str | None,
     timezone: str | None,
 ) -> DispatchSession:
@@ -309,13 +335,18 @@ def _validate_new_session(
         session_mode=session_mode,
         email=LOCAL_OWNER_EMAIL,
         model_type=(model_type or None),
+        model_source=model_source or MODEL_SOURCE_OWN,
         language=language or "en",
         timezone=timezone,
     )
 
 
 def _existing_session(
-    project_id: str, *, session_mode: str | None, model_type: str | None
+    project_id: str,
+    *,
+    session_mode: str | None,
+    model_type: str | None,
+    model_source: str | None = None,
 ) -> DispatchSession:
     session = load_session(project_id)
     if session is None and not _journal().list_runs(
@@ -340,7 +371,10 @@ def _existing_session(
             "session_mode_mismatch",
             f"This Session runs in {session.session_mode} mode.",
         )
-    if model_type and model_type != session.model_type:
+    if (model_type and model_type != session.model_type) or (
+        model_source
+        and model_source != (session.model_source or MODEL_SOURCE_OWN)
+    ):
         raise DispatchError(
             409,
             "session_model_mismatch",
@@ -349,11 +383,60 @@ def _existing_session(
     return session
 
 
-def _resolve_model(session: DispatchSession) -> DispatchModel:
+def _model_refusal(
+    exc: ModelNotConfiguredError | AccountModelError,
+) -> DispatchError:
+    if isinstance(exc, AccountModelError):
+        return DispatchError(exc.status_code, exc.code, exc.message)
+    return DispatchError(409, "model_not_configured", str(exc))
+
+
+def _resolve_model_now(
+    session: DispatchSession, sign_in: SignIn | None
+) -> DispatchModel:
     try:
-        return resolve_dispatch_model(session.model_type)
-    except ModelNotConfiguredError as exc:
-        raise DispatchError(409, "model_not_configured", str(exc)) from exc
+        model = resolve_session_model(
+            session.model_source,
+            session.model_type,
+            sign_in=sign_in,
+            new_session=not session.created_at,
+        )
+    except (ModelNotConfiguredError, AccountModelError) as exc:
+        raise _model_refusal(exc) from exc
+    if session.account_id and model.account_id != session.account_id:
+        # The server charges a Session to the account it started on.
+        raise DispatchError(
+            409,
+            "session_account_mismatch",
+            "This Session runs on another Eigent account. Sign in to that "
+            "account, or start a new Session.",
+        )
+    return model
+
+
+async def _resolve_model(
+    session: DispatchSession, sign_in: SignIn | None
+) -> DispatchModel:
+    """The Session's model. For an account this asks the Eigent server."""
+
+    return await asyncio.to_thread(_resolve_model_now, session, sign_in)
+
+
+def _with_model(
+    session: DispatchSession, model: DispatchModel
+) -> DispatchSession:
+    """Keep the account and the model a new Session starts on."""
+
+    if model.source != MODEL_SOURCE_ACCOUNT or not model.model_id:
+        return session
+    return session.with_account(model.account_id, model.model_id)
+
+
+def _keep_sign_in(session: DispatchSession, sign_in: SignIn | None) -> None:
+    """Hold a sign-in the server accepted, for the Session's queued Tasks."""
+
+    if session.model_source == MODEL_SOURCE_ACCOUNT and sign_in is not None:
+        _WAITING_SIGN_INS[session.project_id] = sign_in
 
 
 def _task_response(
@@ -365,6 +448,7 @@ def _task_response(
         "project_id": session.project_id,
         "space_id": session.space_id,
         "session_mode": session.session_mode,
+        "model_source": session.model_source or MODEL_SOURCE_OWN,
         "status": status,
         "events": f"/runs/{run_id}/stream",
     }
@@ -382,35 +466,45 @@ def _check_paths(session: DispatchSession, attachments: list[str]) -> None:
             )
 
 
-def _queued_model(
-    session: DispatchSession, request_id: str
-) -> tuple[DispatchModel | None, str | None]:
+def _queue_pause(session: DispatchSession, request_id: str) -> str | None:
+    """Why a queued Task cannot start as things are.
+
+    Read on this computer only, so a status request never waits on the
+    Eigent server. What only the server can say is found when the Task is
+    admitted.
+    """
+
     if not current_cli_token() or not cli_scope_enabled("dispatch"):
-        return None, "Enable command line dispatch and restart Eigent."
+        return "Enable command line dispatch and restart Eigent."
+    if session.model_source == MODEL_SOURCE_ACCOUNT:
+        if session.project_id in _WAITING_SIGN_INS:
+            return None
+        return (
+            "Eigent needs your sign-in again. Run eigent login if you are "
+            "signed out, then send this Session another message, or this "
+            f"same Task again with --request-id {request_id}."
+        )
     try:
-        model = _resolve_model(session)
-    except DispatchError as exc:
-        return None, exc.message
+        destination = resolve_dispatch_model(session.model_type).destination
+    except ModelNotConfiguredError as exc:
+        return str(exc)
     pin = pinned_destination(session.project_id, request_id)
     if pin is None:
-        return None, (
+        return (
             "Resend this Task with eigent send, the same Session, "
             "--request-id, text and attachments to confirm the current "
             "model settings."
         )
-    if pin != model.destination:
-        return (
-            None,
-            "Restore the model, provider and endpoint used when queued.",
-        )
-    return model, None
+    if pin != destination:
+        return "Restore the model, provider and endpoint used when queued."
+    return None
 
 
 def _queue_state(project_id: str, request_id: str) -> dict[str, str]:
     session = load_session(project_id)
     if session is None:
         return {}
-    _, reason = _queued_model(session, request_id)
+    reason = _queue_pause(session, request_id)
     return {"paused_reason": reason} if reason else {}
 
 
@@ -421,6 +515,7 @@ async def _enqueue(
     prompt: str,
     attachments: list[str],
     model: DispatchModel,
+    sign_in: SignIn | None,
 ) -> dict[str, Any]:
     # Write the pin before the row becomes visible to the dispatcher. Only
     # the journal can create work. A missing pin always pauses admission.
@@ -440,6 +535,9 @@ async def _enqueue(
         )
     except ValueError as exc:
         raise DispatchError(422, "task_refused", str(exc)) from exc
+    # After the row is stored: the dispatcher drops the sign-in of a Session
+    # that has nothing waiting.
+    _keep_sign_in(session, sign_in)
     DISPATCHER.wake()
     return _task_response(session, run_id, "queued")
 
@@ -495,6 +593,7 @@ async def _repeated_start(
     project_id: str | None,
     space_root_path: str | None,
     attachments: list[str],
+    sign_in: SignIn | None,
 ) -> dict[str, Any] | None:
     """What an earlier start with this request id did, or None if none did.
 
@@ -544,20 +643,30 @@ async def _repeated_start(
     ):
         raise _request_id_reused(run_id)
     if status == "queued":
-        pin = await asyncio.to_thread(
-            pinned_destination, owner_project, run_id
-        )
-        if pin is None and project_id == owner_project and current_cli_token():
+        if session.model_source == MODEL_SOURCE_ACCOUNT:
+            waiting = _WAITING_SIGN_INS.get(owner_project)
+            if waiting is None and sign_in is None:
+                raise _model_refusal(sign_in_required())
+            if sign_in is not None and sign_in != waiting:
+                # The same Task sent again brings back a sign-in that was
+                # lost in a restart, or replaces one that has expired.
+                await _resolve_model(session, sign_in)
+                _keep_sign_in(session, sign_in)
+                DISPATCHER.wake()
+        elif (
+            await asyncio.to_thread(pinned_destination, owner_project, run_id)
+            is None
+            and project_id == owner_project
+            and current_cli_token()
+        ):
             # An explicit identical send recovers a pre-pin queue row.
             await asyncio.to_thread(_check_paths, session, attachments)
+            model = await _resolve_model(session, None)
             await asyncio.to_thread(
-                pin_destination,
-                owner_project,
-                run_id,
-                _resolve_model(session).destination,
+                pin_destination, owner_project, run_id, model.destination
             )
             DISPATCHER.wake()
-        _, reason = await asyncio.to_thread(_queued_model, session, run_id)
+        reason = await asyncio.to_thread(_queue_pause, session, run_id)
         if reason:
             raise DispatchError(409, "queued_task_paused", reason)
     return _task_response(session, run_id, status)
@@ -573,6 +682,8 @@ async def start_task(
     request_id: str | None = None,
     attachments: list[str] | None = None,
     model_type: str | None = None,
+    model_source: str | None = None,
+    sign_in: SignIn | None = None,
     language: str | None = None,
     timezone: str | None = None,
 ) -> dict[str, Any]:
@@ -596,6 +707,8 @@ async def start_task(
         "session_mode": session_mode,
         "attachments": attachments,
         "model_type": model_type,
+        "model_source": model_source,
+        "sign_in": sign_in,
         "language": language,
         "timezone": timezone,
     }
@@ -617,6 +730,7 @@ async def start_task(
             project_id=project_id,
             space_root_path=space_root_path,
             attachments=attachments,
+            sign_in=sign_in,
         )
         if repeated is not None:
             return repeated
@@ -650,6 +764,8 @@ async def _start_new_task(
     session_mode: str | None,
     attachments: list[str],
     model_type: str | None,
+    model_source: str | None,
+    sign_in: SignIn | None,
     language: str | None,
     timezone: str | None,
 ) -> dict[str, Any]:
@@ -660,15 +776,19 @@ async def _start_new_task(
             space_root_path=space_root_path,
             session_mode=session_mode,
             model_type=model_type,
+            model_source=model_source,
             language=language,
             timezone=timezone,
         )
     else:
         session = _existing_session(
-            project_id, session_mode=session_mode, model_type=model_type
+            project_id,
+            session_mode=session_mode,
+            model_type=model_type,
+            model_source=model_source,
         )
     await asyncio.to_thread(_check_paths, session, attachments)
-    model = _resolve_model(session)
+    model = await _resolve_model(session, sign_in)
     await guard_legacy_execution_entry(journal, project_id=session.project_id)
 
     if not is_new_session:
@@ -679,10 +799,12 @@ async def _start_new_task(
             journal.list_follow_up_requests, project_id=session.project_id
         )
         if pending:
+            # Tasks already in line may have lost theirs in a restart.
+            _keep_sign_in(session, sign_in)
             # Do not let later Tasks bypass a paused head or silently join
             # a queue that cannot advance under the current settings.
-            _, reason = await asyncio.to_thread(
-                _queued_model, session, pending[0].request_id
+            reason = await asyncio.to_thread(
+                _queue_pause, session, pending[0].request_id
             )
             if reason:
                 raise DispatchError(
@@ -697,9 +819,12 @@ async def _start_new_task(
                 prompt=prompt,
                 attachments=attachments,
                 model=model,
+                sign_in=sign_in,
             )
     else:
-        session = await asyncio.to_thread(save_session, session)
+        session = await asyncio.to_thread(
+            save_session, _with_model(session, model)
+        )
 
     chat = _build_chat(
         session,
@@ -709,7 +834,7 @@ async def _start_new_task(
         model=model,
     )
     try:
-        await _admit(chat, request)
+        await _admit(chat, request, sign_in)
     except _SessionBusy:
         if is_new_session:
             raise DispatchError(
@@ -721,6 +846,7 @@ async def _start_new_task(
             prompt=prompt,
             attachments=attachments,
             model=model,
+            sign_in=sign_in,
         )
     except BaseException:
         if is_new_session and (
@@ -846,7 +972,11 @@ def _original_prompt(journal: SQLiteRunJournal, run_id: str) -> str:
 
 
 async def resume_task(
-    request: Request, task_id: str, *, request_id: str | None = None
+    request: Request,
+    task_id: str,
+    *,
+    request_id: str | None = None,
+    sign_in: SignIn | None = None,
 ) -> dict[str, Any]:
     """Resume an interrupted Task in a Session the Brain started."""
 
@@ -870,7 +1000,7 @@ async def resume_task(
             f"{run.status}.",
         )
     await asyncio.to_thread(_check_paths, session, [])
-    model = _resolve_model(session)
+    model = await _resolve_model(session, sign_in)
     await guard_legacy_execution_entry(
         journal, project_id=session.project_id, run_id=task_id
     )
@@ -884,13 +1014,15 @@ async def resume_task(
         resume_request_id=resume_request_id,
     )
     try:
-        await _admit(chat, request)
+        await _admit(chat, request, sign_in)
     except _SessionBusy:
         raise DispatchError(
             409,
             "project_run_active",
             "Another Task in this Session must finish or be stopped first.",
         ) from None
+    # Tasks already in line may have lost theirs in a restart.
+    _keep_sign_in(session, sign_in)
     return _task_response(session, task_id, "started")
 
 
@@ -961,6 +1093,7 @@ class FollowUpDispatcher:
             await asyncio.gather(task, return_exceptions=True)
         self._tracked.clear()
         self._retries.clear()
+        _WAITING_SIGN_INS.clear()
 
     async def _run(self) -> None:
         work_left = True
@@ -985,6 +1118,7 @@ class FollowUpDispatcher:
         """One pass. Returns whether there is anything left to wait for."""
 
         journal = _journal()
+        sign_ins = dict(_WAITING_SIGN_INS)
         pending = await asyncio.to_thread(
             journal.list_pending_follow_up_requests_by_source, source="local"
         )
@@ -1015,6 +1149,15 @@ class FollowUpDispatcher:
             if request_id not in pending_ids:
                 del self._retries[request_id]
 
+        # Hold no sign-in for a Session with nothing left in line, unless a
+        # Task that was queued during this pass has just brought it.
+        for project_id, sign_in in sign_ins.items():
+            if (
+                project_id not in seen
+                and _WAITING_SIGN_INS.get(project_id) is sign_in
+            ):
+                del _WAITING_SIGN_INS[project_id]
+
         for project_id in list(self._tracked):
             if project_id in seen:
                 continue
@@ -1025,16 +1168,16 @@ class FollowUpDispatcher:
     async def _admit_queued(
         self, journal: SQLiteRunJournal, session: DispatchSession, row: Any
     ) -> None:
-        model, _ = await asyncio.to_thread(
-            _queued_model, session, row.request_id
-        )
-        if model is None:
+        if await asyncio.to_thread(_queue_pause, session, row.request_id):
             self._retries.pop(row.request_id, None)
             return
+        sign_in = _WAITING_SIGN_INS.get(session.project_id)
         try:
             await asyncio.to_thread(
                 _check_paths, session, list(row.attachment_paths)
             )
+            # For an account this asks the Eigent server for a fresh key.
+            model = await _resolve_model(session, sign_in)
             chat = _build_chat(
                 session,
                 run_id=row.request_id,
@@ -1053,13 +1196,25 @@ class FollowUpDispatcher:
                     or not cli_scope_enabled("dispatch")
                 ):
                     return
-                await _admit(chat, internal_request())
+                if model.destination != await asyncio.to_thread(
+                    pinned_destination, session.project_id, row.request_id
+                ):
+                    # The settings changed while the model was resolved:
+                    # the Task stays queued and shows why on the next pass.
+                    return
+                await _admit(chat, internal_request(), sign_in)
         except _SessionBusy:
             return
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             message = getattr(exc, "message", None) or str(exc) or repr(exc)
+            if getattr(exc, "code", None) == "account_sign_in_expired":
+                # Not the Task's fault: it waits for a new sign-in.
+                if _WAITING_SIGN_INS.get(session.project_id) is sign_in:
+                    del _WAITING_SIGN_INS[session.project_id]
+                self._retries.pop(row.request_id, None)
+                return
             if _is_temporary(exc) and self._retry_later(row.request_id):
                 logger.warning(
                     "Queued Task could not start yet; will try again",

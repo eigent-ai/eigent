@@ -24,10 +24,11 @@ they work today. The `eigent` command line uses only what is on this page.
 A Brain listens on one address, for example `http://127.0.0.1:5001`. Requests
 and answers are JSON over HTTP. The event stream is `text/event-stream`.
 
-| Header         | Value                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------- |
-| `X-Channel`    | Which channel is calling: `desktop`, `web`, `cli` and others. Default `desktop`        |
-| `X-Session-ID` | An ID for this client's uploads. The Brain makes one when it is missing and returns it |
+| Header                   | Value                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `X-Channel`              | Which channel is calling: `desktop`, `web`, `cli` and others. Default `desktop`                                                            |
+| `X-Session-ID`           | An ID for this client's uploads. The Brain makes one when it is missing and returns it                                                     |
+| `X-Eigent-Account-Token` | The sign-in of an Eigent account, only on a request that starts or resumes a Task; see [Whose model a Task uses](#whose-model-a-task-uses) |
 
 `X-Session-ID` is not a Session. A Session is always named by `project_id`.
 
@@ -62,13 +63,16 @@ and nothing else.
   "service": "eigent",
   "version": "1.0.13",
   "protocol_version": 1,
+  "account_server": "https://dev.eigent.ai",
   "capabilities": null
 }
 ```
 
 `version` is the version of the Brain, or `unknown` when it cannot tell.
 `protocol_version` is the version of this page that it speaks; see
-[Versions](#versions).
+[Versions](#versions). `account_server` is the Eigent server whose accounts
+this Brain can run Tasks on. It is `null` when the address it is set up with
+cannot be used, and missing on a Brain that cannot run Tasks on an account.
 
 `GET /health?detail=true` fills `capabilities` with what this Brain can do
 (terminal, browser, file system, MCP). Unlike the plain check, it needs the
@@ -78,20 +82,18 @@ access token on a Brain that has one, and the CLI token does not open it.
 
 `POST /v1/tasks` (**CLI**, scope `dispatch`) starts a Task. The answer is `202`.
 
-| Field             | Required          | Meaning                                                                   |
-| ----------------- | ----------------- | ------------------------------------------------------------------------- |
-| `prompt`          | Yes               | What the person asks                                                      |
-| `project_id`      | To continue       | The Session to continue. Without it, a new Session is created             |
-| `space_root_path` | For a new Session | The Space folder, as a path on the Brain's machine                        |
-| `session_mode`    | For a new Session | `single-agent` or `workforce`                                             |
-| `request_id`      | No                | Becomes the Task ID. Sending the same request again returns the same Task |
-| `attachments`     | No                | Up to 32 file paths on the Brain's machine                                |
-| `model_type`      | No                | A model name on the provider the Brain is set up with                     |
-| `language`        | No                | Language for a new Session. Default `en`                                  |
-| `timezone`        | No                | Time zone for a new Session                                               |
-
-The request carries no model key. The Brain reads the model from its own
-settings (`EIGENT_MODEL_PLATFORM`, `EIGENT_MODEL_TYPE`, `EIGENT_MODEL_API_KEY`).
+| Field             | Required          | Meaning                                                                                            |
+| ----------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| `prompt`          | Yes               | What the person asks                                                                               |
+| `project_id`      | To continue       | The Session to continue. Without it, a new Session is created                                      |
+| `space_root_path` | For a new Session | The Space folder, as a path on the Brain's machine                                                 |
+| `session_mode`    | For a new Session | `single-agent` or `workforce`                                                                      |
+| `request_id`      | No                | Becomes the Task ID. Sending the same request again returns the same Task                          |
+| `attachments`     | No                | Up to 32 file paths on the Brain's machine                                                         |
+| `model_source`    | No                | For a new Session: `own` (default) or `account`                                                    |
+| `model_type`      | No                | A model name on the provider the Brain is set up with, or for `account` a model ID of that account |
+| `language`        | No                | Language for a new Session. Default `en`                                                           |
+| `timezone`        | No                | Time zone for a new Session                                                                        |
 
 ```json
 {
@@ -100,6 +102,7 @@ settings (`EIGENT_MODEL_PLATFORM`, `EIGENT_MODEL_TYPE`, `EIGENT_MODEL_API_KEY`).
   "project_id": "cli-9a2e...",
   "space_id": "...",
   "session_mode": "single-agent",
+  "model_source": "own",
   "status": "started",
   "events": "/runs/4f1c.../stream"
 }
@@ -126,6 +129,35 @@ are refused with `session_not_started_here`.
 `GET /v1/tasks/{task_id}` answers with `task_id`, `run_id`, `project_id`,
 `status`, `terminal_reason` and `queued`. A queued Task that cannot start has a
 `paused_reason` that says what to change.
+
+### Whose model a Task uses
+
+A request never carries a model key. `model_source` says where a new Session
+gets its model, and the Session keeps it.
+
+- `own`: the Brain's own settings (`EIGENT_MODEL_PLATFORM`,
+  `EIGENT_MODEL_TYPE`, `EIGENT_MODEL_API_KEY`).
+- `account`: the models of an Eigent account. The channel sends that account's
+  sign-in in `X-Eigent-Account-Token`, and the Brain uses it to get the model
+  list and a model key, and to report the Task so the account is charged.
+
+A channel that offers `account` follows these rules:
+
+- Read `account_server` from `GET /health` first. Send the sign-in only when it
+  came from that server, and only over `https` or to this computer. The Brain
+  never takes the server's address from a request.
+- Use `X-Eigent-Account-Token`, not `Authorization`. The desktop app uses
+  `Authorization` to sign the Brain in for its own work with the server.
+- Send the sign-in with every request that starts or resumes a Task in an
+  `account` Session. When you do not know which kind a Session is, send the
+  request without it. If the answer is `account_sign_in_required`, send the
+  same request again, with the same `request_id` and the sign-in.
+- The Brain keeps the sign-in in memory while a Task that came with it runs or
+  waits in the queue, and never stores it. After a restart, or when the server
+  no longer accepts the sign-in, a queued Task pauses. It continues when any
+  request that starts or resumes a Task in that Session brings a valid sign-in.
+  Sending the queued Task again, with the same `request_id`, does this too.
+- A Session stays on the account it started on.
 
 ## Task status
 
@@ -348,19 +380,27 @@ Codes for a refused credential:
 
 Codes when starting a Task:
 
-| `code`                                                              | Status | Meaning                                          |
-| ------------------------------------------------------------------- | ------ | ------------------------------------------------ |
-| `prompt_required`, `space_folder_required`, `session_mode_required` | `422`  | A required field is missing                      |
-| `space_folder_not_found`, `protected_space`, `protected_attachment` | `422`  | A folder or file cannot be used                  |
-| `invalid_request_id`                                                | `422`  | `request_id` has unsupported characters          |
-| `session_not_found`, `task_not_found`                               | `404`  | No such Session or Task                          |
-| `session_not_started_here`                                          | `409`  | The Session was not started on `/v1/tasks`       |
-| `session_mode_mismatch`, `session_model_mismatch`                   | `409`  | A Session keeps its mode and model               |
-| `model_not_configured`                                              | `409`  | The Brain has no model settings                  |
-| `request_id_reused`                                                 | `409`  | The `request_id` belongs to a different Task     |
-| `queued_task_paused`                                                | `409`  | A queued Task cannot start until settings change |
-| `project_run_active`                                                | `409`  | Another Task in the Session must end first       |
-| `task_not_interrupted`, `task_already_started`                      | `409`  | The Task is not in the state this route needs    |
+| `code`                                                                          | Status       | Meaning                                                           |
+| ------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------- |
+| `prompt_required`, `space_folder_required`, `session_mode_required`             | `422`        | A required field is missing                                       |
+| `space_folder_not_found`, `protected_space`, `protected_attachment`             | `422`        | A folder or file cannot be used                                   |
+| `invalid_request_id`                                                            | `422`        | `request_id` has unsupported characters                           |
+| `session_not_found`, `task_not_found`                                           | `404`        | No such Session or Task                                           |
+| `session_not_started_here`                                                      | `409`        | The Session was not started on `/v1/tasks`                        |
+| `session_mode_mismatch`, `session_model_mismatch`                               | `409`        | A Session keeps its mode, model and `model_source`                |
+| `model_not_configured`                                                          | `409`        | The Brain has no model settings                                   |
+| `request_id_reused`                                                             | `409`        | The `request_id` belongs to a different Task                      |
+| `account_sign_in_required`, `account_sign_in_expired`                           | `409`        | The Session needs an account's sign-in, or the one sent has ended |
+| `session_account_mismatch`                                                      | `409`        | The Session belongs to another account                            |
+| `account_no_credits`, `account_trial_limit`                                     | `402`        | The account has no credits, or its trial is used up               |
+| `cloud_model_not_found`                                                         | `422`        | The account has no such model                                     |
+| `account_server_not_allowed`                                                    | `409`        | The Brain's Eigent server address cannot be used                  |
+| `account_server_unreachable`, `cloud_models_unavailable`, `account_budget_sync` | `503`        | The Eigent server could not answer just now                       |
+| `account_server_error`                                                          | `502`, `503` | The Eigent server refused the request or failed                   |
+| `account_key_unavailable`, `account_model_address_not_allowed`                  | `502`        | The Eigent server returned no usable model key                    |
+| `queued_task_paused`                                                            | `409`        | A queued Task cannot start until settings change                  |
+| `project_run_active`                                                            | `409`        | Another Task in the Session must end first                        |
+| `task_not_interrupted`, `task_already_started`                                  | `409`        | The Task is not in the state this route needs                     |
 
 ## Versions
 

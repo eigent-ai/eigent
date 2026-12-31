@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
 from app.dispatch import service
+from app.dispatch.account import request_sign_in
 from app.dispatch.lifecycle import request_shutdown
 from app.utils.browser_launcher import cancel_browser_launches
 
@@ -45,7 +46,12 @@ class DispatchTaskCreate(BaseModel):
     # Becomes the Task id, so a retried request cannot start a second Task.
     request_id: str | None = Field(default=None, min_length=1, max_length=128)
     attachments: list[str] = Field(default_factory=list, max_length=32)
-    # Model name on the Brain's configured platform and key.
+    # Where a new Session's model comes from: the Brain's own model settings
+    # ("own", the default) or the Eigent account whose sign-in comes with the
+    # request in X-Eigent-Account-Token.
+    model_source: Literal["account", "own"] | None = None
+    # A model name on the Brain's configured platform and key, or an ID from
+    # the account's model list.
     model_type: str | None = Field(default=None, min_length=1, max_length=200)
     language: str | None = Field(default=None, max_length=32)
     timezone: str | None = Field(default=None, max_length=64)
@@ -82,6 +88,8 @@ async def create_task(
             request_id=data.request_id,
             attachments=data.attachments,
             model_type=data.model_type,
+            model_source=data.model_source,
+            sign_in=request_sign_in(request.headers),
             language=data.language,
             timezone=data.timezone,
         )
@@ -125,6 +133,7 @@ async def resume_task(
             request,
             task_id,
             request_id=data.request_id if data else None,
+            sign_in=request_sign_in(request.headers),
         )
     except service.DispatchError as exc:
         raise _http_error(exc) from exc

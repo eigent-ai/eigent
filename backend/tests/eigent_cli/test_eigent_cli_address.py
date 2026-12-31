@@ -357,6 +357,7 @@ def test_run_gives_the_folder_and_files_as_typed(remote):
             "prompt": "List the files",
             "space_root_path": "/srv/work/repo",
             "session_mode": "single-agent",
+            "model_source": "own",
             "attachments": ["/srv/work/notes.txt"],
             "request_id": remote.tasks[0]["request_id"],
         }

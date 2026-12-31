@@ -46,9 +46,11 @@ import click
 import httpx
 
 from eigent_cli.client import (
+    ACCOUNT_TOKEN_HEADER,
     EXIT_FAILED,
     EXIT_UNREACHABLE,
     EXIT_USAGE,
+    BrainClient,
     CliError,
     cli_dir,
 )
@@ -59,6 +61,7 @@ SITE_URL_ENV = "EIGENT_SITE_URL"
 DEFAULT_SERVER_URL = "https://dev.eigent.ai"
 DEFAULT_SITE_URL = "https://www.eigent.ai"
 API_PREFIX = "/api/v1"
+MODEL_SOURCE_ENV = "EIGENT_MODEL_SOURCE"
 CALLBACK_PATH = "/auth/callback"
 DONE_PATH = "/auth/done"
 SIGN_IN_TIMEOUT_SECONDS = 600.0
@@ -256,6 +259,149 @@ def forget_account() -> bool:
     except OSError:
         return False
     return True
+
+
+# ------------------------------------------- which model Tasks run on
+
+
+def configured_model_source() -> str:
+    """``EIGENT_MODEL_SOURCE``, from the environment or ~/.eigent/.env."""
+
+    value = os.environ.get(MODEL_SOURCE_ENV)
+    if value is None:
+        try:
+            lines = (
+                (Path.home() / ".eigent" / ".env")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
+        except (OSError, UnicodeError):
+            lines = []
+        for raw in lines:
+            line = raw.strip()
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            key, sep, rest = line.partition("=")
+            if sep and key.strip() == MODEL_SOURCE_ENV:
+                value = rest.split("#", 1)[0].strip().strip("'\"")
+    return (value or "").strip().lower()
+
+
+def model_source_for(ctx: Context, chosen: str | None) -> str:
+    """Where a new Session's model comes from: ``account`` or ``own``.
+
+    What the user asked for, with ``--model-source`` or the setting.
+    Otherwise the account when this computer is signed in. An Eigent on
+    another machine gets the sign-in only when the user asked for it.
+    """
+
+    source = chosen or configured_model_source()
+    if source not in ("", "auto", "account", "own"):
+        raise CliError(
+            f"{MODEL_SOURCE_ENV} is not usable. Set it to account, own or "
+            "auto.",
+            EXIT_USAGE,
+        )
+    if source == "own":
+        return source
+    signed_in = load_account() is not None
+    if source == "account":
+        if not signed_in:
+            raise CliError(
+                "You are not signed in. " + SIGN_IN_HINT, EXIT_UNREACHABLE
+            )
+        return source
+    return "account" if signed_in and not ctx.by_address() else "own"
+
+
+def no_model_hint(ctx: Context, chosen: str | None) -> str:
+    """What else can run a new Session on an Eigent with no model."""
+
+    if (chosen or configured_model_source()) == "own":
+        return ""
+    if load_account() is None:
+        return " Or use your Eigent account's models: eigent login." + (
+            " Then add --model-source account." if ctx.by_address() else ""
+        )
+    return (
+        " Or add --model-source account to use your Eigent account's "
+        "models. Your sign-in is then sent to that Eigent."
+    )
+
+
+def background_account_server() -> str | None:
+    """The server a background Eigent started here takes sign-ins for."""
+
+    account = load_account()
+    if account is None:
+        return None
+    try:
+        return server_address(account.server_url)
+    except CliError:
+        return None
+
+
+def sign_in_headers(client: BrainClient) -> dict[str, str] | None:
+    """This computer's sign-in, for one request that starts a Task.
+
+    None when this computer is not signed in. The sign-in goes to the Eigent
+    ``client`` is for only when nobody on the network can read it, and when
+    that Eigent uses it with the server it came from and no other.
+    """
+
+    account = load_account()
+    if account is None:
+        return None
+    try:
+        signed_in_at = server_address(account.server_url)
+    except CliError as exc:
+        raise CliError(
+            "The saved sign-in names a server address that cannot be "
+            "used. " + SIGN_IN_HINT,
+            EXIT_UNREACHABLE,
+        ) from exc
+    if not client.is_encrypted:
+        raise CliError(
+            f"Your Eigent sign-in was not sent: {client.base_url} is not "
+            "encrypted. Use an https address or an SSH tunnel, or start a "
+            "Session on that Eigent's own model with --model-source own.",
+            EXIT_UNREACHABLE,
+        )
+    used_with = client.account_server()
+    if used_with is None:
+        raise CliError(
+            f"The Eigent at {client.base_url} cannot run Tasks on your "
+            "Eigent account. Update that Eigent, or start a Session on its "
+            "own model with --model-source own.",
+            EXIT_UNREACHABLE,
+        )
+    if used_with != signed_in_at:
+        raise CliError(
+            f"The Eigent at {client.base_url} uses accounts of {used_with}, "
+            f"and you are signed in at {signed_in_at}. "
+            + (
+                f"Sign in there: eigent login --server {used_with}"
+                if client.by_address
+                else "If it runs in the background, restart it: eigent "
+                "brain stop, then try again."
+            ),
+            EXIT_UNREACHABLE,
+        )
+    return {ACCOUNT_TOKEN_HEADER: account.access_token}
+
+
+def _model_source_note() -> str:
+    """What Tasks run on now that this computer is signed in."""
+
+    if configured_model_source() == "own":
+        return (
+            f"{MODEL_SOURCE_ENV}=own is set, so new Sessions keep using "
+            "your own model key. Remove it to use your account's models."
+        )
+    return (
+        "New Sessions you start from the command line now run on your "
+        "account's models and use its credits."
+    )
 
 
 # --------------------------------------------------------------- server
@@ -896,13 +1042,15 @@ def login(
                 "email": account.email,
                 "server_url": server_url,
                 "expires_at": expires_at,
+                "model_source": configured_model_source() or "auto",
             }
         )
         return
     click.echo(f"Signed in as {account.email or 'your Eigent account'}.")
+    click.echo(_model_source_note())
     click.echo(
-        'See your plan, credits and models with "eigent models". '
-        'Sign out with "eigent logout".'
+        'See your plan, credits and models with "eigent models"; pick one '
+        'for a new Session with --model ID. Sign out with "eigent logout".'
     )
 
 
@@ -981,7 +1129,10 @@ def _plan_allows(required: str | None, plan: str | None) -> bool | None:
 @cli.command()
 @pass_context
 def models(ctx: Context) -> None:
-    """List your Eigent account's models, plan and credits."""
+    """List your Eigent account's models, plan and credits.
+
+    Pass an ID to "eigent run --model" to start a Session on that model.
+    """
 
     account, client = _signed_in_client(ctx)
     with client:
@@ -1028,6 +1179,7 @@ def models(ctx: Context) -> None:
                 "plan": plan,
                 "credits": credits,
                 "default_model_id": default_id,
+                "model_source": configured_model_source() or "auto",
                 "models": rows,
             }
         )
@@ -1059,6 +1211,13 @@ def models(ctx: Context) -> None:
         marker = "*" if row["is_default"] else " "
         line = f"{marker} {row['id']:<{width}}  {row['display_name']}"
         click.echo(line + (f"  ({', '.join(notes)})" if notes else ""))
+    if configured_model_source() == "own":
+        click.echo(
+            f"{MODEL_SOURCE_ENV}=own is set: new Sessions use your own "
+            "model key, not these models."
+        )
+    else:
+        click.echo("Start a Session on one with: eigent run --model ID")
 
 
 __all__ = [
@@ -1068,10 +1227,15 @@ __all__ = [
     "SignInRejected",
     "account_path",
     "code_challenge",
+    "background_account_server",
+    "configured_model_source",
     "forget_account",
     "load_account",
+    "model_source_for",
+    "no_model_hint",
     "pasted_reply_code",
     "reply_code",
     "server_address",
+    "sign_in_headers",
     "site_address",
 ]

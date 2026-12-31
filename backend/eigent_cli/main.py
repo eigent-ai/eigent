@@ -156,7 +156,8 @@ def cli(
     (Settings > General > Command line access, or EIGENT_CLI_ACCESS=1), or
     with no app at all: "eigent run" starts Eigent in the background when it
     is not running. With --url and an access token it works with an Eigent
-    on another machine.
+    on another machine. Tasks run on your Eigent account's models after
+    "eigent login", or on your own model key.
 
     \b
     Exit codes:
@@ -958,16 +959,46 @@ def _client_for_start(ctx: Context, *, start: bool) -> BrainClient:
             EXIT_UNREACHABLE,
         )
     click.echo("Starting Eigent in the background...", err=True)
-    return connect(background.start_background())
+    return connect(
+        background.start_background(
+            account_server=_account.background_account_server()
+        )
+    )
+
+
+def _post_start(
+    client: BrainClient, path: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    """Send a request that starts a Task, with the sign-in if it needs one.
+
+    A new Session on the account always does. Whether an existing one does
+    is something only Eigent knows, so it is asked first without: a sign-in
+    is not sent where no Task uses it.
+    """
+
+    def send(headers: dict[str, str] | None) -> Any:
+        return client.post(
+            path, json=body, headers=headers, timeout=START_TIMEOUT_SECONDS
+        )
+
+    if body.get("model_source") == "account":
+        return send(_account.sign_in_headers(client))
+    try:
+        return send(None)
+    except CliError as exc:
+        if exc.code != "account_sign_in_required":
+            raise
+        headers = _account.sign_in_headers(client)
+        if headers is None:
+            raise
+    return send(headers)
 
 
 def _start_task(client: BrainClient, body: dict[str, Any]) -> dict[str, Any]:
     body = {**body, "request_id": body.get("request_id") or str(uuid.uuid4())}
     for attempt in range(1, START_TRIES + 1):
         try:
-            result = client.post(
-                "/v1/tasks", json=body, timeout=START_TIMEOUT_SECONDS
-            )
+            result = _post_start(client, "/v1/tasks", body)
             break
         except CliError as exc:
             if not exc.temporary or attempt == START_TRIES:
@@ -1117,7 +1148,15 @@ def _attachments(ctx: Context, paths: tuple[str, ...]) -> list[str]:
 @click.option(
     "--model",
     "model_type",
-    help="Model name for a new Session, on the configured provider.",
+    help='Model for a new Session: an ID from "eigent models" when '
+    "signed in, otherwise a model name on your own provider.",
+)
+@click.option(
+    "--model-source",
+    type=click.Choice(["account", "own"]),
+    help="What a new Session runs on: your Eigent account's models, or the "
+    "model key in Eigent's settings. Default: your account when you are "
+    "signed in. With --url, the settings of that Eigent.",
 )
 @_attach_option
 @_request_id_option
@@ -1141,6 +1180,7 @@ def run_task(
     project_id: str | None,
     mode: str | None,
     model_type: str | None,
+    model_source: str | None,
     attachments: tuple[str, ...],
     request_id: str | None,
     detach: bool,
@@ -1166,6 +1206,11 @@ def run_task(
                 "--space only applies to a new Session; a Session keeps "
                 "its folder."
             )
+        if model_source:
+            raise click.UsageError(
+                "--model-source only applies to a new Session; a Session "
+                "keeps what it runs on."
+            )
         body["project_id"] = project_id
         if mode:
             body["session_mode"] = mode
@@ -1182,21 +1227,27 @@ def run_task(
         )
         # Always stated: the app and the backend default differently.
         body["session_mode"] = mode or SESSION_MODES[0]
+        body["model_source"] = _account.model_source_for(ctx, model_source)
     if model_type:
         body["model_type"] = model_type
     if attachments:
         body["attachments"] = _attachments(ctx, attachments)
     if request_id:
         body["request_id"] = request_id
-    with _client_for_start(ctx, start=not no_start) as client:
-        _start_and_follow(
-            ctx,
-            client,
-            body,
-            follow_task=not detach,
-            exit_when_waiting=exit_when_waiting,
-            verbose=verbose,
-        )
+    try:
+        with _client_for_start(ctx, start=not no_start) as client:
+            _start_and_follow(
+                ctx,
+                client,
+                body,
+                follow_task=not detach,
+                exit_when_waiting=exit_when_waiting,
+                verbose=verbose,
+            )
+    except CliError as exc:
+        if exc.code == "model_not_configured" and not project_id:
+            exc.message += _account.no_model_hint(ctx, model_source)
+        raise
 
 
 @cli.command()
@@ -1272,10 +1323,10 @@ def resume(
         attempts = client.get(f"/runs/{task_id}").get("attempts") or []
         # Follow only what happens from here on, not the earlier timeline.
         last_sequence = _last_sequence(client, task_id)
-        result = client.post(
+        result = _post_start(
+            client,
             f"/v1/tasks/{task_id}/resume",
-            json={"request_id": f"cli-resume-{uuid.uuid4()}"},
-            timeout=START_TIMEOUT_SECONDS,
+            {"request_id": f"cli-resume-{uuid.uuid4()}"},
         )
         if ctx.as_json:
             ctx.emit({"control": "task_resumed", **result})
@@ -1316,9 +1367,10 @@ def brain_start(ctx: Context, port: int | None) -> None:
     """Start Eigent in the background.
 
     It keeps running after this command returns, until "eigent brain stop".
-    Tasks need a model: set EIGENT_MODEL_PLATFORM, EIGENT_MODEL_TYPE and
+    Tasks need a model: sign in with "eigent login" to use your Eigent
+    account's models, or set EIGENT_MODEL_PLATFORM, EIGENT_MODEL_TYPE and
     EIGENT_MODEL_API_KEY (and EIGENT_MODEL_API_URL for a custom endpoint)
-    in the environment or in ~/.eigent/.env first.
+    in the environment or in ~/.eigent/.env.
     """
 
     _only_this_computer(ctx, "brain start")
@@ -1329,7 +1381,9 @@ def brain_start(ctx: Context, port: int | None) -> None:
         else:
             click.echo(f"Eigent is already running at {running.base_url}.")
         return
-    connection = background.start_background(port)
+    connection = background.start_background(
+        port, account_server=_account.background_account_server()
+    )
     if ctx.as_json:
         ctx.emit({"brain_url": connection.base_url, "started": True})
         return
@@ -1426,7 +1480,7 @@ def main(argv: list[str] | None = None) -> None:
 # ``logout`` and ``models`` (account) on ``cli``. Imported last: these
 # modules build on the group and helpers defined above.
 from eigent_cli import (  # noqa: E402
-    account as _account,  # noqa: F401
+    account as _account,
     install as _install,  # noqa: F401
 )
 

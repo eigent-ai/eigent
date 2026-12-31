@@ -85,7 +85,7 @@ def admitted(monkeypatch):
 
     chats: list[Chat] = []
 
-    async def fake_admit(chat: Chat, request) -> None:
+    async def fake_admit(chat: Chat, request, sign_in=None) -> None:
         chats.append(chat)
 
     monkeypatch.setattr(service, "_admit", fake_admit)
@@ -408,7 +408,7 @@ def test_a_busy_session_queues_the_task_durably(
 ):
     _started_session(space)
 
-    async def busy(chat: Chat, request) -> None:
+    async def busy(chat: Chat, request, sign_in=None) -> None:
         raise service._SessionBusy()
 
     monkeypatch.setattr(service, "_admit", busy)
@@ -454,7 +454,7 @@ def test_a_running_task_queues_without_trying_admission(
 def test_a_new_session_that_was_refused_leaves_no_record(
     journal, model, monkeypatch, space
 ):
-    async def refuse(chat: Chat, request) -> None:
+    async def refuse(chat: Chat, request, sign_in=None) -> None:
         raise DispatchError(422, "unsupported_thinking_effort", "no")
 
     monkeypatch.setattr(service, "_admit", refuse)
@@ -502,7 +502,7 @@ def admitted_runs(journal, monkeypatch):
 
     chats: list[Chat] = []
 
-    async def fake_admit(chat: Chat, request) -> None:
+    async def fake_admit(chat: Chat, request, sign_in=None) -> None:
         chats.append(chat)
         journal.ensure_run(
             run_id=chat.run_id, project_id=chat.project_id, status="running"
@@ -542,7 +542,7 @@ def test_a_start_repeated_while_the_first_is_preparing_joins_it(
 ):
     admissions: list[str] = []
 
-    async def slow_admit(chat: Chat, request) -> None:
+    async def slow_admit(chat: Chat, request, sign_in=None) -> None:
         admissions.append(chat.run_id)
         await asyncio.sleep(0.05)
         journal.ensure_run(
@@ -612,7 +612,7 @@ def test_a_request_id_cannot_start_a_different_task(
 def test_a_request_id_cannot_start_a_task_with_other_text(
     journal, model, monkeypatch, space
 ):
-    async def admit_and_record(chat: Chat, request) -> None:
+    async def admit_and_record(chat: Chat, request, sign_in=None) -> None:
         # The real admission records the prompt as the Task's first message.
         journal.ensure_run(
             run_id=chat.run_id, project_id=chat.project_id, status="running"
@@ -935,7 +935,7 @@ def test_dispatcher_closes_a_queued_task_that_cannot_start(
     _queue(journal, "task-2", "proj-1", "second")
     monkeypatch.setattr(service, "internal_request", _request)
 
-    async def refuse(chat: Chat, request) -> None:
+    async def refuse(chat: Chat, request, sign_in=None) -> None:
         raise DispatchError(422, "invalid_model_capability", "bad model")
 
     monkeypatch.setattr(service, "_admit", refuse)
@@ -972,7 +972,7 @@ def test_dispatcher_tries_again_after_a_temporary_error(
     monkeypatch.setattr(service, "internal_request", _request)
     tries: list[str] = []
 
-    async def flaky(chat: Chat, request) -> None:
+    async def flaky(chat: Chat, request, sign_in=None) -> None:
         tries.append(chat.run_id)
         if len(tries) == 1:
             raise error
@@ -1003,7 +1003,7 @@ def test_dispatcher_gives_up_on_a_temporary_error_that_lasts(
     tries: list[float] = []
     clock = _Clock()
 
-    async def down(chat: Chat, request) -> None:
+    async def down(chat: Chat, request, sign_in=None) -> None:
         tries.append(clock.now)
         raise DispatchError(503, "run_journal_unavailable", "still down")
 
@@ -1030,7 +1030,7 @@ def test_dispatcher_keeps_a_task_queued_when_the_session_turns_busy(
     _queue(journal, "task-2", "proj-1", "second")
     monkeypatch.setattr(service, "internal_request", _request)
 
-    async def busy(chat: Chat, request) -> None:
+    async def busy(chat: Chat, request, sign_in=None) -> None:
         raise service._SessionBusy()
 
     monkeypatch.setattr(service, "_admit", busy)
@@ -1130,7 +1130,7 @@ def test_cancel_during_admission_waits_for_the_first_attempt(
     async def exercise():
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def admit(chat, request):
+        async def admit(chat, request, sign_in=None):
             journal.ensure_run(
                 run_id=chat.run_id,
                 project_id=chat.project_id,
@@ -1182,9 +1182,7 @@ def test_cancel_before_admission_closes_placeholder_and_skips_stale_snapshot(
     assert journal.get_run("pending").status == "cancelled"
     assert _run(get_task("pending"))["status"] == "cancelled"
     # A dispatcher may have already checked the model before cancellation.
-    monkeypatch.setattr(
-        service, "_queued_model", lambda *_: (resolve_dispatch_model(), None)
-    )
+    monkeypatch.setattr(service, "_queue_pause", lambda *_: None)
     monkeypatch.setattr(service, "internal_request", _request)
     _run(
         FollowUpDispatcher()._admit_queued(

@@ -30,6 +30,7 @@ from app.auth.cli_access import (
 from app.auth.local_control import LOCAL_CONTROL_CAPABILITY_HEADER
 from app.controller import dispatch_controller
 from app.dispatch import lifecycle, service
+from app.dispatch.account import ACCOUNT_TOKEN_HEADER, SignIn
 from app.dispatch.service import DispatchError
 from app.router import register_routers
 
@@ -220,11 +221,48 @@ def test_status_and_resume_routes(token, monkeypatch):
     )
     assert resumed.status_code == 202
     assert resume.await_args.args[1] == "task-1"
-    assert resume.await_args.kwargs == {"request_id": "resume-1"}
+    assert resume.await_args.kwargs == {
+        "request_id": "resume-1",
+        "sign_in": None,
+    }
     # The body is optional.
     assert (
         client.post("/v1/tasks/task-1/resume", headers=headers).status_code
         == 202
+    )
+
+
+def test_the_account_sign_in_comes_in_its_own_header(
+    token, start, monkeypatch
+):
+    resume = AsyncMock(return_value=STARTED)
+    monkeypatch.setattr(service, "resume_task", resume)
+    client = _client()
+    headers = {CLI_TOKEN_HEADER: token, ACCOUNT_TOKEN_HEADER: "a-sign-in"}
+    body = {
+        "prompt": "List the files",
+        "space_root_path": "/work",
+        "session_mode": "single-agent",
+        "model_source": "account",
+    }
+
+    assert client.post(
+        "/v1/tasks", json=body, headers=headers
+    ).status_code == (202)
+    client.post("/v1/tasks/task-1/resume", headers=headers)
+
+    assert start.await_args.kwargs["model_source"] == "account"
+    assert start.await_args.kwargs["sign_in"] == SignIn("a-sign-in")
+    assert resume.await_args.kwargs["sign_in"] == SignIn("a-sign-in")
+    # The header opens nothing by itself.
+    alone = client.post(
+        "/v1/tasks", json=body, headers={ACCOUNT_TOKEN_HEADER: "a-sign-in"}
+    )
+    assert alone.status_code in {401, 403, 503}
+    unknown = {**body, "model_source": "someone-elses"}
+    assert (
+        client.post("/v1/tasks", json=unknown, headers=headers).status_code
+        == 422
     )
 
 

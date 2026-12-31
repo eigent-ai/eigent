@@ -301,6 +301,56 @@ def test_refused_cli_access_exits_7_with_a_hint(brain, capsys):
     assert "EIGENT_CLI_ACCESS=1" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (409, "account_sign_in_required"),
+        (409, "account_sign_in_expired"),
+        (409, "account_server_not_allowed"),
+        (503, "account_server_unreachable"),
+    ],
+)
+def test_a_task_refused_for_its_sign_in_exits_7_with_the_reason(
+    brain, capsys, tmp_path, status, code
+):
+    brain.error = (
+        status,
+        {"detail": {"code": code, "message": "Sign in with: eigent login"}},
+    )
+
+    exit_code, _ = _run(brain, "run", "hello", "--space", str(tmp_path))
+
+    assert exit_code == 7
+    err = capsys.readouterr().err
+    assert "Sign in with: eigent login" in err
+    # The reason as given: not a server error to report, not a retry.
+    assert "HTTP" not in err
+    assert len(brain.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (402, "account_no_credits"),
+        (402, "account_trial_limit"),
+        (422, "cloud_model_not_found"),
+    ],
+)
+def test_a_task_refused_for_the_account_or_model_is_an_ordinary_failure(
+    brain, capsys, tmp_path, status, code
+):
+    brain.error = (
+        status,
+        {"detail": {"code": code, "message": "See: eigent models"}},
+    )
+
+    exit_code, _ = _run(brain, "run", "hello", "--space", str(tmp_path))
+
+    assert exit_code == 1
+    assert "See: eigent models" in capsys.readouterr().err
+    assert len(brain.requests) == 1
+
+
 def test_unreachable_brain_exits_7(capsys):
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
