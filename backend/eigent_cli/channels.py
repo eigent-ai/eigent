@@ -204,7 +204,7 @@ def spaces(ctx: Context, channel: str, spaces: tuple[Path, ...]) -> None:
     "every",
     required=True,
     help="What this chat may allow a Task to do. Every action includes "
-    "terminal commands. Each action is still asked about once.",
+    "terminal commands. Eigent still asks about each one.",
 )
 @pass_context
 def allow(ctx: Context, channel: str, chat_id: str, every: bool) -> None:
