@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseStreamingTasks } from '@/components/ChatBox/TaskBox/PlanTaskBox/utils';
+import { decodePlannerText } from '@/lib/projector/chat/presentation';
 
 describe('parseStreamingTasks', () => {
   it('parses completed and streaming task tags', () => {
@@ -39,5 +40,30 @@ describe('parseStreamingTasks', () => {
       tasks: ['First task'],
       isStreaming: true,
     });
+  });
+  it('shows the & sign, not the XML escape the planner wrote', () => {
+    expect(
+      parseStreamingTasks(
+        '<task>run `cmd /d /c "echo SHELL_OK &amp; dir /b"`</task><task>a &lt;b&gt; &amp; c'
+      )
+    ).toEqual({
+      tasks: ['run `cmd /d /c "echo SHELL_OK & dir /b"`', 'a <b> & c'],
+      isStreaming: true,
+    });
+  });
+});
+
+describe('decodePlannerText', () => {
+  it.each([
+    ['echo a &amp; echo b', 'echo a & echo b'],
+    ['&lt;div class=&quot;x&quot;&gt;', '<div class="x">'],
+    ['it&apos;s, it&#39;s, it&#x27;s', "it's, it's, it's"],
+    ['replace &amp;amp; with &amp;', 'replace &amp; with &'],
+    ['AT&T and R&D', 'AT&T and R&D'],
+    ["curl 'https://x.test/?a=1&copy=2'", "curl 'https://x.test/?a=1&copy=2'"],
+    ['&nbsp;&copy;&amp', '&nbsp;&copy;&amp'],
+    ['&#0; &#xD800; &#x110000;', '&#0; &#xD800; &#x110000;'],
+  ])('decodes %j', (text, expected) => {
+    expect(decodePlannerText(text)).toBe(expected);
   });
 });

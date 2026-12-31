@@ -188,22 +188,30 @@ const InputSelect = React.forwardRef<HTMLInputElement, InputSelectProps>(
       };
 
       const handleEscape = (event: KeyboardEvent) => {
-        if (event.key === 'Escape') {
-          setInputValue(value); // Reset to original value
-          setIsOpen(false);
-          inputRef.current?.blur();
-        }
+        if (event.key !== 'Escape') return;
+        // Escape belongs to the open list only. A dialog around the picker
+        // (Radix) listens for Escape on the document; the window's capture
+        // phase runs first, so stopping the event here keeps the dialog open.
+        event.preventDefault();
+        event.stopPropagation();
+        // Reset to the selected option's label, as shown before opening.
+        const selected = options.find((opt) => opt.value === value);
+        const label = selected ? selected.label : value;
+        setInputValue(label);
+        inputValueRef.current = label;
+        setIsOpen(false);
+        inputRef.current?.blur();
       };
 
       // Use capture phase to handle events before they bubble
       document.addEventListener('mousedown', handleClickOutside, true);
-      document.addEventListener('keydown', handleEscape, true);
+      window.addEventListener('keydown', handleEscape, true);
 
       return () => {
         document.removeEventListener('mousedown', handleClickOutside, true);
-        document.removeEventListener('keydown', handleEscape, true);
+        window.removeEventListener('keydown', handleEscape, true);
       };
-    }, [isOpen, value, commitValue]);
+    }, [isOpen, value, options, commitValue]);
 
     // Handle scroll within dropdown - prevent parent scroll only when necessary
     const handleDropdownWheel = React.useCallback(

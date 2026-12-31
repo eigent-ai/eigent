@@ -66,6 +66,10 @@ from app.service.task import (
     get_camel_task,
 )
 from app.utils.event_loop_utils import _schedule_async_task
+from app.utils.planner_tasks import (
+    decode_planner_tasks,
+    parse_planner_response,
+)
 from app.utils.single_agent_worker import SingleAgentWorker
 from app.utils.telemetry.workforce_metrics import WorkforceMetricsCallback
 
@@ -412,8 +416,13 @@ class Workforce(BaseWorkforce):
         )
 
         self.task_agent.reset()
+        # The final parse (task.subtasks) decodes the planner's XML escapes;
+        # the streamed batches are parsed by CAMEL and decoded below.
         result = task.decompose(
-            self.task_agent, decompose_prompt, stream_callback=stream_callback
+            self.task_agent,
+            decompose_prompt,
+            task_parser=parse_planner_response,
+            stream_callback=stream_callback,
         )
 
         if isinstance(result, Generator):
@@ -421,6 +430,7 @@ class Workforce(BaseWorkforce):
             def streaming_with_dependencies():
                 all_subtasks = []
                 for new_tasks in result:
+                    decode_planner_tasks(new_tasks)
                     all_subtasks.extend(new_tasks)
                     if new_tasks:
                         self._update_dependencies_for_decomposition(

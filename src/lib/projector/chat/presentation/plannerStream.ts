@@ -40,3 +40,33 @@ export function plannerStreamText(stream: string): string {
   // Without tags the stream stays exact, including its outer whitespace.
   return text === stream ? stream : text.replace(/\n{3,}/g, '\n\n').trim();
 }
+
+const XML_ENTITY = /&(?:(amp|lt|gt|quot|apos)|#(\d+)|#[xX]([0-9a-fA-F]+));/g;
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+/**
+ * Decode the XML escapes the planner writes inside `<task>` (`&amp;` and
+ * friends), as the backend does when it parses the plan. Only XML's own
+ * escapes, in one pass, so `&copy=2` in a URL and `&amp;lt;` stay as meant.
+ */
+export function decodePlannerText(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(
+    XML_ENTITY,
+    (entity, name?: string, decimal?: string, hex?: string) => {
+      if (name) return NAMED_ENTITIES[name];
+      const codePoint = decimal ? Number(decimal) : parseInt(hex ?? '', 16);
+      const isCharacter =
+        codePoint > 0 &&
+        codePoint <= 0x10ffff &&
+        !(codePoint >= 0xd800 && codePoint <= 0xdfff);
+      return isCharacter ? String.fromCodePoint(codePoint) : entity;
+    }
+  );
+}

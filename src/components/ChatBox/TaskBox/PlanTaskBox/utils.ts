@@ -12,14 +12,18 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { plannerStreamText } from '@/lib/projector/chat/presentation';
+import {
+  decodePlannerText,
+  plannerStreamText,
+} from '@/lib/projector/chat/presentation';
 import type { VanillaChatStore } from '@/store/chatStore';
 import { AgentStep, ChatTaskStatus } from '@/types/constants';
 import { useEffect, useMemo, useState } from 'react';
 
 /**
  * Parse `<task>...</task>` tokens out of a streaming decompose blob. Whatever
- * the planner writes around them is not a subtask, so it is left out.
+ * the planner writes around them is not a subtask, so it is left out. The blob
+ * is raw XML, so `&amp;` and the other escapes are decoded.
  */
 export function parseStreamingTasks(text: string): {
   tasks: string[];
@@ -29,7 +33,7 @@ export function parseStreamingTasks(text: string): {
   const completeTaskRegex = /<task>([\s\S]*?)<\/task>/g;
   let match: RegExpExecArray | null;
   while ((match = completeTaskRegex.exec(text)) !== null) {
-    const content = match[1].trim();
+    const content = decodePlannerText(match[1].trim());
     if (content) tasks.push(content);
   }
 
@@ -37,7 +41,9 @@ export function parseStreamingTasks(text: string): {
   const lastClose = text.lastIndexOf('</task>');
   let isStreaming = false;
   if (lastOpen > lastClose) {
-    const incomplete = plannerStreamText(text.substring(lastOpen + 6)).trim();
+    const incomplete = decodePlannerText(
+      plannerStreamText(text.substring(lastOpen + 6)).trim()
+    );
     if (incomplete) {
       tasks.push(incomplete);
       isStreaming = true;

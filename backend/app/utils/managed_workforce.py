@@ -34,13 +34,14 @@ from camel.societies.workforce.utils import (
     TaskAssignResult,
 )
 from camel.societies.workforce.workforce import WorkforceState
-from camel.tasks.task import TaskState, parse_response, validate_task_content
+from camel.tasks.task import TaskState, validate_task_content
 
 from app.run_runtime.step_coordinator import (
     RunStepCoordinator,
     stable_step_id,
     step_scope,
 )
+from app.utils.planner_tasks import parse_planner_response
 from app.utils.single_agent_worker import SingleAgentWorker
 from app.utils.workforce import Workforce, _persist_workforce_subtask_step
 from app.workspace_runtime.agent_configuration import (
@@ -195,7 +196,9 @@ class ManagedWorkforce(Workforce):
             )
         # Use CAMEL's real Task parser, parent links and dependency updater;
         # only its synchronous model call is replaced by the actual astep.
-        subtasks = task._decompose_non_streaming(result, parse_response)
+        subtasks = task._decompose_non_streaming(
+            result, parse_planner_response
+        )
         if not 1 <= len(subtasks) <= 16:
             raise AgentConfigurationUnavailable(
                 "workforce_decomposition_invalid"
