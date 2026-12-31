@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
 from app.auth.cli_access import cli_scope_enabled
+from app.auth.local_control import ChatPrincipal
 from app.permission_policy import (
     PermissionPolicyService,
     literal_resource_pattern,
@@ -669,6 +670,16 @@ def _interaction_receipt(journal, interaction):
     return receipt
 
 
+def chat_can_approve(request: dict[str, Any], *, approve_all: bool) -> bool:
+    """Whether a paired chat may allow this action.
+
+    A routine file write inside the Space always. Anything else, terminal
+    commands included, only once that was turned on for the chat.
+    """
+
+    return approve_all or _cli_can_approve(request)
+
+
 def _cli_can_approve(request: dict[str, Any]) -> bool:
     """Use only the permission service's persisted action descriptor."""
     action = request.get("action")
@@ -764,18 +775,31 @@ async def decide_run_interaction(
     from app.service.task import commit_and_deliver, get_task_lock_if_exists
 
     is_cli = getattr(principal, "kind", None) == "cli"
-    if is_cli:
-        # A local program is not proof of a person at the keyboard.
+    is_chat = isinstance(principal, ChatPrincipal)
+    # Neither is proof of a person at this computer: a local program holds
+    # the CLI token, and a chat is as safe as the phone it is open on.
+    is_limited = is_cli or is_chat
+    if is_limited:
         if body.decision.get("scope", "once") != "once":
             raise HTTPException(
                 status_code=403,
-                detail="Command line decisions apply to this action only.",
+                detail=(
+                    "Command line decisions apply to this action only."
+                    if is_cli
+                    else "Decisions from a chat apply to this action only."
+                ),
             )
         body = body.model_copy(
             update={
                 "source": "desktop",
                 "actor_type": "system",
                 "actor_id": "cli",
+            }
+            if is_cli
+            else {
+                "source": "remote_control",
+                "actor_type": "user",
+                "actor_id": principal.user_id,
             }
         )
 
@@ -885,9 +909,20 @@ async def decide_run_interaction(
                         "deny it or stop the Task from the command line."
                     ),
                 )
+            if (
+                is_chat
+                and approval_decision == "approved"
+                and not chat_can_approve(
+                    interaction.request, approve_all=principal.approve_all
+                )
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="This chat may not allow this action.",
+                )
             # The journal also includes decision details in the event. Keep
             # its actor, scope and action metadata under server control.
-            if is_cli and body.decision.keys() - {"decision", "scope"}:
+            if is_limited and body.decision.keys() - {"decision", "scope"}:
                 raise ValueError("Unexpected approval decision fields")
             decision_scope = str(body.decision.get("scope") or "once")
             action = interaction.request.get("action")
@@ -973,7 +1008,7 @@ async def decide_run_interaction(
             )
             assert result is not None
         else:
-            if is_cli and interaction.interaction_type not in {
+            if is_limited and interaction.interaction_type not in {
                 "question",
                 "choice",
             }:
@@ -981,7 +1016,7 @@ async def decide_run_interaction(
                     status_code=403,
                     detail="This request requires Desktop review.",
                 )
-            if is_cli and (
+            if is_limited and (
                 len(body.decision) != 1
                 or body.decision.keys() - {"reply", "option_id"}
                 or not isinstance(next(iter(body.decision.values())), str)
@@ -1210,10 +1245,12 @@ async def cancel_run(
     coordinator = get_default_run_coordinator()
     journal = coordinator._run_journal()
     await guard_legacy_execution_entry(journal, run_id=run_id)
-    from_cli = getattr(principal, "kind", None) == "cli"
-    if from_cli:
+    through_session = getattr(principal, "kind", None) == "cli" or isinstance(
+        principal, ChatPrincipal
+    )
+    if through_session:
         # The app's own Stop goes through the Session; do the same for
-        # "eigent stop" so an open app sees the Task end.
+        # "eigent stop" and a chat, so an open app sees the Task end.
         stopped = await _stop_through_live_session(run_id, journal)
         if stopped is not None:
             return asdict(stopped)
@@ -1224,7 +1261,7 @@ async def cancel_run(
             reason=body.reason,
         )
     except Exception as exc:
-        if from_cli:
+        if through_session:
             # A Session stop that landed after the wait already ended it.
             run = await asyncio.to_thread(journal.get_run, run_id)
             if run is not None and run.status in RUN_TERMINAL_STATES:

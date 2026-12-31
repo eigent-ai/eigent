@@ -175,6 +175,13 @@ def test_cli_operation_inventory():
         ("POST", "/v1/tasks/{task_id}/resume"),
         ("POST", "/v1/tasks/{task_id}/cancel"),
         ("POST", "/v1/brain/shutdown"),
+        ("GET", "/channels"),
+        ("PUT", "/channels/{channel}"),
+        ("DELETE", "/channels/{channel}"),
+        ("POST", "/channels/{channel}/pairing-code"),
+        ("DELETE", "/channels/{channel}/pairing-code"),
+        ("PATCH", "/channels/{channel}/chats/{chat_id}"),
+        ("DELETE", "/channels/{channel}/chats/{chat_id}"),
     }
 
 

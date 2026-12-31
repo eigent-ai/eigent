@@ -99,7 +99,7 @@ def space(home):
     return folder
 
 
-def _request():
+def _request(channel="cli"):
     return SimpleNamespace(state=SimpleNamespace(), headers={})
 
 

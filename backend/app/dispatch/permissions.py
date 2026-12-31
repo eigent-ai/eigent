@@ -39,6 +39,10 @@ def dispatch_profile(
     ):
         return PermissionProfileName.READ_ONLY
 
+    # A Task from a chat always asks before it acts, whatever mode the person
+    # chose for this folder in the app: a message that reaches the chat must
+    # not be enough to run something here. Read only still applies.
+    may_inherit = session.channel == "cli"
     # A folder may be attached to multiple accounts or Spaces. Do not
     # transfer a grant across ambiguous bindings or a replaced directory.
     matches = WorkspaceStore().desktop_bindings_for_folder(folder)
@@ -50,6 +54,11 @@ def dispatch_profile(
         mode = PermissionProfileName(record.profile_name)
         if mode is PermissionProfileName.READ_ONLY:
             return mode
-        if verified and record.updated_by == owner and len(matches) == 1:
+        if (
+            may_inherit
+            and verified
+            and record.updated_by == owner
+            and len(matches) == 1
+        ):
             selected = mode
     return selected

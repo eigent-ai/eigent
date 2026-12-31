@@ -12,6 +12,16 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-from app.channels.interface import IChannelAdapter
+from app.channels.interface import (
+    ChannelError,
+    ChannelIdentity,
+    ChannelSetupError,
+    IChannelAdapter,
+)
 
-__all__ = ["IChannelAdapter"]
+__all__ = [
+    "ChannelError",
+    "ChannelIdentity",
+    "ChannelSetupError",
+    "IChannelAdapter",
+]

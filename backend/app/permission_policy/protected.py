@@ -112,6 +112,7 @@ _PRIVATE_LOCATIONS = {
     (".config", "git", "credentials"),
     (".codex", "auth.json"),
     (".eigent", "cli"),
+    (".eigent", "channels"),
     (".eigent", "secure"),
     (".eigent", "dispatch"),
     (".eigent", "workspaces"),

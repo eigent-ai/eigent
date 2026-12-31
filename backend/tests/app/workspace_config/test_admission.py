@@ -308,6 +308,10 @@ def test_admission_pins_current_space_permission_profile(tmp_path):
         ("full_access", "unrelated", "request_approval"),
         ("read_only", "ambiguous", "read_only"),
         ("full_access", "mismatched_session", "read_only"),
+        # A chat never inherits more than asking first.
+        ("full_access", "from_chat", "request_approval"),
+        ("auto_reviewer", "from_chat", "request_approval"),
+        ("read_only", "from_chat", "read_only"),
     ],
 )
 def test_cli_pins_only_verified_desktop_preset(
@@ -362,6 +366,7 @@ def test_cli_pins_only_verified_desktop_preset(
             ),
             session_mode="single_agent",
             email=LOCAL_OWNER_EMAIL,
+            channel="telegram" if condition == "from_chat" else "cli",
         )
     )
     with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:

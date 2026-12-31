@@ -23,6 +23,7 @@ from fastapi import Depends, FastAPI
 
 from app.auth import get_brain_auth_context
 from app.controller import (
+    channel_controller,
     chat_controller,
     device_settings_controller,
     dispatch_controller,
@@ -114,6 +115,12 @@ def register_routers(app: FastAPI, prefix: str = "") -> None:
             "router": dispatch_controller.router,
             "tags": ["Dispatch"],
             "description": "Start Tasks with no renderer; the Brain resolves model and Space",
+            "self_authenticated": True,
+        },
+        {
+            "router": channel_controller.router,
+            "tags": ["Channels"],
+            "description": "Set up the chat channels that can start Tasks here",
             "self_authenticated": True,
         },
         {
