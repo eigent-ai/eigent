@@ -17,15 +17,12 @@ import textwrap
 
 import pytest
 
-from app.auth.brain_access import AccessTokenAuth
-from app.auth.interface import NoneAuth
-from app.file_access import LocalFileAccess, UploadFileAccess
+from app.hands.local_sandbox import LocalSandboxProvider
 from app.provider_registry import (
-    AUTH,
     CHANNEL_ADAPTER,
     PROVIDER_MODULES_SETTING,
+    RUN_RECORD_BACKUP,
     SANDBOX,
-    STORAGE,
     ProviderConfigError,
     ProviderRegistry,
     load_providers,
@@ -105,41 +102,29 @@ def test_defaults_keep_the_built_in_providers():
     registry = _registry()
 
     assert registry.check() == {
-        "auth": ("none",),
-        "storage": ("local",),
         "sandbox": ("local",),
         "channel_adapter": (),
         "run_record_backup": ("none",),
     }
-    assert registry.names(AUTH) == ("access_token", "none")
-    assert registry.names(STORAGE) == ("local", "upload")
-    assert not registry.is_configured(AUTH)
+    assert not registry.is_configured(SANDBOX)
     assert registry.names(SANDBOX) == ("container", "local")
     assert registry.get_all(CHANNEL_ADAPTER) == ()
 
 
-def test_built_in_providers_are_the_existing_classes(tmp_path):
+def test_the_default_provider_is_built_once_and_shared():
     registry = _registry()
 
-    assert isinstance(registry.get(AUTH), NoneAuth)
-    assert isinstance(
-        registry.create(AUTH, "access_token", token="secret"), AccessTokenAuth
-    )
-    local = registry.create(STORAGE, workspace_root=str(tmp_path))
-    assert isinstance(local, LocalFileAccess)
-    assert local.workspace_root == tmp_path
-    assert isinstance(
-        registry.create(STORAGE, "upload", workspace_root=str(tmp_path)),
-        UploadFileAccess,
-    )
+    provider = registry.get(SANDBOX)
+
+    assert isinstance(provider, LocalSandboxProvider)
+    assert registry.get(SANDBOX) is provider
 
 
 def test_a_setting_selects_a_built_in_provider():
-    registry = _registry(EIGENT_STORAGE_PROVIDER=" Upload ")
+    registry = _registry(EIGENT_SANDBOX_PROVIDER=" Container ")
 
-    assert registry.is_configured(STORAGE)
-    assert registry.selected(STORAGE) == ("upload",)
-    assert isinstance(registry.get(STORAGE), UploadFileAccess)
+    assert registry.is_configured(SANDBOX)
+    assert registry.selected(SANDBOX) == ("container",)
 
 
 def test_a_provider_in_a_new_file_is_used_without_editing_an_existing_one(
@@ -157,7 +142,7 @@ def test_a_provider_in_a_new_file_is_used_without_editing_an_existing_one(
     assert registry.get(SANDBOX) is provider
     assert registry.modules()[-1] == module
     # The built-in providers are still there beside it.
-    assert registry.selected(AUTH) == ("none",)
+    assert registry.names(SANDBOX) == ("container", "from-new-file", "local")
 
 
 def test_several_channel_adapters_are_selected_in_order(new_module):
@@ -178,24 +163,24 @@ def test_several_channel_adapters_are_selected_in_order(new_module):
 
 
 def test_an_unknown_provider_name_is_refused_instead_of_defaulted():
-    registry = _registry(EIGENT_STORAGE_PROVIDER="objects")
+    registry = _registry(EIGENT_SANDBOX_PROVIDER="objects")
 
     with pytest.raises(ProviderConfigError) as error:
-        registry.get(STORAGE)
+        registry.get(SANDBOX)
 
     message = str(error.value)
-    assert "EIGENT_STORAGE_PROVIDER" in message
-    assert "local, upload" in message
+    assert "EIGENT_SANDBOX_PROVIDER" in message
+    assert "container, local" in message
     assert PROVIDER_MODULES_SETTING in message
     with pytest.raises(ProviderConfigError):
         registry.check()
 
 
 def test_one_provider_kinds_refuse_a_list():
-    registry = _registry(EIGENT_STORAGE_PROVIDER="local,upload")
+    registry = _registry(EIGENT_SANDBOX_PROVIDER="local,container")
 
     with pytest.raises(ProviderConfigError, match="one provider name"):
-        registry.selected(STORAGE)
+        registry.selected(SANDBOX)
 
 
 def test_a_module_that_cannot_be_imported_stops_every_later_use():
@@ -207,7 +192,7 @@ def test_a_module_that_cannot_be_imported_stops_every_later_use():
         registry.load()
     # The built-in default must not be used once the settings are wrong.
     with pytest.raises(ProviderConfigError, match="Cannot load"):
-        registry.get(AUTH)
+        registry.get(SANDBOX)
 
 
 def test_a_module_name_that_is_not_a_module_name_is_refused():
@@ -238,36 +223,36 @@ def test_registration_refuses_duplicates_and_bad_names():
     registry.load()
 
     with pytest.raises(ProviderConfigError, match="already registered"):
-        registry.register(AUTH, "none", NoneAuth)
+        registry.register(SANDBOX, "local", LocalSandboxProvider)
     with pytest.raises(ProviderConfigError, match="Invalid"):
-        registry.register(AUTH, "Not A Name", NoneAuth)
+        registry.register(SANDBOX, "Not A Name", LocalSandboxProvider)
     with pytest.raises(ProviderConfigError, match="Unknown provider kind"):
-        registry.register("nonexistent", "x", NoneAuth)
+        registry.register("nonexistent", "x", LocalSandboxProvider)
 
-    class OtherAuth(NoneAuth):
+    class OtherSandbox(LocalSandboxProvider):
         pass
 
-    registry.register(AUTH, "none", OtherAuth, replace=True)
-    assert isinstance(registry.get(AUTH), OtherAuth)
+    registry.register(SANDBOX, "local", OtherSandbox, replace=True)
+    assert isinstance(registry.get(SANDBOX), OtherSandbox)
 
 
 def test_settings_are_read_once_at_load():
-    environment = {"EIGENT_STORAGE_PROVIDER": "upload"}
+    environment = {"EIGENT_SANDBOX_PROVIDER": "container"}
     registry = ProviderRegistry(environment=lambda: environment)
     registry.load()
 
-    environment["EIGENT_STORAGE_PROVIDER"] = "local"
-    environment["EIGENT_SANDBOX_PROVIDER"] = "anything"
+    environment["EIGENT_SANDBOX_PROVIDER"] = "local"
+    environment["EIGENT_RUN_RECORD_BACKUP_PROVIDER"] = "anything"
 
-    assert registry.selected(STORAGE) == ("upload",)
-    assert registry.selected(SANDBOX) == ("local",)
+    assert registry.selected(SANDBOX) == ("container",)
+    assert registry.selected(RUN_RECORD_BACKUP) == ("none",)
 
 
 def test_settings_are_handed_out_by_kind():
     registry = _registry(
         EIGENT_SANDBOX_PROVIDER="",
         EIGENT_SANDBOX_IMAGE="example:1",
-        EIGENT_STORAGE_PROVIDER="local",
+        EIGENT_RUN_RECORD_BACKUP_PROVIDER="none",
         EIGENT_UNRELATED="x",
     )
 
@@ -275,15 +260,15 @@ def test_settings_are_handed_out_by_kind():
         "EIGENT_SANDBOX_PROVIDER": "",
         "EIGENT_SANDBOX_IMAGE": "example:1",
     }
-    assert registry.settings(STORAGE) == {"EIGENT_STORAGE_PROVIDER": "local"}
+    assert registry.settings(RUN_RECORD_BACKUP) == {
+        "EIGENT_RUN_RECORD_BACKUP_PROVIDER": "none"
+    }
 
 
 def test_start_up_loads_and_reports_the_selection(monkeypatch):
     monkeypatch.setattr(registry_module, "_registry", _registry())
 
     assert load_providers() == {
-        "auth": ("none",),
-        "storage": ("local",),
         "sandbox": ("local",),
         "channel_adapter": (),
         "run_record_backup": ("none",),

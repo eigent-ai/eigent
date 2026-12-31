@@ -44,7 +44,6 @@ logger = logging.getLogger("provider_registry")
 PROVIDER_MODULES_SETTING = "EIGENT_PROVIDER_MODULES"
 
 BUILTIN_PROVIDER_MODULES: tuple[str, ...] = (
-    "app.provider_registry.builtin",
     "app.hands.sandbox",
     "app.run_journal.backup",
 )
@@ -75,20 +74,6 @@ class ProviderKind:
     multiple: bool = False
 
 
-AUTH = ProviderKind(
-    name="auth",
-    interface="app.auth.interface:IAuthProvider",
-    setting="EIGENT_AUTH_PROVIDER",
-    settings_prefix="EIGENT_AUTH_",
-    default="none",
-)
-STORAGE = ProviderKind(
-    name="storage",
-    interface="app.file_access.interface:IFileAccess",
-    setting="EIGENT_STORAGE_PROVIDER",
-    settings_prefix="EIGENT_STORAGE_",
-    default="local",
-)
 SANDBOX = ProviderKind(
     name="sandbox",
     interface="app.hands.sandbox_interface:ISandboxProvider",
@@ -113,8 +98,6 @@ RUN_RECORD_BACKUP = ProviderKind(
 )
 
 PROVIDER_KINDS: tuple[ProviderKind, ...] = (
-    AUTH,
-    STORAGE,
     SANDBOX,
     CHANNEL_ADAPTER,
     RUN_RECORD_BACKUP,
@@ -239,7 +222,8 @@ class ProviderRegistry:
             module = importlib.import_module(module_name)
         except Exception as error:
             raise ProviderConfigError(
-                f"Cannot load provider module {module_name!r}: "
+                f"Cannot load provider module {module_name!r} (see "
+                f"{PROVIDER_MODULES_SETTING}): "
                 f"{type(error).__name__}: {error}"
             ) from error
         hook = getattr(module, "register_providers", None)
