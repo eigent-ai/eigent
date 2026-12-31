@@ -18,6 +18,7 @@ from pathlib import Path
 
 from app.hands import container_sandbox
 from app.provider_registry import PROVIDER_KINDS, PROVIDER_MODULES_SETTING
+from app.utils.workspace_resolver import SPACE_ROOT_SETTING
 
 BACKEND = Path(__file__).resolve().parents[3]
 
@@ -32,6 +33,8 @@ def test_every_provider_setting_is_in_the_written_list():
         container_sandbox.SHELL_SETTING,
         container_sandbox.NETWORK_SETTING,
         container_sandbox.IDLE_SETTING,
+        container_sandbox.USER_SETTING,
+        SPACE_ROOT_SETTING,
     ]
 
     missing = [name for name in settings if f"`{name}`" not in readme]
@@ -46,6 +49,8 @@ def test_the_brain_image_keeps_state_in_one_folder_and_no_local_settings():
     # State lives under the one folder a volume is mounted on.
     assert "HOME=/data" in dockerfile
     assert 'VOLUME ["/data"]' in dockerfile
+    # Without a folder for Spaces the image could not run a single Task.
+    assert f"{SPACE_ROOT_SETTING}=/data" in dockerfile
     # The image copies backend/, so local env files must stay out of it.
     assert "COPY backend/ /app/backend/" in dockerfile
     lines = ignored.splitlines()

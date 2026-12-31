@@ -48,6 +48,7 @@ RUN mkdir -p /app/backend/runtime && chown eigent /app/backend/runtime
 # without it the Brain refuses to start.
 ENV PATH="/app/backend/.venv/bin:$PATH" \
     HOME=/data \
+    EIGENT_SPACE_ROOT=/data \
     PYTHONUNBUFFERED=1 \
     EIGENT_BRAIN_HOST=0.0.0.0 \
     EIGENT_BRAIN_PORT=5001
