@@ -1,0 +1,40 @@
+# Throwaway check on a scratch branch, never merged. Uses no secrets.
+name: Scratch - Brain image
+
+on:
+  push:
+    branches:
+      - chore/brain-image-check
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f backend/Dockerfile -t eigent-brain .
+      - name: Size
+        run: docker image inspect -f '{{.Size}}' eigent-brain; docker history eigent-brain | head -20
+      - name: Refuses to start without a token
+        run: |
+          if timeout 90 docker run --rm eigent-brain > out.txt 2>&1; then exit 1; fi
+          tail -5 out.txt; grep -q EIGENT_BRAIN_ACCESS_TOKEN out.txt
+      - name: Runs and keeps its state on the volume
+        run: |
+          start() {
+            docker run -d --name eigent-brain -p 5001:5001 -v eigent-data:/data \
+              -e EIGENT_BRAIN_ACCESS_TOKEN=0123456789abcdef0123456789abcdef eigent-brain
+            for i in $(seq 90); do curl -fsS localhost:5001/health && return 0; sleep 1; done
+            docker logs eigent-brain; return 1
+          }
+          start
+          docker exec eigent-brain sh -c 'id; env | grep EIGENT; mkdir /data/my-project; git --version; python --version; ls -la /data /data/.eigent'
+          test "$(docker exec eigent-brain id -u)" = 10001
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:5001/skills)" = 401
+          docker rm -f eigent-brain
+          start
+          docker exec eigent-brain sh -c 'ls /data/my-project /data/.eigent/run-journal.sqlite3'
+          for i in $(seq 45); do s=$(docker inspect -f '{{.State.Health.Status}}' eigent-brain); [ "$s" = healthy ] && break; sleep 2; done; echo "$s"; test "$s" = healthy
