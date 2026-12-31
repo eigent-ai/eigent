@@ -38,7 +38,7 @@ from fastapi.testclient import TestClient
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect
 
-from app.auth import signed_token
+from app.auth import providers, signed_token
 from app.auth.brain_access import (
     BRAIN_ACCESS_TOKEN_ENV,
     BRAIN_ACCESS_TOKEN_HEADER,
@@ -67,6 +67,11 @@ from app.auth.signed_token import (
     TOKEN_KEYS_FILE_ENV,
     TOKEN_KEYS_URL_ENV,
     SignedTokenAuth,
+)
+from app.provider_registry import (
+    PROVIDER_MODULES_SETTING,
+    ProviderConfigError,
+    ProviderRegistry,
 )
 from app.router import register_routers
 
@@ -164,6 +169,13 @@ def _key_set(*signers: Signer) -> str:
 
 
 @pytest.fixture(autouse=True)
+def settings_of_this_test(monkeypatch):
+    """The Brain reads its provider settings once; each test has its own."""
+
+    monkeypatch.setattr(providers, "get_provider_registry", ProviderRegistry)
+
+
+@pytest.fixture(autouse=True)
 def standalone(monkeypatch):
     for name in (
         "EIGENT_RUNTIME",
@@ -216,7 +228,7 @@ async def _refusal(provider: IAuthProvider, token: str | None):
 
 @pytest.mark.asyncio
 async def test_a_signed_token_says_who_is_calling(configured, signer):
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
     assert isinstance(provider, SignedTokenAuth)
     assert await _identity(provider, signer.token()) == {
         "user_id": "user-7",
@@ -251,7 +263,7 @@ def _signed_with_the_public_key_as_a_secret(signer: Signer) -> str:
 
 @pytest.mark.asyncio
 async def test_a_token_that_fails_a_check_is_refused(configured, signer):
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
     invalid = (401, "brain_access_token_invalid")
     now = int(time.time())
     stranger = Signer()
@@ -311,7 +323,7 @@ async def test_a_token_names_its_key_when_there_are_several(
     several = tmp_path / "several.json"
     several.write_text(_key_set(signer, second))
     monkeypatch.setenv(TOKEN_KEYS_FILE_ENV, str(several))
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
 
     for known in (signer, second):
         assert (await _identity(provider, known.token()))["user_id"]
@@ -341,7 +353,7 @@ async def test_each_kind_of_public_key_file_works(
     else:
         path.write_text(_key_set(signer))
     monkeypatch.setenv(TOKEN_KEYS_FILE_ENV, str(path))
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
 
     assert (await _identity(provider, signer.token()))["user_id"] == "user-7"
     # A lone key serves a token that does not name one.
@@ -361,7 +373,7 @@ async def test_a_key_is_used_only_for_its_own_algorithm(
     path = tmp_path / "rsa.json"
     path.write_text(_key_set(signer))
     monkeypatch.setenv(TOKEN_KEYS_FILE_ENV, str(path))
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
 
     assert (await _identity(provider, signer.token()))["user_id"] == "user-7"
     other = jwt.encode(
@@ -392,7 +404,7 @@ async def test_the_accepted_algorithms_can_be_narrowed(
     path.write_text(_key_set(elliptic, other))
     monkeypatch.setenv(TOKEN_KEYS_FILE_ENV, str(path))
     monkeypatch.setenv(TOKEN_ALGORITHMS_ENV, " ES256 , EdDSA ")
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
 
     assert (await _identity(provider, elliptic.token()))["user_id"]
     assert await _refusal(provider, other.token()) == (
@@ -406,7 +418,7 @@ async def test_claims_can_have_other_names(monkeypatch, configured, signer):
     monkeypatch.setenv(
         TOKEN_CLAIMS_ENV, "user_id = email, tenant_id=tid ,role=groups,"
     )
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
     token = signer.token(
         email="pat@example.com", tid="tenant-9", groups="admin", role=["x"]
     )
@@ -493,10 +505,9 @@ def test_a_provider_that_cannot_be_built_stops_the_start(
     for claims in ("tenant", "owner=sub", "tenant_id="):
         assert TOKEN_CLAIMS_ENV in error(**{TOKEN_CLAIMS_ENV: claims})
     for name in ("signed", "missing_module:build", "json:nothing"):
-        with monkeypatch.context() as scoped:
-            scoped.setenv(BRAIN_AUTH_PROVIDER_ENV, name)
-            with pytest.raises((ValueError, ImportError, AttributeError)):
-                capture_brain_access()
+        assert BRAIN_AUTH_PROVIDER_ENV in error(
+            **{BRAIN_AUTH_PROVIDER_ENV: name}
+        )
     # Nothing was left half configured.
     assert capture_brain_access().provider is not None
 
@@ -987,13 +998,19 @@ class _HeaderNameAuth(IAuthProvider):
 
 def test_another_provider_is_chosen_by_the_same_setting(monkeypatch):
     module = types.ModuleType("my_brain_auth")
-    module.build = _HeaderNameAuth
-    module.wrong = dict
-    monkeypatch.setitem(sys.modules, "my_brain_auth", module)
-    with pytest.raises(TypeError):
-        create_auth_provider("my_brain_auth:wrong")
 
-    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "my_brain_auth:build")
+    def register_providers(registry):
+        registry.register("auth", "badge", _HeaderNameAuth)
+        registry.register("auth", "wrong", dict)
+
+    module.register_providers = register_providers
+    monkeypatch.setitem(sys.modules, "my_brain_auth", module)
+    monkeypatch.setenv(PROVIDER_MODULES_SETTING, "my_brain_auth")
+    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "wrong")
+    with pytest.raises(ProviderConfigError, match="IAuthProvider"):
+        create_auth_provider()
+
+    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge")
     monkeypatch.setenv(BRAIN_ALLOWED_HOSTS_ENV, TEST_HOST)
     app = _app()
     assert isinstance(get_brain_auth_provider(), _HeaderNameAuth)
@@ -1133,7 +1150,7 @@ async def test_keys_are_read_from_the_address(monkeypatch, signer):
     monkeypatch.setenv(TOKEN_ISSUER_ENV, ISSUER)
     monkeypatch.setenv(TOKEN_AUDIENCE_ENV, AUDIENCE)
     monkeypatch.setenv(TOKEN_KEYS_URL_ENV, "https://signin.example/keys")
-    provider = create_auth_provider("signed_token")
+    provider = create_auth_provider()
 
     class Answer:
         def __init__(self, body, status=200):
@@ -1157,7 +1174,7 @@ async def test_keys_are_read_from_the_address(monkeypatch, signer):
         Answer("not json"),
         Answer(json.dumps({"keys": [signer.private_jwk]})),
     ):
-        fresh = create_auth_provider("signed_token")
+        fresh = create_auth_provider()
         with patch("httpx.get", return_value=answer):
             assert await _refusal(fresh, signer.token()) == (
                 503,

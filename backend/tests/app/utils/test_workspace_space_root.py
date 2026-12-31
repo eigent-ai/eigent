@@ -88,3 +88,13 @@ def test_a_person_s_own_computer_is_not_limited_by_it(
     outside.mkdir()
 
     assert _bind(outside).workspace_root == str(outside.resolve())
+
+
+def test_it_does_not_apply_where_callers_have_their_own_data(
+    server: Path, monkeypatch
+):
+    (server / "project").mkdir()
+    monkeypatch.setenv("EIGENT_BRAIN_AUTH_PROVIDER", "signed_token")
+
+    with pytest.raises(ValueError, match="disabled in this deployment"):
+        _bind(server / "project")

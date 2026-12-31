@@ -13,6 +13,7 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 from app.provider_registry.registry import (
+    AUTH,
     BUILTIN_PROVIDER_MODULES,
     PROVIDER_KINDS,
     PROVIDER_MODULES_SETTING,
@@ -27,6 +28,7 @@ from app.provider_registry.registry import (
 )
 
 __all__ = [
+    "AUTH",
     "BUILTIN_PROVIDER_MODULES",
     "PROVIDER_KINDS",
     "PROVIDER_MODULES_SETTING",

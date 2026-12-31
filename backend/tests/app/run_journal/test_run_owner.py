@@ -26,12 +26,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.auth import providers
 from app.auth.brain_access import install_brain_access
 from app.auth.brain_auth import set_brain_auth_provider
 from app.auth.cli_background import CLI_BACKGROUND_ENV
 from app.auth.interface import IAuthProvider
 from app.auth.local_control import LOCAL_CONTROL_CAPABILITY_ENV
 from app.auth.providers import BRAIN_AUTH_PROVIDER_ENV
+from app.provider_registry import PROVIDER_MODULES_SETTING, ProviderRegistry
 from app.run_journal import RunOwnerRequiredError, store as store_module
 from app.run_journal.store import SCHEMA_VERSION, SQLiteRunJournal
 from app.utils.record_owner import RecordOwner, record_owner
@@ -214,8 +216,11 @@ def standalone(monkeypatch):
         CLI_BACKGROUND_ENV,
     ):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(providers, "get_provider_registry", ProviderRegistry)
     module = types.ModuleType("knows_callers")
-    module.build = _KnowsCallers
+    module.register_providers = lambda registry: registry.register(
+        "auth", "badge", _KnowsCallers
+    )
     monkeypatch.setitem(sys.modules, "knows_callers", module)
 
 
@@ -223,7 +228,8 @@ def standalone(monkeypatch):
 def test_a_request_records_its_runs_for_its_caller(
     monkeypatch, tmp_path, standalone, in_a_thread
 ):
-    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "knows_callers:build")
+    monkeypatch.setenv(PROVIDER_MODULES_SETTING, "knows_callers")
+    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge")
     monkeypatch.setenv("EIGENT_BRAIN_ALLOWED_HOSTS", "testserver")
     app = FastAPI()
     with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:

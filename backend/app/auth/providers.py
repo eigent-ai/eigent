@@ -15,39 +15,30 @@
 
 from __future__ import annotations
 
-from importlib import import_module
+from typing import Any
 
-from app.auth.interface import IAuthProvider
+from app.auth.interface import IAuthProvider, NoneAuth
+from app.provider_registry import AUTH, get_provider_registry
 
-BRAIN_AUTH_PROVIDER_ENV = "EIGENT_BRAIN_AUTH_PROVIDER"
-
-# Name -> "module:factory". The factory takes no arguments and reads its own
-# settings.
-_BUILT_IN = {"signed_token": "app.auth.signed_token:create_provider"}
-_DEFAULT = {"", "none"}
+BRAIN_AUTH_PROVIDER_ENV = AUTH.setting
+NO_AUTH_PROVIDER = "none"
 
 
-def create_auth_provider(name: str) -> IAuthProvider | None:
-    """Build the provider that ``name`` selects, or None for the default.
+def register_providers(registry) -> None:
+    def signed_token(**options: Any) -> IAuthProvider:
+        from app.auth.signed_token import create_provider
 
-    ``name`` is a built-in name, or ``package.module:factory`` for a provider
-    of your own.
-    """
+        return create_provider(**options)
 
-    name = name.strip()
-    if name.lower() in _DEFAULT:
+    registry.register("auth", NO_AUTH_PROVIDER, NoneAuth)
+    registry.register("auth", "signed_token", signed_token)
+
+
+def create_auth_provider() -> IAuthProvider | None:
+    """Build the provider that the setting selects, or None for the default."""
+
+    registry = get_provider_registry()
+    name = registry.selected(AUTH)
+    if name == NO_AUTH_PROVIDER:
         return None
-    module_name, _, factory_name = _BUILT_IN.get(name, name).partition(":")
-    if not module_name or not factory_name:
-        known = ", ".join(sorted(_BUILT_IN))
-        raise ValueError(
-            f"{BRAIN_AUTH_PROVIDER_ENV}={name!r} is not a known provider "
-            f"({known}) or a module:factory path."
-        )
-    provider = getattr(import_module(module_name), factory_name)()
-    if not isinstance(provider, IAuthProvider):
-        raise TypeError(
-            f"{BRAIN_AUTH_PROVIDER_ENV}={name!r} did not build an auth "
-            "provider."
-        )
-    return provider
+    return registry.create(AUTH, name)

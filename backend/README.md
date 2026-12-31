@@ -104,15 +104,15 @@ export EIGENT_BRAIN_TOKEN_KEYS_URL=https://signin.example.com/keys.json
 uv run python main.py
 ```
 
-| Variable                        | Description                                                             |
-| ------------------------------- | ----------------------------------------------------------------------- |
-| `EIGENT_BRAIN_AUTH_PROVIDER`    | `signed_token`, or `package.module:factory` for a provider of your own  |
-| `EIGENT_BRAIN_TOKEN_ISSUER`     | Required. The issuer (`iss`) that a token must name                     |
-| `EIGENT_BRAIN_TOKEN_AUDIENCE`   | Required. The audience (`aud`) that a token must name: this Brain       |
-| `EIGENT_BRAIN_TOKEN_KEYS_FILE`  | Public keys in a file: a JSON Web Key Set, one JWK, or a PEM public key |
-| `EIGENT_BRAIN_TOKEN_KEYS_URL`   | Or an `https` address that serves a JSON Web Key Set                    |
-| `EIGENT_BRAIN_TOKEN_ALGORITHMS` | Optional. Accepted signature algorithms, comma-separated                |
-| `EIGENT_BRAIN_TOKEN_CLAIMS`     | Optional. Other claim names, for example `tenant_id=tid,role=groups`    |
+| Variable                        | Description                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `EIGENT_BRAIN_AUTH_PROVIDER`    | `signed_token`, or another provider; see [Replaceable parts](#replaceable-parts) |
+| `EIGENT_BRAIN_TOKEN_ISSUER`     | Required. The issuer (`iss`) that a token must name                              |
+| `EIGENT_BRAIN_TOKEN_AUDIENCE`   | Required. The audience (`aud`) that a token must name: this Brain                |
+| `EIGENT_BRAIN_TOKEN_KEYS_FILE`  | Public keys in a file: a JSON Web Key Set, one JWK, or a PEM public key          |
+| `EIGENT_BRAIN_TOKEN_KEYS_URL`   | Or an `https` address that serves a JSON Web Key Set                             |
+| `EIGENT_BRAIN_TOKEN_ALGORITHMS` | Optional. Accepted signature algorithms, comma-separated                         |
+| `EIGENT_BRAIN_TOKEN_CLAIMS`     | Optional. Other claim names, for example `tenant_id=tid,role=groups`             |
 
 - **Token.** Clients send it in `X-Eigent-Brain-Token`, like the shared token.
   It must be signed with one of the public keys and carry `exp`, the issuer
@@ -142,6 +142,9 @@ uv run python main.py
   affected.
 - **Shared token.** `EIGENT_BRAIN_ACCESS_TOKEN` is not used while a provider
   is set, and file links need the signed token too.
+- **Folders.** Away from `local`, each caller works in the folders that Eigent
+  makes for them (`EIGENT_SPACE_FOLDERS`). `EIGENT_SPACE_ROOT` is not used
+  while a provider is set, because it is one folder for everybody.
 - **Starting.** With a setting that cannot be used, the Brain does not start.
   Any listening address is allowed, because every request needs a token.
 
@@ -153,11 +156,12 @@ Some parts of the Brain can be replaced by a setting. Each has an interface, a
 setting that names the provider to use, and a default that keeps the behaviour
 described above.
 
-| Part                          | Setting                             | Default | Built in             |
-| ----------------------------- | ----------------------------------- | ------- | -------------------- |
-| Where files are kept          | `EIGENT_STORAGE_PROVIDER`           | `local` | `local`              |
-| Sandbox for a Session's tools | `EIGENT_SANDBOX_PROVIDER`           | `local` | `local`, `container` |
-| Backup of the run records     | `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`  | `none`               |
+| Part                          | Setting                             | Default | Built in               |
+| ----------------------------- | ----------------------------------- | ------- | ---------------------- |
+| Who may call the Brain        | `EIGENT_BRAIN_AUTH_PROVIDER`        | `none`  | `none`, `signed_token` |
+| Where files are kept          | `EIGENT_STORAGE_PROVIDER`           | `local` | `local`                |
+| Sandbox for a Session's tools | `EIGENT_SANDBOX_PROVIDER`           | `local` | `local`, `container`   |
+| Backup of the run records     | `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`  | `none`                 |
 
 - **Adding a provider.** Put it in a module of its own that defines
   `register_providers(registry)` and calls

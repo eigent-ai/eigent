@@ -33,9 +33,8 @@ class IAuthProvider(ABC):
 
     NoneAuth is the default. AccessTokenAuth (brain_access.py) serves a Brain
     that has an access token, and SignedTokenAuth (signed_token.py) one that
-    checks signed tokens. ``EIGENT_BRAIN_AUTH_PROVIDER`` (providers.py) can
-    name any other implementation, with no change to router or middleware
-    call sites.
+    checks signed tokens. ``EIGENT_BRAIN_AUTH_PROVIDER`` can name any other
+    registered provider, with no change to router or middleware call sites.
     """
 
     # Whether the identity it returns is the caller's own. A request then

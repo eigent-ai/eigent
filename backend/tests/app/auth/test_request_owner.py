@@ -29,7 +29,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from app.auth import owner_key, owner_of
+from app.auth import owner_key, owner_of, providers
 from app.auth.brain_access import (
     BRAIN_ACCESS_TOKEN_ENV,
     BRAIN_ACCESS_TOKEN_HEADER,
@@ -47,6 +47,7 @@ from app.auth.local_control import LOCAL_CONTROL_CAPABILITY_ENV
 from app.auth.providers import BRAIN_AUTH_PROVIDER_ENV
 from app.auth.request_owner import OWNER_FIELDS
 from app.controller import workspace_controller
+from app.provider_registry import PROVIDER_MODULES_SETTING, ProviderRegistry
 from app.router import register_routers
 from app.utils.cdp_browser_state import browser_owner_key
 
@@ -85,12 +86,22 @@ def standalone(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def settings_of_this_test(monkeypatch):
+    """The Brain reads its provider settings once; each test has its own."""
+
+    monkeypatch.setattr(providers, "get_provider_registry", ProviderRegistry)
+
+
 @pytest.fixture
 def knows_callers(monkeypatch):
     module = types.ModuleType("badge_auth")
-    module.build = _BadgeAuth
+    module.register_providers = lambda registry: registry.register(
+        "auth", "badge", _BadgeAuth
+    )
     monkeypatch.setitem(sys.modules, "badge_auth", module)
-    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge_auth:build")
+    monkeypatch.setenv(PROVIDER_MODULES_SETTING, "badge_auth")
+    monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge")
     monkeypatch.setenv("EIGENT_BRAIN_ALLOWED_HOSTS", "testserver")
 
 

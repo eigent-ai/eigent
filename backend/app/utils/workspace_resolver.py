@@ -127,11 +127,14 @@ def under_space_root(folder: str) -> bool:
     their choice, except inside the one folder that ``EIGENT_SPACE_ROOT``
     names. The Brain's own data folder never counts, even inside that one.
     Read from the environment of the Brain alone: a Task or a request cannot
-    change it.
+    change it. It does not apply where each caller has data of their own: the
+    folder is one for everybody.
     """
 
+    from app.auth.brain_access import auth_provider_selected
+
     configured = os.environ.get(SPACE_ROOT_SETTING, "").strip()
-    if not configured:
+    if not configured or auth_provider_selected():
         return False
     root = Path(configured).expanduser()
     chosen = Path(folder).expanduser()

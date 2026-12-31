@@ -46,6 +46,7 @@ PROVIDER_MODULES_SETTING = "EIGENT_PROVIDER_MODULES"
 # Storage comes first: other modules ask for a folder while they load.
 BUILTIN_PROVIDER_MODULES: tuple[str, ...] = (
     "app.file_access.storage",
+    "app.auth.providers",
     "app.hands.sandbox",
     "app.run_journal.backup",
 )
@@ -75,6 +76,13 @@ class ProviderKind:
     """Used when the setting is empty."""
 
 
+AUTH = ProviderKind(
+    name="auth",
+    interface="app.auth.interface:IAuthProvider",
+    setting="EIGENT_BRAIN_AUTH_PROVIDER",
+    settings_prefix="EIGENT_BRAIN_AUTH_",
+    default="none",
+)
 STORAGE = ProviderKind(
     name="storage",
     interface="app.file_access.interface:IStorageProvider",
@@ -98,6 +106,7 @@ RUN_RECORD_BACKUP = ProviderKind(
 )
 
 PROVIDER_KINDS: tuple[ProviderKind, ...] = (
+    AUTH,
     STORAGE,
     SANDBOX,
     RUN_RECORD_BACKUP,

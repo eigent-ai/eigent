@@ -61,7 +61,11 @@ from app.auth.local_control import (
     _is_loopback as is_loopback_host,
     desktop_brain,
 )
-from app.auth.providers import BRAIN_AUTH_PROVIDER_ENV, create_auth_provider
+from app.auth.providers import (
+    BRAIN_AUTH_PROVIDER_ENV,
+    NO_AUTH_PROVIDER,
+    create_auth_provider,
+)
 from app.auth.request_owner import act_for_caller
 from app.utils.record_owner import RecordOwner, record_owner
 
@@ -108,7 +112,7 @@ def auth_provider_selected() -> bool:
 
     name = os.environ.get(BRAIN_AUTH_PROVIDER_ENV, "").strip().lower()
     return (
-        name not in {"", "none"}
+        name not in {"", NO_AUTH_PROVIDER}
         and not desktop_brain()
         and not cli_background_brain()
     )
@@ -126,11 +130,7 @@ def capture_brain_access() -> BrainAccess:
         standalone = not desktop_brain() and not cli_background_brain()
         # A provider that cannot be built stops the start: serving without
         # the check that was asked for is never the fallback.
-        provider = (
-            create_auth_provider(os.environ.get(BRAIN_AUTH_PROVIDER_ENV, ""))
-            if standalone
-            else None
-        )
+        provider = create_auth_provider() if standalone else None
         if provider is not None and token:
             logger.warning(
                 "%s is not used while %s is set",
