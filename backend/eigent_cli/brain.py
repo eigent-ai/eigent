@@ -89,7 +89,11 @@ def find_running(
         connection = resolve_connection(url, token_file=token_file)
     except NoRunningEigent:
         return None
-    if is_reachable(connection) or _finishes_starting(connection):
+    if is_reachable(connection):
+        return connection
+    # Only the Eigent on this computer publishes that it is starting. One
+    # reached by address is either there or not.
+    if isinstance(connection, Connection) and _finishes_starting(connection):
         return connection
     if url or os.environ.get(BRAIN_URL_ENV) or os.environ.get(CLI_TOKEN_ENV):
         raise CliError("Cannot reach the requested Eigent.", EXIT_UNREACHABLE)
