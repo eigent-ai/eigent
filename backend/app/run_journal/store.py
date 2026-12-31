@@ -8521,7 +8521,8 @@ class SQLiteRunJournal:
             return row["owner_tenant_id"], row["owner_user_id"]
         if any(
             connection.execute(
-                f"SELECT 1 FROM {table} WHERE {condition} LIMIT 1",
+                # Names from the database's own schema, never from a caller.
+                f"SELECT 1 FROM {table} WHERE {condition} LIMIT 1",  # nosec B608
                 (record_id,),
             ).fetchone()
             for table, condition in self._tables_naming(kind)
@@ -8562,34 +8563,39 @@ class SQLiteRunJournal:
 
         by_project = {
             "task": (
-                ("runs", "run_id"),
-                ("follow_up_requests", "request_id"),
-                ("execution_requests", "request_id"),
+                "SELECT project_id FROM runs WHERE run_id = ?",
+                "SELECT project_id FROM follow_up_requests "
+                "WHERE request_id = ?",
+                "SELECT project_id FROM execution_requests "
+                "WHERE request_id = ?",
             ),
             "command": (
-                ("remote_command_inbox", "command_id"),
-                ("follow_up_requests", "source_command_id"),
+                "SELECT project_id FROM remote_command_inbox "
+                "WHERE command_id = ?",
+                "SELECT project_id FROM follow_up_requests "
+                "WHERE source_command_id = ?",
             ),
         }
         by_scope = {
-            "memory": ("memory_entries", "memory_id"),
+            "memory": (
+                "SELECT scope_type, scope_id FROM memory_entries "
+                "WHERE memory_id = ?"
+            ),
             "reconciliation": (
-                "memory_reconciliation_items",
-                "reconciliation_id",
+                "SELECT scope_type, scope_id FROM memory_reconciliation_items "
+                "WHERE reconciliation_id = ?"
             ),
         }
         parents: list[tuple[str, str]] = []
         with self._lock:
-            for table, column in by_project.get(kind, ()):
+            for query in by_project.get(kind, ()):
                 parents.extend(
                     ("session", str(row["project_id"]))
                     for row in self._connection.execute(
-                        f"SELECT project_id FROM {table} WHERE {column} = ?",
-                        (record_id,),
+                        query, (record_id,)
                     ).fetchall()
                 )
             if kind in by_scope:
-                table, column = by_scope[kind]
                 names = {"project": "session", "user": "person"}
                 parents.extend(
                     (
@@ -8597,9 +8603,7 @@ class SQLiteRunJournal:
                         str(row["scope_id"]),
                     )
                     for row in self._connection.execute(
-                        f"SELECT scope_type, scope_id FROM {table} "
-                        f"WHERE {column} = ?",
-                        (record_id,),
+                        by_scope[kind], (record_id,)
                     ).fetchall()
                 )
             if kind == "proposal":
