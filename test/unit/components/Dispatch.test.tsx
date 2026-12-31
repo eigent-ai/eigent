@@ -15,16 +15,21 @@
 import { WorkspaceDispatch } from '@/components/Dispatch';
 import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { useTriggerStore } from '@/store/triggerStore';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  openSettings: vi.fn(),
   remoteControlSupported: true,
 }));
 
 vi.mock('@/lib/spaceLabel', () => ({
   canUseRemoteControlInSpace: () => mocks.remoteControlSupported,
   isLegacySpace: () => false,
+}));
+
+vi.mock('@/store/settingsStore', () => ({
+  openSettings: mocks.openSettings,
 }));
 
 vi.mock('@/store/spaceStore', () => {
@@ -71,13 +76,21 @@ describe('WorkspaceDispatch', () => {
     const rows = within(rail).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       'Remote control',
-      'TelegramComing soon',
+      'Telegram',
       'LarkComing soon',
       'WhatsAppComing soon',
     ]);
     expect(
       within(rows[0]).getByText('Remote control').parentElement
     ).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('opens the settings of a chat channel', () => {
+    render(<WorkspaceDispatch />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Telegram' }));
+
+    expect(mocks.openSettings).toHaveBeenCalledWith('channels');
   });
 
   it('explains why a legacy Space cannot start Remote control', () => {

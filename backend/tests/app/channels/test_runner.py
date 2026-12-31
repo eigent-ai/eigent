@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+from dataclasses import replace
 
 import pytest
 from fastapi import FastAPI
@@ -25,12 +26,15 @@ from fastapi.testclient import TestClient
 
 from app.auth.cli_access import CLI_TOKEN_HEADER, initialize_cli_access
 from app.auth.local_control import LOCAL_CONTROL_CAPABILITY_HEADER
+from app.channels import model as chat_model
 from app.channels.access import channel_may_start_tasks
 from app.channels.interface import ChannelError, ChannelSetupError
+from app.channels.model import resolve_chat_model
 from app.channels.runner import ChannelRequestError
 from app.channels.store import ChannelStore, channels_dir
 from app.controller import channel_controller
 from app.dispatch import service as dispatch
+from app.dispatch.sessions import load_session
 from app.permission_policy.protected import is_protected_path
 
 OWNER = "42"
@@ -88,12 +92,15 @@ async def test_a_lost_connection_comes_back_by_itself(chat, brain):
 @pytest.mark.asyncio
 async def test_a_refused_token_waits_for_a_person(chat):
     chat.prepare = lambda adapter: adapter.connect_failures.append(
-        ChannelSetupError("Telegram does not know this token.")
+        ChannelSetupError(
+            "Telegram does not know this token.", code="credential_refused"
+        )
     )
     async with chat:
         shown = chat.runner.describe("telegram")
         assert shown["state"] == "needs_attention"
         assert shown["problem"] == "Telegram does not know this token."
+        assert shown["problem_code"] == "credential_refused"
         assert not channel_may_start_tasks("telegram")
         await chat.quiet()
         assert len(chat.adapters) == 1
@@ -225,11 +232,8 @@ def test_the_command_line_sets_up_a_brain_without_the_app(
     client.headers.update(_cli(monkeypatch))
 
     listed = client.get("/channels").json()
-    assert listed["model"] == {
-        "configured": True,
-        "platform": "openai",
-        "type": "gpt-test",
-    }
+    assert listed["model"]["configured"]
+    assert listed["model"]["label"] == "gpt-test"
     assert [item["channel"] for item in listed["channels"]] == ["telegram"]
 
     changed = client.put(
@@ -273,3 +277,104 @@ def test_with_the_app_only_the_app_changes_channels(client, monkeypatch):
         assert refused.json()["detail"]["code"] == "change_in_app"
         allowed = client.request(method, path, json=body, headers=app)
         assert allowed.status_code != 403, path
+
+
+# ------------------------------------------------------------------ model
+
+
+CLOUD = {
+    "choice": "cloud:gpt-5.5",
+    "label": "GPT-5.5",
+    "account": "7",
+    "model_platform": "openai",
+    "model_type": "gpt-5.5",
+    "api_url": "https://proxy.test/v1",
+    "extra_params": {"api_mode": "responses"},
+    "api_key": "sk-cloud",
+}
+
+
+def _app(monkeypatch) -> dict[str, str]:
+    monkeypatch.setenv("EIGENT_LOCAL_CONTROL_CAPABILITY", "secret-1")
+    return {LOCAL_CONTROL_CAPABILITY_HEADER: "secret-1"}
+
+
+def test_only_the_app_chooses_the_model_and_no_key_is_kept(
+    client, monkeypatch
+):
+    app, cli = _app(monkeypatch), _cli(monkeypatch)
+    assert client.put(
+        "/channels/model", json=CLOUD, headers=cli
+    ).status_code in {401, 403}
+
+    shown = client.put("/channels/model", json=CLOUD, headers=app)
+    assert shown.json() == {
+        "configured": True,
+        "choice": "cloud:gpt-5.5",
+        "account": "7",
+        "label": "GPT-5.5",
+        "needs_key": False,
+    }
+    assert resolve_chat_model().api_key == "sk-cloud"
+    path = channels_dir() / "chat-model.json"
+    assert "sk-cloud" not in path.read_text()
+
+    # After a restart the app hands the key over again.
+    monkeypatch.setattr(chat_model, "_loaded_from", None)
+    listed = client.get("/channels", headers=app).json()
+    assert listed["model"]["needs_key"] is True
+
+    back = client.delete("/channels/model", headers=app).json()
+    assert back["choice"] is None and back["label"] == "gpt-test"
+    assert not path.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_task_waits_for_the_key_and_runs_on_the_chosen_model(
+    chat, brain
+):
+    waiting = chat_model.ChatModel(
+        choice="cloud:x",
+        label="X",
+        platform="openai",
+        model_type="gpt-x",
+        api_url="https://proxy.test/v1",
+        extra_params={"api_mode": "responses"},
+    )
+    async with chat:
+        await chat.pair()
+        chat_model.choose_model(waiting)
+        await chat.say("Write a note")
+        await chat.sees("Open the Eigent app")
+        assert brain.chats == []
+
+        await chat.say("Write a note")
+        await chat.until(lambda: chat.record.inbox)
+        chat_model.choose_model(replace(waiting, api_key="sk-cloud"))
+        await chat.until(lambda: brain.chats)
+        (started,) = brain.chats
+        assert started.model_type == "gpt-x" and started.api_key == "sk-cloud"
+        assert started.extra_params == {"api_mode": "responses"}
+        # The Session itself names no model, so a new choice applies to it.
+        assert load_session(started.project_id).model_type is None
+
+
+@pytest.mark.asyncio
+async def test_a_model_saved_on_the_device_is_named_not_copied(chat, brain):
+    reference = {"account_scope": "a" * 64, "credential_id": 12}
+    async with chat:
+        await chat.pair()
+        chat_model.choose_model(
+            chat_model.ChatModel(
+                choice="provider:12",
+                label="Mine",
+                platform="anthropic",
+                model_type="claude-test",
+                credential=reference,
+            )
+        )
+        await chat.say("Write a note")
+        await chat.until(lambda: brain.chats)
+        (started,) = brain.chats
+        assert started.api_key == ""
+        assert started.model_credential.model_dump() == reference

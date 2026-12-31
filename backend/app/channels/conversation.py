@@ -46,6 +46,7 @@ from app.channels.interface import (
     InboundMessage,
     InboundPress,
 )
+from app.channels.model import chosen_model
 from app.channels.pairing import PairingDesk, looks_like_code
 from app.channels.store import (
     ChannelStore,
@@ -74,6 +75,8 @@ _MAX_OFFERED_FILES = 6
 _MAX_KEPT_FILES = 30
 _MAX_KEPT_PROMPTS = 50
 _REFUSAL_INTERVAL_SECONDS = 3600.0
+# Polls to wait for the app right after Eigent started.
+_KEY_WAIT_TRIES = 45
 _RETRY_MAX_DELAY_SECONDS = 60.0
 _OPEN_REQUEST_STATES = {"requested", "presented"}
 _ANSWERABLE = {"question", "choice"}
@@ -461,14 +464,17 @@ class ChatService:
         try:
             started = await start()
         except dispatch.DispatchError as exc:
-            if chat.project_id is None or exc.code not in {
+            if exc.code == "model_key_needed" and await self._key_arrives():
+                started = await start()
+            elif chat.project_id is None or exc.code not in {
                 "session_not_found",
                 "session_not_started_here",
             }:
                 raise
-            # The Session is gone from this computer. Begin a new one.
-            chat.project_id = None
-            started = await start()
+            else:
+                # The Session is gone from this computer. Begin a new one.
+                chat.project_id = None
+                started = await start()
         chat.project_id = started["project_id"]
         if all(run.run_id != started["run_id"] for run in chat.runs):
             chat.runs.append(
@@ -482,6 +488,16 @@ class ChatService:
         if started["status"] == "queued":
             await self._say(chat, messages.QUEUED)
         self._wake_follower(chat)
+
+    async def _key_arrives(self) -> bool:
+        """Wait for the app, which hands over the model's key as it opens."""
+
+        for _ in range(_KEY_WAIT_TRIES):
+            await asyncio.sleep(self._poll)
+            model = chosen_model()
+            if model is None or not model.needs_key:
+                return True
+        return False
 
     async def _fetch(self, message: InboundMessage) -> list[str]:
         """Save what the person attached where a Task can read it."""

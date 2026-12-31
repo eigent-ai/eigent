@@ -38,11 +38,14 @@ class ChannelError(Exception):
         self,
         message: str,
         *,
+        code: str = "refused",
         temporary: bool = False,
         retry_after: float | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
+        # For the app, which says the common ones in the person's language.
+        self.code = code
         self.temporary = temporary
         self.retry_after = retry_after
 

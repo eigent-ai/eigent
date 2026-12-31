@@ -139,6 +139,7 @@ class TelegramAdapter(IChannelAdapter):
         except (httpx.HTTPError, httpx.InvalidURL):
             raise ChannelError(
                 "Telegram cannot be reached. Eigent keeps trying.",
+                code="unreachable",
                 temporary=True,
             ) from None
         except ValueError:
@@ -158,7 +159,8 @@ class TelegramAdapter(IChannelAdapter):
         if code in {401, 404}:
             return ChannelSetupError(
                 "Telegram does not accept this bot token. Copy it again from "
-                "@BotFather."
+                "@BotFather.",
+                code="credential_refused",
             )
         if code == 409:
             # Also what a quick restart looks like, until Telegram notices
@@ -166,6 +168,7 @@ class TelegramAdapter(IChannelAdapter):
             return ChannelError(
                 "Another program is reading this bot's messages. Stop it, or "
                 "make a bot that only Eigent uses.",
+                code="used_elsewhere",
                 temporary=True,
             )
         if code == 429:
@@ -177,6 +180,7 @@ class TelegramAdapter(IChannelAdapter):
         if code >= 500:
             return ChannelError(
                 "Telegram has a problem at the moment. Eigent keeps trying.",
+                code="unreachable",
                 temporary=True,
             )
         return ChannelError(f"Telegram refused this: {reason}")
@@ -187,7 +191,8 @@ class TelegramAdapter(IChannelAdapter):
         if not _TOKEN.fullmatch(self._token):
             raise ChannelSetupError(
                 "This is not a bot token. @BotFather shows it when you make "
-                "a bot, and it looks like 123456789:AbC..."
+                "a bot, and it looks like 123456789:AbC...",
+                code="credential_malformed",
             )
         me = await self._call("getMe")
         webhook = await self._call("getWebhookInfo")
@@ -196,7 +201,8 @@ class TelegramAdapter(IChannelAdapter):
             host = urlsplit(webhook["url"]).hostname or "another service"
             raise ChannelSetupError(
                 f"This bot already sends its messages to {host}. Make a new "
-                "bot for Eigent."
+                "bot for Eigent.",
+                code="used_elsewhere",
             )
         await self._call(
             "setMyCommands",

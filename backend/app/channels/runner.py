@@ -81,7 +81,7 @@ class _Channel:
         # One change at a time: turning on, off, or changing the settings.
         self.lock = asyncio.Lock()
         self.state = OFF
-        self.problem: str | None = None
+        self.problem: ChannelError | None = None
         self.identity: ChannelIdentity | None = None
         self.service: ChatService | None = None
         self._may_run = may_run
@@ -114,7 +114,7 @@ class _Channel:
         except TimeoutError:
             return
 
-    def _show(self, state: str, problem: str | None = None) -> None:
+    def _show(self, state: str, problem: ChannelError | None = None) -> None:
         self.state, self.problem = state, problem
         if state != CONNECTING:
             self._settled.set()
@@ -141,14 +141,17 @@ class _Channel:
                 exc.message,
                 extra={"channel": channel},
             )
-            self._show(NEEDS_ATTENTION, exc.message)
+            self._show(NEEDS_ATTENTION, exc)
         except Exception:
             logger.exception(
                 "A chat channel stopped", extra={"channel": channel}
             )
             self._show(
                 NEEDS_ATTENTION,
-                "Something went wrong. Turn the channel off and on again.",
+                ChannelError(
+                    "Something went wrong. Turn the channel off and on again.",
+                    code="internal",
+                ),
             )
         finally:
             set_channel_on(channel, False)
@@ -195,7 +198,7 @@ class _Channel:
                     exc.message,
                     extra={"channel": self.definition.channel},
                 )
-                self._show(RECONNECTING, exc.message)
+                self._show(RECONNECTING, exc)
                 await asyncio.sleep(exc.retry_after or delay)
                 delay = min(delay * 2, _MAX_BACKOFF_SECONDS)
 
@@ -281,7 +284,8 @@ class ChannelRunner:
             "label": channel.definition.label,
             "enabled": settings.enabled,
             "state": channel.state,
-            "problem": channel.problem,
+            "problem": channel.problem.message if channel.problem else None,
+            "problem_code": channel.problem.code if channel.problem else None,
             "account": channel.identity.name if channel.identity else None,
             "account_link": channel.identity.link
             if channel.identity

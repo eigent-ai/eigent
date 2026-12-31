@@ -37,6 +37,7 @@ from starlette.requests import Request
 
 from app.auth.cli_access import cli_scope_enabled, current_cli_token
 from app.channels.access import channel_may_start_tasks
+from app.channels.model import ChatModelKeyNeededError, resolve_chat_model
 from app.dispatch.sessions import (
     CHAT_SESSION_PREFIX,
     CLI_SESSION_PREFIX,
@@ -171,6 +172,9 @@ def _build_chat(
         model_type=model.model_type,
         api_key=model.api_key,
         api_url=model.api_url,
+        model_credential=model.credential,
+        extra_params=model.extra_params or None,
+        model_config_dict=model.model_config or None,
         language=session.language,
         timezone=session.timezone,
         # Same as Desktop: what a Task may actually do is decided by the
@@ -359,7 +363,16 @@ def _existing_session(
 
 def _resolve_model(session: DispatchSession) -> DispatchModel:
     try:
+        if session.channel != "cli":
+            return resolve_chat_model()
         return resolve_dispatch_model(session.model_type)
+    except ChatModelKeyNeededError as exc:
+        raise DispatchError(
+            409,
+            "model_key_needed",
+            "Open the Eigent app on the computer once, so that chats can use "
+            "its model.",
+        ) from exc
     except ModelNotConfiguredError as exc:
         raise DispatchError(409, "model_not_configured", str(exc)) from exc
 

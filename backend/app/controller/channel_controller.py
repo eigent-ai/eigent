@@ -25,11 +25,9 @@ from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
 from app.auth.local_control import LocalControlPrincipal, desktop_brain
+from app.channels.model import ChatModel, choose_model, describe_model
 from app.channels.runner import CHANNEL_RUNNER, ChannelRequestError
-from app.dispatch.settings import (
-    ModelNotConfiguredError,
-    resolve_dispatch_model,
-)
+from app.model.local_model_configuration import ModelCredentialReference
 
 router = APIRouter(
     prefix="/channels",
@@ -46,6 +44,22 @@ class ChannelSettingsChange(BaseModel):
 class ChatChange(BaseModel):
     approve_all: bool | None = None
     folder: str | None = Field(default=None, min_length=1, max_length=4096)
+
+
+class ChatModelChange(BaseModel):
+    """A model as the app would send it with a Task of its own."""
+
+    choice: str = Field(min_length=1, max_length=300)
+    label: str = Field(min_length=1, max_length=300)
+    account: str | None = Field(default=None, max_length=128)
+    model_platform: str = Field(min_length=1, max_length=100)
+    model_type: str = Field(min_length=1, max_length=300)
+    api_url: str | None = Field(default=None, max_length=2048)
+    extra_params: dict[str, Any] = Field(default_factory=dict)
+    model_config_dict: dict[str, Any] = Field(default_factory=dict)
+    model_credential: ModelCredentialReference | None = None
+    # Kept in memory only. Without one, chats wait until the app sends it.
+    api_key: str | None = Field(default=None, max_length=8192, repr=False)
 
 
 def may_change_channels(
@@ -78,22 +92,41 @@ def _http_error(exc: ChannelRequestError) -> HTTPException:
     )
 
 
-def _model() -> dict[str, Any]:
-    try:
-        model = resolve_dispatch_model()
-    except ModelNotConfiguredError:
-        return {"configured": False, "platform": None, "type": None}
-    return {
-        "configured": True,
-        "platform": model.model_platform,
-        "type": model.model_type,
-    }
-
-
 @router.get("", name="list channels")
 @allow_cli_token("read")
 async def list_channels() -> dict[str, Any]:
-    return {"channels": CHANNEL_RUNNER.list(), "model": _model()}
+    return {"channels": CHANNEL_RUNNER.list(), "model": describe_model()}
+
+
+# The app only: the command line sets EIGENT_MODEL_* in ~/.eigent/.env. Before
+# the routes that take a channel's name.
+@router.put("/model", name="choose the model for chats")
+async def change_model(data: ChatModelChange) -> dict[str, Any]:
+    choose_model(
+        ChatModel(
+            choice=data.choice,
+            label=data.label,
+            account=data.account,
+            platform=data.model_platform,
+            model_type=data.model_type,
+            api_url=data.api_url or None,
+            extra_params=data.extra_params,
+            model_config=data.model_config_dict,
+            credential=(
+                data.model_credential.model_dump()
+                if data.model_credential
+                else None
+            ),
+            api_key=data.api_key or None,
+        )
+    )
+    return describe_model()
+
+
+@router.delete("/model", name="forget the model for chats")
+async def remove_model() -> dict[str, Any]:
+    choose_model(None)
+    return describe_model()
 
 
 @router.put(
