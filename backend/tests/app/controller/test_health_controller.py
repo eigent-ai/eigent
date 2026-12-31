@@ -62,6 +62,9 @@ def test_health_states_the_brain_version_and_the_protocol_version(
     app = FastAPI()
     app.include_router(health_controller.router)
     monkeypatch.setattr(health_controller, "brain_version", lambda: "9.8.7")
+    monkeypatch.setattr(
+        health_controller, "account_server", lambda: "https://eigent.test"
+    )
 
     body = TestClient(app).get("/health").json()
 
@@ -70,6 +73,7 @@ def test_health_states_the_brain_version_and_the_protocol_version(
         "service": "eigent",
         "version": "9.8.7",
         "protocol_version": 1,
+        "account_server": "https://eigent.test",
         "capabilities": None,
     }
 

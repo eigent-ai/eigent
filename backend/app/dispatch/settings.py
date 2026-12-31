@@ -13,8 +13,15 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 """What the Brain resolves itself for a Task it starts.
 
-The model comes from Brain settings, in the process environment or
-``~/.eigent/.env``. The key is never part of a ``/v1/tasks`` request.
+The model comes from one of two places, which the request that starts a
+Session chooses and the Session keeps:
+
+- the Brain's own model settings, in the process environment or
+  ``~/.eigent/.env`` (``EIGENT_MODEL_*``);
+- the cloud models of the Eigent account whose sign-in the request carries,
+  paid with its credits (see ``app.dispatch.account``).
+
+A model key is never part of a ``/v1/tasks`` request.
 """
 
 from __future__ import annotations
@@ -22,10 +29,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from app.component.environment import env
+from app.dispatch.account import SignIn, resolve_account_model
 from app.model.model_platform import canonical_model_platform
 
 MODEL_PLATFORM_ENV = "EIGENT_MODEL_PLATFORM"
@@ -35,8 +44,13 @@ MODEL_TYPE_ENV = "EIGENT_MODEL_TYPE"
 MODEL_ACCESS_ENV = "EIGENT_MODEL_API_KEY"
 MODEL_API_URL_ENV = "EIGENT_MODEL_API_URL"
 
-# Tasks started by the Brain have no signed-in account. Their files and
-# Space bindings live under this local owner.
+# Where a Session's model comes from.
+MODEL_SOURCE_ACCOUNT = "account"
+MODEL_SOURCE_OWN = "own"
+
+# Tasks started by the Brain stay on this computer, also when they run on
+# the account's models. Their files and Space bindings live under this
+# local owner.
 LOCAL_OWNER_EMAIL = "local-user@localhost"
 
 # Local endpoints take any key, but the model client refuses an empty one.
@@ -57,12 +71,22 @@ class ModelNotConfiguredError(Exception):
 class DispatchModel:
     model_platform: str
     model_type: str
-    api_key: str
+    # Kept in memory only: never in a log line or a traceback.
+    api_key: str = field(repr=False)
     api_url: str | None
+    source: str = MODEL_SOURCE_OWN
+    # The account's model id, for a Session that uses the account.
+    model_id: str | None = None
+    extra_params: dict[str, Any] | None = None
+    # Which account, as a digest. The model service address is the server's
+    # to change, so it is not what a queued Task is bound to.
+    account_id: str | None = None
 
     @property
     def destination(self) -> str:
         """Bind queued work to a destination without persisting a URL or key."""
+        if self.account_id is not None:
+            return self.account_id
         target = (
             canonical_model_platform(self.model_platform),
             self.model_type,
@@ -75,8 +99,38 @@ def _setting(name: str) -> str:
     return str(env(name, "") or "").strip()
 
 
+def resolve_session_model(
+    source: str | None,
+    model_type: str | None = None,
+    *,
+    sign_in: SignIn | None = None,
+    new_session: bool = False,
+) -> DispatchModel:
+    """The model a Task of a Session with this source runs on.
+
+    For an account, ``model_type`` is the account's model id (see
+    ``eigent models``); with none, the account's default model. This asks
+    the Eigent server, so it blocks: call it off the event loop. A Session
+    record from before accounts has no source and uses the own settings.
+    """
+
+    if source != MODEL_SOURCE_ACCOUNT:
+        return resolve_dispatch_model(model_type)
+    chosen = resolve_account_model(sign_in, model_type, pinned=not new_session)
+    return DispatchModel(
+        model_platform=chosen.model.model_platform,
+        model_type=chosen.model.model_type,
+        api_key=chosen.api_key,
+        api_url=chosen.api_url,
+        source=MODEL_SOURCE_ACCOUNT,
+        model_id=chosen.model.id,
+        extra_params=chosen.model.extra_params,
+        account_id=chosen.account_id,
+    )
+
+
 def resolve_dispatch_model(model_type: str | None = None) -> DispatchModel:
-    """The model a Brain-owned Task runs on.
+    """The model a Brain-owned Task runs on with the Brain's own settings.
 
     ``model_type`` overrides only the model name; platform, key and endpoint
     always come from Brain settings.
