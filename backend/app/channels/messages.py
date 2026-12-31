@@ -119,7 +119,7 @@ def privacy(service: str) -> str:
         "it keeps the Session, and which chat is connected. Your messages "
         "are not used to train models by Eigent.\n\n"
         "/unpair takes back your permission and deletes what is kept about "
-        "this chat. Sessions stay on your computer."
+        "this chat. Sessions, and files you sent, stay on your computer."
     )
 
 
@@ -285,7 +285,7 @@ def split_text(text: str, limit: int) -> list[str]:
         piece, rest = reopen + rest[:cut].rstrip(), rest[cut:].lstrip("\n")
         fence = _open_fence(piece)
         if fence:
-            piece += "\n```"
+            piece += "\n" + "`" * _ticks(fence)
         reopen = f"{fence}\n" if fence else ""
         parts.append(piece)
     return parts
@@ -297,6 +297,12 @@ def _open_fence(text: str) -> str:
     fence = ""
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("```"):
-            fence = "" if fence else stripped
+        if not fence:
+            fence = stripped if stripped.startswith("```") else ""
+        elif set(stripped) == {"`"} and len(stripped) >= _ticks(fence):
+            fence = ""
     return fence
+
+
+def _ticks(fence: str) -> int:
+    return len(fence) - len(fence.lstrip("`"))

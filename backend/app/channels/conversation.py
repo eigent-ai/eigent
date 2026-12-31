@@ -1106,9 +1106,7 @@ class ChatService:
             except ChannelError as exc:
                 if not exc.temporary:
                     raise
-                await asyncio.sleep(
-                    min(exc.retry_after or delay, _RETRY_MAX_DELAY_SECONDS)
-                )
+                await asyncio.sleep(exc.retry_after or delay)
                 delay = min(delay * 2, _RETRY_MAX_DELAY_SECONDS)
 
     async def _say(

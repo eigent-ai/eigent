@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import app.channels.telegram  # noqa: F401  registers the channel
 from app.channels.access import set_channel_on
 from app.channels.conversation import ChatService
 from app.channels.interface import (
@@ -174,14 +175,15 @@ class _Channel:
                         poll_seconds=self._poll,
                     )
                     self.service.start()
-                self._show(CONNECTED)
+                    self._show(CONNECTED)
                 async for batch in adapter.updates(self.store.cursor):
                     for event in batch.events:
                         await self.service.receive(event)
-                    # Recorded together with the messages, before the next
-                    # request tells the service that they arrived.
-                    self.store.cursor = batch.cursor
-                    self.store.save()
+                    if batch.events or batch.cursor != self.store.cursor:
+                        # Recorded together with the messages, before the
+                        # next request tells the service that they arrived.
+                        self.store.cursor = batch.cursor
+                        self.store.save()
                     delay = self._first_retry
                     self._show(CONNECTED)
                 raise ChannelError("The connection ended.", temporary=True)
@@ -194,9 +196,7 @@ class _Channel:
                     extra={"channel": self.definition.channel},
                 )
                 self._show(RECONNECTING, exc.message)
-                await asyncio.sleep(
-                    min(exc.retry_after or delay, _MAX_BACKOFF_SECONDS)
-                )
+                await asyncio.sleep(exc.retry_after or delay)
                 delay = min(delay * 2, _MAX_BACKOFF_SECONDS)
 
     def _recognise(self, identity: ChannelIdentity) -> None:

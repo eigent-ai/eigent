@@ -41,3 +41,7 @@ class ChannelDefinition:
 
 
 CHANNEL_DEFINITIONS: dict[str, ChannelDefinition] = {}
+
+
+def register(definition: ChannelDefinition) -> None:
+    CHANNEL_DEFINITIONS[definition.channel] = definition

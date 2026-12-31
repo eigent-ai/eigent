@@ -102,7 +102,10 @@ InboundEvent = InboundMessage | InboundPress
 
 @dataclass(frozen=True)
 class UpdateBatch:
-    """Events in order, and where to read on once they are recorded."""
+    """Events in order, and where to read on once they are recorded.
+
+    May be empty: it then says that the service answers.
+    """
 
     events: tuple[InboundEvent, ...]
     cursor: str | None
