@@ -130,6 +130,15 @@ def resolve_chat_model() -> DispatchModel:
     )
 
 
+def chat_model_account() -> str | None:
+    """The Eigent account that pays for Tasks from a chat, if one does."""
+
+    model = chosen_model()
+    if model is None or model.credential is not None:
+        return None
+    return model.account
+
+
 def describe_model() -> dict[str, Any]:
     """What Settings shows. Never holds a key or an address."""
 

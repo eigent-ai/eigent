@@ -46,7 +46,7 @@ from app.channels.interface import (
     InboundMessage,
     InboundPress,
 )
-from app.channels.model import chosen_model
+from app.channels.model import chat_model_account, chosen_model
 from app.channels.pairing import PairingDesk, looks_like_code
 from app.channels.store import (
     ChannelStore,
@@ -163,7 +163,19 @@ class ChatService:
         for run in list(chat.runs):
             with contextlib.suppress(Exception):
                 await self._stop_run(chat, run)
+        try:
+            await self._adapter.forget_chat(chat_id)
+        except ChannelError as exc:
+            # The chat has no access here in any case.
+            logger.warning(
+                "A disconnected chat is still known to the service: %s",
+                exc.message,
+                extra={"channel": self._channel},
+            )
         return True
+
+    async def expect_code(self, code: str | None) -> None:
+        await self._adapter.expect_code(code)
 
     # -------------------------------------------------------------- arrival
 
@@ -328,6 +340,13 @@ class ChatService:
                 chat, command.partition("@")[0].lower(), rest.strip()
             )
             return
+        if (
+            self._desk.current is not None
+            and looks_like_code(text)
+            and self._desk.redeem(chat.chat_id, text)
+        ):
+            await self._say(chat, "This chat is already connected.")
+            return
         if message.unsupported and not text and not message.files:
             await self._say(
                 chat,
@@ -440,6 +459,16 @@ class ChatService:
         if folder is None:
             await self._say(chat, messages.NO_SPACE)
             return
+        account = chat_model_account()
+        if (
+            chat.project_id
+            and account
+            and chat.account
+            and account != chat.account
+        ):
+            # A Session on Eigent's cloud models belongs to one account.
+            chat.project_id = None
+            await self._say(chat, messages.OTHER_ACCOUNT)
         attachments = await self._fetch(message)
         prompt = text or "Look at the attached file."
         # Derived from the message, so handling it again after a restart
@@ -475,7 +504,9 @@ class ChatService:
                 # The Session is gone from this computer. Begin a new one.
                 chat.project_id = None
                 started = await start()
-        chat.project_id = started["project_id"]
+        if started["project_id"] != chat.project_id:
+            chat.project_id, chat.account = started["project_id"], None
+        chat.account = chat.account or account
         if all(run.run_id != started["run_id"] for run in chat.runs):
             chat.runs.append(
                 FollowedRun(

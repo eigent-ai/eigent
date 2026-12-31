@@ -51,7 +51,7 @@ async def test_a_stranger_starts_nothing_and_is_answered_once(chat, brain):
 
 async def test_a_code_pairs_one_chat_once(chat, brain):
     async with chat:
-        code = chat.runner.issue_code("telegram")
+        code = await chat.runner.issue_code("telegram")
         assert code["link"].endswith("?start=" + code["code"].replace("-", ""))
         # People type codes in many ways.
         await chat.say(code["code"].lower().replace("-", " - "))
@@ -65,7 +65,7 @@ async def test_a_code_pairs_one_chat_once(chat, brain):
 
 async def test_guessing_codes_locks_the_chat_out(chat):
     async with chat:
-        code = chat.runner.issue_code("telegram")["code"]
+        code = (await chat.runner.issue_code("telegram"))["code"]
         for _ in range(5):
             await chat.say("AAAAA-AAAAA")
         await chat.say(code)
@@ -76,7 +76,7 @@ async def test_guessing_codes_locks_the_chat_out(chat):
 
 async def test_a_group_is_refused_even_with_the_code(chat):
     async with chat:
-        code = chat.runner.issue_code("telegram")["code"]
+        code = (await chat.runner.issue_code("telegram"))["code"]
         await chat.say(code, chat="-100", is_private=False)
         await chat.sees("private chat only")
 

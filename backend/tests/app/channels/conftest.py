@@ -59,6 +59,8 @@ class FakeAdapter(IChannelAdapter):
         self.connect_failures: list[Exception] = []
         self.read_from: list[str | None] = []
         self.closed = False
+        self.codes: list[str | None] = []
+        self.forgotten: list[str] = []
         self.account = "bot-1"
 
     def get_channel_type(self) -> str:
@@ -104,6 +106,16 @@ class FakeAdapter(IChannelAdapter):
 
     async def fetch_file(self, file):
         return f"data of {file.file_id}".encode()
+
+    async def expect_code(self, code):
+        if self.failures:
+            raise self.failures.pop(0)
+        self.codes.append(code)
+
+    async def forget_chat(self, chat_id):
+        if self.failures:
+            raise self.failures.pop(0)
+        self.forgotten.append(chat_id)
 
     async def close(self):
         self.closed = True
@@ -301,7 +313,7 @@ class Chat:
         return self.runner._channels["telegram"].service
 
     async def pair(self) -> None:
-        code = self.runner.issue_code("telegram")["code"]
+        code = (await self.runner.issue_code("telegram"))["code"]
         await self.say("/start " + code.replace("-", ""))
         await self.until(lambda: OWNER in self.store.chats)
         await self.until(lambda: self.adapter.sent)

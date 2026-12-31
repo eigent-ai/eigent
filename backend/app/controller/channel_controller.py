@@ -170,7 +170,7 @@ async def remove_channel(channel: str) -> dict[str, Any]:
 @allow_cli_token("channels")
 async def create_pairing_code(channel: str) -> dict[str, Any]:
     try:
-        return CHANNEL_RUNNER.issue_code(channel)
+        return await CHANNEL_RUNNER.issue_code(channel)
     except ChannelRequestError as exc:
         raise _http_error(exc) from exc
 
@@ -184,7 +184,7 @@ async def create_pairing_code(channel: str) -> dict[str, Any]:
 @allow_cli_token("channels")
 async def cancel_pairing_code(channel: str) -> None:
     try:
-        CHANNEL_RUNNER.cancel_code(channel)
+        await CHANNEL_RUNNER.cancel_code(channel)
     except ChannelRequestError as exc:
         raise _http_error(exc) from exc
 

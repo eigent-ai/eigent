@@ -87,6 +87,8 @@ class PairedChat:
     paired_at: float = field(default_factory=time.time)
     folder: str | None = None
     project_id: str | None = None
+    # The Eigent account whose cloud models that Session uses, if any.
+    account: str | None = None
     # Off: this chat may allow a routine file write in its Space and nothing
     # else. On: it may allow every action a Task asks about, once each.
     approve_all: bool = False

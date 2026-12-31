@@ -77,6 +77,10 @@ FAILED_HERE = (
     "Something went wrong on your computer and this message was not "
     "handled. Try sending it again."
 )
+OTHER_ACCOUNT = (
+    "Eigent on your computer is signed in to another account now, so this "
+    "starts a new Session."
+)
 WORKING = "Working on it."
 QUEUED = "Eigent is still busy. This starts when the current Task ends."
 DONE = "Done."

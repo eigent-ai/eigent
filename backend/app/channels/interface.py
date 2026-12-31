@@ -211,6 +211,20 @@ class IChannelAdapter(ABC):
         """Download a file a person sent."""
         ...
 
+    async def expect_code(self, code: str | None) -> None:
+        """A pairing code was made, or with ``None`` taken back.
+
+        For a service that must know which computer a new chat belongs to
+        before its first message can arrive.
+        """
+
+        return None
+
+    async def forget_chat(self, chat_id: str) -> None:
+        """A chat was disconnected. Delete what the service's side keeps."""
+
+        return None
+
     async def close(self) -> None:
         """Release the connection."""
 

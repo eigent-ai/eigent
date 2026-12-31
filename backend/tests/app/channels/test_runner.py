@@ -65,7 +65,7 @@ async def test_nothing_starts_until_a_person_turns_it_on(chat):
             await chat.runner.configure("telegram", enabled=True)
         assert missing.value.code == "credential_required"
         with pytest.raises(ChannelRequestError) as not_on:
-            chat.runner.issue_code("telegram")
+            await chat.runner.issue_code("telegram")
         assert not_on.value.code == "channel_not_connected"
     finally:
         await chat.runner.stop()
@@ -378,3 +378,67 @@ async def test_a_model_saved_on_the_device_is_named_not_copied(chat, brain):
         (started,) = brain.chats
         assert started.api_key == ""
         assert started.model_credential.model_dump() == reference
+
+
+@pytest.mark.asyncio
+async def test_a_new_account_starts_a_new_session(chat, brain):
+    mine = chat_model.ChatModel(
+        choice="cloud:x",
+        label="X",
+        platform="openai",
+        model_type="gpt-x",
+        account="7",
+        api_key="sk-7",
+    )
+    async with chat:
+        await chat.pair()
+        for model, texts in (
+            (mine, []),
+            (mine, []),
+            (replace(mine, account="8", api_key="sk-8"), ["another account"]),
+        ):
+            chat_model.choose_model(model)
+            before = len(brain.chats)
+            await chat.say("Write a note")
+            await chat.until(lambda before=before: len(brain.chats) > before)
+            brain.answer("Done")
+            await chat.until(lambda: not chat.record.runs)
+            for text in texts:
+                await chat.sees(text)
+
+        first, second, third = (item.project_id for item in brain.chats)
+        assert first == second != third
+
+
+@pytest.mark.asyncio
+async def test_the_service_learns_of_codes_and_of_chats_that_leave(chat):
+    async with chat:
+        code = await chat.runner.issue_code("telegram")
+        await chat.runner.cancel_code("telegram")
+        assert chat.adapter.codes == [code["code"].replace("-", ""), None]
+
+        chat.adapter.failures.append(ChannelError("Down.", temporary=True))
+        with pytest.raises(ChannelRequestError) as failed:
+            await chat.runner.issue_code("telegram")
+        assert failed.value.status_code == 503
+        assert chat.runner.describe("telegram")["pairing_expires_at"] is None
+
+        await chat.pair()
+        await chat.runner.unpair("telegram", OWNER)
+        assert chat.adapter.forgotten == [OWNER]
+
+        # A chat loses its access here also when the service is away.
+        await chat.pair()
+        chat.adapter.failures.append(ChannelError("Down.", temporary=True))
+        await chat.runner.unpair("telegram", OWNER)
+        assert chat.store.chats == {}
+
+
+@pytest.mark.asyncio
+async def test_a_paired_chat_that_sends_a_new_code_starts_no_task(chat, brain):
+    async with chat:
+        await chat.pair()
+        code = (await chat.runner.issue_code("telegram"))["code"]
+        await chat.say(code)
+        await chat.sees("already connected")
+        assert brain.chats == []

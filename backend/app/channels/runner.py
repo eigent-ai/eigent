@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -375,7 +376,7 @@ class ChannelRunner:
             channel.store.forget()
         return self.describe(name)
 
-    def issue_code(self, name: str) -> dict[str, Any]:
+    async def issue_code(self, name: str) -> dict[str, Any]:
         channel = self._channel(name)
         if channel.service is None or channel.identity is None:
             raise ChannelRequestError(
@@ -384,6 +385,11 @@ class ChannelRunner:
                 "Connect the channel first, then get a pairing code.",
             )
         code: PairingCode = channel.desk.issue()
+        try:
+            await channel.service.expect_code(code.code)
+        except ChannelError as exc:
+            channel.desk.cancel()
+            raise ChannelRequestError(503, exc.code, exc.message) from exc
         link = channel.identity.pairing_link
         return {
             "code": code.display,
@@ -392,8 +398,14 @@ class ChannelRunner:
             "seconds_left": max(0, round(code.expires_at - time.time())),
         }
 
-    def cancel_code(self, name: str) -> None:
-        self._channel(name).desk.cancel()
+    async def cancel_code(self, name: str) -> None:
+        channel = self._channel(name)
+        channel.desk.cancel()
+        if channel.service is not None:
+            # Without a code here, one that is still known elsewhere is of
+            # no use to anybody.
+            with contextlib.suppress(ChannelError):
+                await channel.service.expect_code(None)
 
     def change_chat(
         self,
