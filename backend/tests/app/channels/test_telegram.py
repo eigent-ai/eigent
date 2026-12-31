@@ -328,10 +328,15 @@ async def test_refusals_say_what_to_do_and_whether_to_wait(
     assert says in refused.value.message
 
 
-async def test_the_token_is_in_no_log_and_no_error(caplog):
+async def test_the_token_is_in_no_log_and_no_error(caplog, monkeypatch):
     api = FakeBotApi()
     api.answers["getUpdates"] = [httpx.ConnectError(f"at /bot{TOKEN}/x")]
-    with caplog.at_level(logging.DEBUG):
+    # Other parts of the app may have made this logger quiet.
+    monkeypatch.setattr(logging.getLogger("httpx"), "disabled", False)
+    with (
+        caplog.at_level(logging.DEBUG),
+        caplog.at_level(logging.DEBUG, logger="httpx"),
+    ):
         async with _adapter(api) as adapter:
             await adapter.connect()
             with pytest.raises(ChannelError) as lost:
@@ -382,3 +387,16 @@ async def test_a_long_text_is_cut_without_breaking_its_code_blocks():
     for part in parts[1:-1]:
         assert part.startswith("````python\n") and part.endswith("\n````")
     assert "".join(parts).count("line = 1") == 200
+
+
+async def test_a_blocked_bot_is_told_apart_from_a_refused_message():
+    api = FakeBotApi()
+    api.answers["sendMessage"] = [
+        api._error(403, "Forbidden: bot was blocked by the user"),
+        api._error(400, "Bad Request: chat not found"),
+    ]
+    async with _adapter(api) as adapter:
+        for code in ("chat_closed", "refused"):
+            with pytest.raises(ChannelError) as refused:
+                await adapter.send_text("42", "Hello")
+            assert refused.value.code == code

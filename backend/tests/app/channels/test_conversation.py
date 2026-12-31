@@ -379,15 +379,33 @@ async def test_an_action_too_long_to_show_cannot_be_allowed(
         assert [b.label for b in shown["buttons"]] == ["Don't allow"]
 
 
-async def test_an_answer_given_on_the_computer_closes_the_request(
-    chat, brain, journal, space
-):
+async def _reject_on_the_computer(brain, approval) -> None:
     from app.controller.run_controller import (
         InteractionDecisionBody,
         decide_run_interaction,
         list_run_interactions,
     )
 
+    listed = await list_run_interactions(
+        brain.run_id, status="pending", principal=None
+    )
+    (item,) = listed["interactions"]
+    await decide_run_interaction(
+        brain.run_id,
+        approval,
+        InteractionDecisionBody(
+            decision_request_id="desktop-1",
+            expected_version=item["version"],
+            action_digest=item["action_digest"],
+            decision={"decision": "rejected", "scope": "once"},
+        ),
+        principal=None,
+    )
+
+
+async def test_an_answer_given_on_the_computer_closes_the_request(
+    chat, brain, space
+):
     async with chat:
         await chat.pair()
         await _started(chat, brain)
@@ -395,21 +413,7 @@ async def test_an_answer_given_on_the_computer_closes_the_request(
             "write_to_file", "FileToolkit", space, filename="note.md"
         )
         shown = await chat.sees("The Task asks to")
-        listed = await list_run_interactions(
-            brain.run_id, status="pending", principal=None
-        )
-        (item,) = listed["interactions"]
-        await decide_run_interaction(
-            brain.run_id,
-            approval,
-            InteractionDecisionBody(
-                decision_request_id="desktop-1",
-                expected_version=item["version"],
-                action_digest=item["action_digest"],
-                decision={"decision": "rejected", "scope": "once"},
-            ),
-            principal=None,
-        )
+        await _reject_on_the_computer(brain, approval)
         await chat.sees("Not allowed elsewhere.")
         assert shown["buttons"] == []
 
@@ -537,3 +541,73 @@ async def test_a_blocked_bot_does_not_stop_the_task(chat, brain, journal):
         await chat.until(lambda: chat.record.runs == [])
 
         assert journal.get_run(brain.run_id).status == "completed"
+
+
+def _closed() -> ChannelError:
+    return ChannelError("Blocked by the user.", code="chat_closed")
+
+
+async def test_what_a_closed_chat_missed_comes_when_the_person_writes(
+    chat, brain, journal, space
+):
+    async with chat:
+        await chat.pair()
+        await _started(chat, brain)
+        chat.adapter.failures = [_closed()]
+        approval = brain.ask_to(
+            "write_to_file", "FileToolkit", space, filename="note.md"
+        )
+        await chat.until(lambda: chat.record.unsent)
+        # It outlives a restart, and is not tried again on its own.
+        await chat.quiet()
+        await chat.restart()
+        await chat.quiet()
+        assert not any("asks to" in text for text in chat.texts)
+
+        await chat.say("/status")
+        await chat.sees("Waiting for you")
+        shown = await chat.sees("The Task asks to")
+        assert chat.record.unsent == []
+        await chat.press(chat.button("Allow once"))
+        await chat.sees("Allowed once.")
+        assert shown["buttons"] == []
+        assert len(journal.list_human_interaction_decisions(approval)) == 1
+
+        chat.adapter.failures = [_closed()]
+        brain.answer("All written down")
+        await chat.until(lambda: chat.record.runs == [])
+        assert "All written down" not in chat.texts
+        await chat.say("/help")
+        await chat.sees("All written down")
+
+
+async def test_a_request_that_was_never_shown_ends_silently(
+    chat, brain, space
+):
+    async with chat:
+        await chat.pair()
+        await _started(chat, brain)
+        chat.adapter.failures = [_closed()]
+        approval = brain.ask_to(
+            "write_to_file", "FileToolkit", space, filename="note.md"
+        )
+        await chat.until(lambda: chat.record.unsent)
+
+        await _reject_on_the_computer(brain, approval)
+        await chat.until(lambda: not chat.record.unsent)
+        await chat.say("/status")
+        await chat.sees("Space:")
+        assert not any("asks to" in text for text in chat.texts)
+        assert "Not allowed elsewhere." not in chat.texts
+
+
+async def test_progress_is_not_tried_again_and_again(chat, brain):
+    async with chat:
+        await chat.pair()
+        chat.adapter.failures = [_closed()] * 5
+        await chat.say("Tidy up")
+        await chat.until(lambda: brain.chats)
+        await chat.until(lambda: len(chat.adapter.failures) < 5)
+        await chat.quiet()
+        assert len(chat.adapter.failures) == 4
+        assert chat.record.unsent == []

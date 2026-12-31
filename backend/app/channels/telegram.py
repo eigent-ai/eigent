@@ -183,7 +183,11 @@ class TelegramAdapter(IChannelAdapter):
                 code="unreachable",
                 temporary=True,
             )
-        return ChannelError(f"Telegram refused this: {reason}")
+        return ChannelError(
+            f"Telegram refused this: {reason}",
+            # The person blocked the bot.
+            code="chat_closed" if code == 403 else "refused",
+        )
 
     # ----------------------------------------------------------- connecting
 

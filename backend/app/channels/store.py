@@ -80,6 +80,18 @@ class OfferedFile:
 
 
 @dataclass
+class Unsent:
+    """A message for a chat that took none at the time."""
+
+    text: str
+    buttons: list[dict[str, str]] = field(default_factory=list)
+    # The request it shows, by its key in ``PairedChat.prompts``.
+    prompt: str | None = None
+    # Set for text that goes out as a file.
+    file_name: str | None = None
+
+
+@dataclass
 class PairedChat:
     chat_id: str
     user_id: str
@@ -97,6 +109,8 @@ class PairedChat:
     runs: list[FollowedRun] = field(default_factory=list)
     prompts: dict[str, Prompt] = field(default_factory=dict)
     files: dict[str, OfferedFile] = field(default_factory=dict)
+    # What the chat did not take, oldest first. Sent when the person writes.
+    unsent: list[Unsent] = field(default_factory=list)
 
 
 def channels_dir() -> Path:
@@ -121,6 +135,7 @@ def _chat(data: dict[str, Any]) -> PairedChat:
         key: OfferedFile(**_known(OfferedFile, item))
         for key, item in chat.files.items()
     }
+    chat.unsent = [Unsent(**_known(Unsent, item)) for item in chat.unsent]
     return chat
 
 

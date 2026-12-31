@@ -45,6 +45,8 @@ class ChannelError(Exception):
         super().__init__(message)
         self.message = message
         # For the app, which says the common ones in the person's language.
+        # ``chat_closed``: nothing reaches this chat until the person writes
+        # in it again.
         self.code = code
         self.temporary = temporary
         self.retry_after = retry_after

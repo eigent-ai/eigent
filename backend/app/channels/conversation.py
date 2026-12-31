@@ -54,6 +54,7 @@ from app.channels.store import (
     OfferedFile,
     PairedChat,
     Prompt,
+    Unsent,
 )
 from app.dispatch import service as dispatch
 from app.permission_policy.protected import is_protected_path
@@ -74,6 +75,7 @@ _LONG_ANSWER_PARTS = 4
 _MAX_OFFERED_FILES = 6
 _MAX_KEPT_FILES = 30
 _MAX_KEPT_PROMPTS = 50
+_MAX_UNSENT = 20
 _REFUSAL_INTERVAL_SECONDS = 3600.0
 # Polls to wait for the app right after Eigent started.
 _KEY_WAIT_TRIES = 45
@@ -299,6 +301,7 @@ class ChatService:
                 InboundFile(**file) for file in item.get("files") or ()
             )
             message = InboundMessage(**{**item, "files": files})
+            await self._send_unsent(chat)
             try:
                 await self._handle(chat, message)
             except asyncio.CancelledError:
@@ -627,6 +630,7 @@ class ChatService:
         )
 
     async def _press(self, chat: PairedChat, press: InboundPress) -> None:
+        await self._send_unsent(chat)
         action, _, rest = press.data.partition(":")
         if action == "s":
             for run in list(chat.runs):
@@ -752,7 +756,12 @@ class ChatService:
         prompt = chat.prompts.pop(key, None)
         if prompt is None:
             return
+        seen = [item for item in chat.unsent if item.prompt != key]
+        never_shown = len(seen) < len(chat.unsent)
+        chat.unsent = seen
         self._store.save()
+        if never_shown:
+            return
         if self._adapter.limits.can_edit and prompt.message_id:
             await self._edit(
                 chat, prompt.message_id, f"{prompt.text}\n\n**{outcome}**"
@@ -893,13 +902,21 @@ class ChatService:
 
             text = messages.progress(steps)
             if run.progress_id is None:
-                run.progress_id = await self._say(
-                    chat, text, [Button("Stop", f"s:{_run_key(run.run_id)}")]
+                # Tried once: old progress is of no use to anyone later.
+                run.progress_id = (
+                    await self._say(
+                        chat,
+                        text,
+                        [Button("Stop", f"s:{_run_key(run.run_id)}")],
+                        keep=False,
+                    )
+                    or ""
                 )
                 self._store.save()
                 shown, shown_at = text, self._clock()
             elif (
-                text != shown
+                run.progress_id
+                and text != shown
                 and self._adapter.limits.can_edit
                 and self._clock() - shown_at >= _PROGRESS_INTERVAL_SECONDS
             ):
@@ -927,7 +944,7 @@ class ChatService:
             return
         await self._say(chat, parts[0])
         await self._say(chat, "The whole answer is in this file:")
-        await self._deliver(chat, "answer.md", answer.encode())
+        await self._deliver(chat, "answer.md", answer.encode(), keep=True)
 
     async def _finish(
         self, chat: PairedChat, run: FollowedRun, status: str
@@ -978,9 +995,11 @@ class ChatService:
                 options=[{"cursor": str(run.cursor)}],
             ),
         )
-        chat.prompts[key].message_id = await self._say(
-            chat, text, [Button("Continue", f"r:{key}")]
+        message_id = await self._say(
+            chat, text, [Button("Continue", f"r:{key}")], prompt=key
         )
+        if key in chat.prompts:
+            chat.prompts[key].message_id = message_id
         self._store.save()
 
     def _keep_prompt(self, chat: PairedChat, key: str, prompt: Prompt) -> None:
@@ -1036,7 +1055,7 @@ class ChatService:
                     options=options,
                 ),
             )
-            message_id = await self._say(chat, text, buttons)
+            message_id = await self._say(chat, text, buttons, prompt=key)
             if key in chat.prompts:
                 chat.prompts[key].message_id = message_id
             self._store.save()
@@ -1161,8 +1180,14 @@ class ChatService:
         chat: PairedChat,
         text: str,
         buttons: list[Button] | None = None,
+        *,
+        prompt: str | None = None,
+        keep: bool = True,
     ) -> str | None:
+        """Send a text, or keep it for later if the chat takes none now."""
+
         message_id = None
+        index = 0
         parts = messages.split_text(text, self._adapter.limits.text_length)
         try:
             for index, part in enumerate(parts):
@@ -1181,8 +1206,45 @@ class ChatService:
                 exc.message,
                 extra={"channel": self._channel},
             )
+            if keep and exc.code == "chat_closed":
+                self._keep_unsent(
+                    chat,
+                    *(Unsent(part) for part in parts[index:-1]),
+                    Unsent(
+                        parts[-1],
+                        [asdict(button) for button in buttons or ()],
+                        prompt,
+                    ),
+                )
             return None
         return message_id
+
+    def _keep_unsent(self, chat: PairedChat, *items: Unsent) -> None:
+        chat.unsent = [*chat.unsent, *items][-_MAX_UNSENT:]
+        self._store.save()
+
+    async def _send_unsent(self, chat: PairedChat) -> None:
+        """The person wrote, so the chat takes messages again."""
+
+        for _ in range(len(chat.unsent)):
+            if not chat.unsent:
+                return
+            item = chat.unsent.pop(0)
+            if item.file_name:
+                await self._deliver(
+                    chat, item.file_name, item.text.encode(), keep=True
+                )
+            else:
+                message_id = await self._say(
+                    chat,
+                    item.text,
+                    [Button(**button) for button in item.buttons],
+                    prompt=item.prompt,
+                )
+                shown = chat.prompts.get(item.prompt or "")
+                if shown is not None:
+                    shown.message_id = message_id
+            self._store.save()
 
     async def _edit(
         self,
@@ -1205,12 +1267,17 @@ class ChatService:
                 extra={"channel": self._channel},
             )
 
-    async def _deliver(self, chat: PairedChat, name: str, data: bytes) -> None:
+    async def _deliver(
+        self, chat: PairedChat, name: str, data: bytes, *, keep: bool = False
+    ) -> None:
         try:
             await self._call(
                 lambda: self._adapter.send_file(chat.chat_id, name, data)
             )
         except ChannelError as exc:
+            if keep and exc.code == "chat_closed":
+                self._keep_unsent(chat, Unsent(data.decode(), file_name=name))
+                return
             await self._say(
                 chat,
                 "The file could not be sent. " + messages.plain(exc.message),
