@@ -1292,6 +1292,7 @@ class GitBackend:
         except OSError as exc:
             raise GitBackendError("failed to stream Git blob") from exc
         assert process.stdout is not None
+        args = ("cat-file", "blob", object_oid)
         try:
             remaining = start_offset
             while remaining:
@@ -1299,21 +1300,32 @@ class GitBackend:
                 if not chunk:
                     break
                 remaining -= len(chunk)
-            data = process.stdout.read(max_bytes)
-        finally:
-            if process.poll() is None:
-                process.terminate()
-            try:
-                _, stderr = process.communicate(timeout=self.timeout_seconds)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                _, stderr = process.communicate()
-        if remaining:
-            return b""
-        if process.returncode not in {0, -15}:
+            data = b"" if remaining else process.stdout.read(max_bytes)
+            # Git exits by itself at the end of the blob. Look one byte
+            # past the range: only a Git with output left must be stopped.
+            unread = len(data) == max_bytes and process.stdout.read(1) != b""
+        except BaseException:
+            process.kill()
+            process.communicate()
+            raise
+        stopped = unread and process.poll() is None
+        if stopped:
+            process.terminate()
+        try:
+            _, stderr = process.communicate(timeout=self.timeout_seconds)
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            _, stderr = process.communicate()
+            if not stopped:
+                raise GitCommandTimeoutError(
+                    args=args, timeout_seconds=self.timeout_seconds
+                ) from exc
+        # A Git we stopped exits with our stop's code (-SIGTERM on POSIX,
+        # 1 on Windows), which says nothing about the bytes already read.
+        if not stopped and process.returncode != 0:
             raise GitCommandError(
-                args=("cat-file", "blob", object_oid),
-                returncode=process.returncode or -1,
+                args=args,
+                returncode=process.returncode,
                 stderr=stderr.decode("utf-8", errors="replace").strip(),
             )
         return data
