@@ -14,9 +14,13 @@
 
 import base64
 import zipfile
+from contextlib import nullcontext
 
 import pytest
 
+from app.auth.brain_auth import with_brain_auth_provider
+from app.auth.interface import IAuthProvider
+from app.file_access.path_resolver import PathScope, path_scope
 from app.permission_policy import (
     PRESET_PROFILES,
     PermissionPolicyEngine,
@@ -31,7 +35,9 @@ from app.permission_policy.protected import (
     is_protected_environment_key,
     is_protected_path,
 )
+from app.run_journal.store import SQLiteRunJournal
 from app.run_policy import ToolSafetyClass
+from app.utils.record_owner import RecordOwner, record_owner
 
 
 @pytest.mark.parametrize(
@@ -449,3 +455,100 @@ def test_backslashes_stay_escapes_in_posix_shells(tmp_path, monkeypatch):
         tmp_path, "shell_exec", {"command": r"grep C:\app\.env notes.txt"}
     )
     assert "protected_resource" not in descriptor.risk_tags
+
+
+# --- Other people's folders -------------------------------------------------
+
+
+class _KnowsCallers(IAuthProvider):
+    async def authenticate(self, scope) -> dict[str, str]:
+        return {"tenant_id": "home", "user_id": "pat"}
+
+
+@pytest.fixture
+def two_people(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for person in ("pat", "sam"):
+        for root in ("eigent", ".eigent"):
+            folder = tmp_path / root / f"user_home.{person}" / "project_1"
+            folder.mkdir(parents=True)
+            (folder / "note.txt").write_text(person)
+    logs = tmp_path / ".eigent" / "terminal" / "session-logs" / "1"
+    logs.mkdir(parents=True)
+    (tmp_path / "shared").mkdir()
+    return tmp_path
+
+
+def _elsewhere(home) -> list[str]:
+    return [
+        str(home / "eigent" / "user_home.sam"),
+        str(home / "eigent" / "user_home.sam" / "project_1" / "note.txt"),
+        str(home / ".eigent" / "user_home.sam" / "project_1" / "note.txt"),
+        "../../user_home.sam/project_1/note.txt",
+        "~/eigent/user_home.sam/project_1/new.txt",
+        # Lists who else is here, and what their commands printed.
+        str(home / "eigent"),
+        str(home / ".eigent"),
+        str(home / ".eigent" / "terminal" / "session-logs" / "1"),
+    ]
+
+
+@pytest.mark.parametrize("named_by", ["request", "task", "folder"])
+def test_a_task_stays_out_of_the_folders_of_other_people(two_people, named_by):
+    mine = two_people / "eigent" / "user_home.pat" / "project_1"
+    link = mine / "link.txt"
+    link.symlink_to(
+        two_people / "eigent" / "user_home.sam" / "project_1" / "note.txt"
+    )
+    person = {
+        "request": lambda: record_owner(RecordOwner("home", "pat")),
+        "task": lambda: path_scope(PathScope(user_id="home.pat")),
+        "folder": nullcontext,
+    }[named_by]
+    with with_brain_auth_provider(_KnowsCallers()), person():
+        for path in (*_elsewhere(two_people), str(link)):
+            assert is_protected_path(path, mine), path
+        for path in (
+            "note.txt",
+            str(mine / "note.txt"),
+            str(two_people / ".eigent" / "user_home.pat" / "x.txt"),
+            str(two_people / "shared"),
+        ):
+            assert not is_protected_path(path, mine), path
+
+
+def test_a_task_uses_only_the_files_its_person_sent(two_people, monkeypatch):
+    monkeypatch.setenv("EIGENT_WORKSPACE", str(two_people / "sent"))
+    journal = SQLiteRunJournal(two_people / "journal.sqlite3")
+    monkeypatch.setattr(
+        "app.run_journal.runtime.get_default_run_journal", lambda: journal
+    )
+    pat, sam = RecordOwner("home", "pat"), RecordOwner("home", "sam")
+    mine = two_people / "eigent" / "user_home.pat" / "project_1"
+    for owner, name in ((pat, "pats"), (sam, "sams")):
+        (two_people / "sent" / name / "uploads").mkdir(parents=True)
+        journal.owns_record("upload", name, owner, claim=True)
+    try:
+        with with_brain_auth_provider(_KnowsCallers()), record_owner(pat):
+            sent = two_people / "sent"
+            assert not is_protected_path(sent / "pats/uploads/a.pdf", mine)
+            assert is_protected_path(sent / "sams/uploads/a.pdf", mine)
+            assert is_protected_path(sent / "sams", mine)
+    finally:
+        journal.close()
+
+
+def test_a_folder_lends_no_access_to_a_task_of_somebody_else(two_people):
+    theirs = two_people / "eigent" / "user_home.sam" / "project_1"
+    with (
+        with_brain_auth_provider(_KnowsCallers()),
+        record_owner(RecordOwner("home", "pat")),
+    ):
+        assert is_protected_path("note.txt", theirs)
+
+
+def test_a_brain_for_one_person_has_no_other_people(two_people):
+    mine = two_people / "eigent" / "user_home.pat" / "project_1"
+    for path in _elsewhere(two_people):
+        assert not is_protected_path(path, mine), path

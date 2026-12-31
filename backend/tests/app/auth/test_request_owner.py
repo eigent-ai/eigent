@@ -49,6 +49,7 @@ from app.auth.request_owner import OWNER_FIELDS
 from app.controller import workspace_controller
 from app.provider_registry import PROVIDER_MODULES_SETTING, ProviderRegistry
 from app.router import register_routers
+from app.run_journal.runtime import close_default_run_journal
 from app.utils.cdp_browser_state import browser_owner_key
 
 REMOTE = ("203.0.113.8", 50000)
@@ -94,7 +95,11 @@ def settings_of_this_test(monkeypatch):
 
 
 @pytest.fixture
-def knows_callers(monkeypatch):
+def knows_callers(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "EIGENT_RUN_JOURNAL_PATH", str(tmp_path / "journal.sqlite3")
+    )
+    close_default_run_journal()
     module = types.ModuleType("badge_auth")
     module.register_providers = lambda registry: registry.register(
         "auth", "badge", _BadgeAuth
@@ -103,6 +108,8 @@ def knows_callers(monkeypatch):
     monkeypatch.setenv(PROVIDER_MODULES_SETTING, "badge_auth")
     monkeypatch.setenv(BRAIN_AUTH_PROVIDER_ENV, "badge")
     monkeypatch.setenv("EIGENT_BRAIN_ALLOWED_HOSTS", "testserver")
+    yield
+    close_default_run_journal()
 
 
 class _Body(BaseModel):
@@ -416,9 +423,9 @@ def test_workspace_and_file_routes_work_for_the_caller(knows_callers):
         )
         assert current.json()["email"] == PAT_OWNER
 
-        caller.delete("/workspace/space-1", params=SOMEONE_ELSE, headers=SAM)
+        caller.delete("/workspace/space-2", params=SOMEONE_ELSE, headers=SAM)
         resolver.store.delete_binding.assert_called_once_with(
-            SAM_OWNER, "space-1", SAM_OWNER
+            SAM_OWNER, "space-2", SAM_OWNER
         )
 
         resolver.store.reconcile_bindings.return_value = []

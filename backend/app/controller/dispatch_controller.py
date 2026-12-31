@@ -25,7 +25,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.auth import allow_cli_token, require_local_control_principal
+from app.auth import (
+    allow_cli_token,
+    get_brain_auth_provider,
+    require_local_control_principal,
+)
 from app.dispatch import service
 from app.dispatch.lifecycle import request_shutdown
 from app.utils.browser_launcher import cancel_browser_launches
@@ -135,6 +139,16 @@ async def resume_task(
 async def shutdown() -> dict[str, Any]:
     """Stop a Brain that was started on its own. Desktop's cannot be."""
 
+    if get_brain_auth_provider().identifies_callers:
+        # It runs the Tasks of other people too.
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "shared_brain",
+                "message": "Other people use this Eigent too, so it can only "
+                "be stopped where it runs.",
+            },
+        )
     if not request_shutdown():
         raise HTTPException(
             status_code=409,

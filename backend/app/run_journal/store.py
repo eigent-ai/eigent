@@ -2616,6 +2616,17 @@ BEGIN IMMEDIATE;
 ALTER TABLE runs ADD COLUMN owner_tenant_id TEXT;
 ALTER TABLE runs ADD COLUMN owner_user_id TEXT;
 
+-- Whose a Session or a Space is, on such a Brain. Empty on a Brain for one
+-- person.
+CREATE TABLE IF NOT EXISTS record_owners (
+    kind TEXT NOT NULL CHECK (kind IN ('session', 'space', 'upload')),
+    record_id TEXT NOT NULL,
+    owner_tenant_id TEXT NOT NULL,
+    owner_user_id TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (kind, record_id)
+);
+
 INSERT OR IGNORE INTO run_journal_migrations(version, applied_at)
 VALUES (44, CAST(strftime('%s', 'now') AS REAL));
 PRAGMA user_version = 44;
@@ -8464,6 +8475,144 @@ class SQLiteRunJournal:
         return RecordOwner(
             tenant_id=row["owner_tenant_id"], user_id=row["owner_user_id"]
         )
+
+    def owns_record(
+        self, kind: str, record_id: str, owner: RecordOwner, *, claim: bool
+    ) -> bool:
+        """Whether ``owner`` may use a Session, a Space or an upload folder.
+
+        One that nobody has used yet is free, and with ``claim`` it becomes
+        the owner's. One that was used without an owner is nobody's.
+        """
+
+        mine = (owner.tenant_id, owner.user_id)
+        with self._lock:
+            known = self._record_owner(kind, record_id)
+        if known is None and claim:
+            with self._write_transaction() as connection:
+                # Two first requests can arrive together; one of them wins.
+                known = self._record_owner(kind, record_id)
+                if known is None:
+                    connection.execute(
+                        "INSERT INTO record_owners VALUES (?, ?, ?, ?, ?)",
+                        (kind, record_id, *mine, time.time()),
+                    )
+        return known is None or known == mine
+
+    def _record_owner(
+        self, kind: str, record_id: str
+    ) -> tuple[str | None, str | None] | None:
+        """The owner; a pair of None for nobody's; None for a free one."""
+
+        connection = self._connection
+        row = connection.execute(
+            "SELECT owner_tenant_id, owner_user_id FROM record_owners "
+            "WHERE kind = ? AND record_id = ?",
+            (kind, record_id),
+        ).fetchone()
+        if row is None and kind == "session":
+            # A Session that the Brain named itself: whoever started it.
+            row = connection.execute(
+                "SELECT owner_tenant_id, owner_user_id FROM runs "
+                "WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1",
+                (record_id,),
+            ).fetchone()
+        if row is not None:
+            return row["owner_tenant_id"], row["owner_user_id"]
+        if any(
+            connection.execute(
+                f"SELECT 1 FROM {table} WHERE {condition} LIMIT 1",
+                (record_id,),
+            ).fetchone()
+            for table, condition in self._tables_naming(kind)
+        ):
+            return None, None
+        return None
+
+    def _tables_naming(self, kind: str) -> list[tuple[str, str]]:
+        """Every table that can hold something of a Session or a Space."""
+
+        column = {"session": "project_id", "space": "space_id"}.get(kind)
+        if column is None:
+            return []
+        scope = "project" if kind == "session" else "space"
+        found = []
+        for row in self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall():
+            table = row["name"]
+            columns = {
+                item["name"]
+                for item in self._connection.execute(
+                    f"PRAGMA table_info({table})"
+                ).fetchall()
+            }
+            if column in columns:
+                found.append((table, f"{column} = ?"))
+            if {"scope_type", "scope_id"} <= columns:
+                found.append(
+                    (table, f"scope_type = '{scope}' AND scope_id = ?")
+                )
+        return found
+
+    def record_parents(
+        self, kind: str, record_id: str
+    ) -> list[tuple[str, str]]:
+        """The Session, Space or person that another record belongs to."""
+
+        by_project = {
+            "task": (
+                ("runs", "run_id"),
+                ("follow_up_requests", "request_id"),
+                ("execution_requests", "request_id"),
+            ),
+            "command": (
+                ("remote_command_inbox", "command_id"),
+                ("follow_up_requests", "source_command_id"),
+            ),
+        }
+        by_scope = {
+            "memory": ("memory_entries", "memory_id"),
+            "reconciliation": (
+                "memory_reconciliation_items",
+                "reconciliation_id",
+            ),
+        }
+        parents: list[tuple[str, str]] = []
+        with self._lock:
+            for table, column in by_project.get(kind, ()):
+                parents.extend(
+                    ("session", str(row["project_id"]))
+                    for row in self._connection.execute(
+                        f"SELECT project_id FROM {table} WHERE {column} = ?",
+                        (record_id,),
+                    ).fetchall()
+                )
+            if kind in by_scope:
+                table, column = by_scope[kind]
+                names = {"project": "session", "user": "person"}
+                parents.extend(
+                    (
+                        names.get(row["scope_type"], row["scope_type"]),
+                        str(row["scope_id"]),
+                    )
+                    for row in self._connection.execute(
+                        f"SELECT scope_type, scope_id FROM {table} "
+                        f"WHERE {column} = ?",
+                        (record_id,),
+                    ).fetchall()
+                )
+            if kind == "proposal":
+                parents.extend(
+                    ("space", str(row["space_id"]))
+                    for row in self._connection.execute(
+                        "SELECT space_id FROM "
+                        "workspace_bundle_install_proposals "
+                        "WHERE proposal_id = ?",
+                        (record_id,),
+                    ).fetchall()
+                )
+        return parents
 
     def get_run(self, run_id: str) -> RunRecord | None:
         with self._lock:

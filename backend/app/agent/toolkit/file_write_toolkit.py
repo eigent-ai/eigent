@@ -147,7 +147,7 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
             item
             for item in root.rglob(glob_pattern)
             if (not suffix or item.suffix.lower() == suffix)
-            and not is_protected_path(item)
+            and not is_protected_path(item, self.working_directory)
             and item.is_file()
         )
 
@@ -161,7 +161,8 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
             matches = [
                 item
                 for item in root.glob(pattern)
-                if not is_protected_path(item) and item.is_file()
+                if not is_protected_path(item, self.working_directory)
+                and item.is_file()
             ]
             matches.sort(
                 key=lambda item: (item.stat().st_mtime, str(item)),

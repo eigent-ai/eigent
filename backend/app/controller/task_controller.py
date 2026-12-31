@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from app.auth import require_local_control_if_configured
+from app.auth.record_access import own_sessions
 from app.component.device_settings import refresh_connector_values
 from app.component.environment import sanitize_env_path, set_user_env_path
 from app.model.chat import NewAgent, UpdateData
@@ -171,12 +172,15 @@ def add_agent(id: str, data: NewAgent):
 
 @router.delete("/task/stop-all", name="stop all tasks")
 def stop_all():
-    logger.warning("Stopping all tasks", extra={"task_count": len(task_locks)})
-    for task_lock in task_locks.values():
+    own = own_sessions(task_locks)
+    logger.warning("Stopping all tasks", extra={"task_count": len(own)})
+    for project_id, task_lock in list(task_locks.items()):
+        if project_id not in own:
+            continue
         _queue_action_from_worker(
             task_lock,
             ActionStopData(),
             "stop all queue action",
         )
-    logger.info("All tasks stopped", extra={"task_count": len(task_locks)})
+    logger.info("All tasks stopped", extra={"task_count": len(own)})
     return Response(status_code=204)

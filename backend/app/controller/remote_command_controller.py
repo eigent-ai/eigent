@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.auth import require_local_control_principal
+from app.auth.record_access import own_sessions
 from app.run_journal import (
     IdempotencyConflictError,
     InvalidRunTransitionError,
@@ -157,8 +158,13 @@ async def list_pending_command_inbox(limit: int = 100):
     records = await asyncio.to_thread(
         journal.list_reconcilable_commands, limit=min(max(limit, 1), 500)
     )
+    own = await asyncio.to_thread(
+        own_sessions, [record.project_id for record in records]
+    )
     dispatched = []
     for record in records:
+        if record.project_id not in own:
+            continue
         dispatched.append(
             await asyncio.to_thread(
                 journal.mark_command_dispatched, record.command_id

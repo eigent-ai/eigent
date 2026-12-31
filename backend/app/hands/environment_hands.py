@@ -26,6 +26,7 @@ from pathlib import Path
 from app.hands.binding_path_policy import binding_path_refusal
 from app.hands.capabilities import BrainCapabilities
 from app.hands.interface import IHands
+from app.permission_policy.protected import is_somebody_elses_path
 from app.utils.workspace_paths import get_eigent_root
 
 
@@ -134,6 +135,8 @@ class EnvironmentHands(IHands):
         )
         if reason is not None:
             return False, reason
+        if is_somebody_elses_path(resolved):
+            return False, "workspace_scope_denied"
         return True, None
 
     def can_use_mcp(self, mcp_name: str) -> bool:

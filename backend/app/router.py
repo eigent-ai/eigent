@@ -22,6 +22,7 @@ import logging
 from fastapi import Depends, FastAPI
 
 from app.auth import get_brain_auth_context
+from app.auth.record_access import check_record_access
 from app.controller import (
     chat_controller,
     device_settings_controller,
@@ -185,12 +186,15 @@ def register_routers(app: FastAPI, prefix: str = "") -> None:
     )
 
     for config in routers_config:
-        dependencies = (
-            []
-            if config["tags"] == ["Health"]
-            or config.get("self_authenticated", False)
-            else [Depends(get_brain_auth_context)]
-        )
+        if config["tags"] == ["Health"]:
+            dependencies = []
+        elif config.get("self_authenticated", False):
+            dependencies = [Depends(check_record_access)]
+        else:
+            dependencies = [
+                Depends(get_brain_auth_context),
+                Depends(check_record_access),
+            ]
         app.include_router(
             config["router"],
             prefix=prefix,

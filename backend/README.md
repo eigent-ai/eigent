@@ -130,6 +130,18 @@ uv run python main.py
   its token names. The `email` and `user_id` that a request carries, in the
   query or in a JSON body, and the `X-User-ID` header are replaced with that
   person. A `channel` in the token replaces `X-Channel`.
+- **Whose Tasks.** A Session or a Space belongs to the person who first uses
+  it, with everything in it. For anybody else, requests that name one of its
+  ids get `404`, and lists leave it out. The same goes for Sessions from
+  before the provider was set: they belong to nobody. Two people cannot work
+  in one Space yet. Connectors that are signed in on this computer and the
+  browser's cookies are still shared by everybody who uses the Brain.
+  `POST /v1/brain/shutdown` answers `403`.
+- **Whose files.** A Task's tools refuse paths in another person's folders
+  under `~/eigent` and `~/.eigent`, and files that another person uploaded.
+  With the `local` sandbox a command can still get around that, because every
+  command runs as the same system user. When several people use one Brain, set
+  `EIGENT_SANDBOX_PROVIDER=container` as well.
 - **Host names.** The Brain answers requests addressed to `localhost`,
   `127.0.0.1` and `::1`. List every other name that clients or a reverse proxy
   use for it in `EIGENT_BRAIN_ALLOWED_HOSTS`, separated by commas
