@@ -990,6 +990,7 @@ describe('chat projection presentation contract', () => {
       'write_file',
       'activate_toolkit',
       'deactivate_toolkit',
+      'terminal',
     ]) {
       expect(shouldProjectLegacyChatStep(step, true)).toBe(false);
       expect(shouldProjectLegacyChatStep(step, false)).toBe(true);

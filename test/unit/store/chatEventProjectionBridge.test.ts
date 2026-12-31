@@ -389,6 +389,91 @@ describe.each(['per-event', 'batch'] as const)(
       expect(trace()).toEqual(['message', 'step:step-1', 'tool:tool-1']);
     });
 
+    it('shows a live command and its output once when /chat mirrors the lines', () => {
+      const store = getProjectEventStore(projectId, {
+        scheduleFlush: () => () => {},
+      });
+      const toolCallId = `${runId}:call-1`;
+      const lines = [
+        [
+          '--- Starting non-blocking session at Thu Dec 31 09:59:54 2026 ---\n',
+          true,
+        ],
+        ['> python -c "import sys; print(sys.prefix)"\n', true],
+        ['/workspace/.venv\n', false],
+      ] as const;
+      const command = (sequence: number, status: string, eventType: string) =>
+        canonical(sequence, eventType, {
+          tool_call_id: toolCallId,
+          toolkit_name: 'Terminal Toolkit',
+          tool_name: 'shell_exec',
+          status,
+          display_title: 'Ran command',
+          display_input: 'Command: python -c "import sys; print(sys.prefix)"',
+        });
+      const journal = [
+        canonical(1, 'user.message', { content: 'Where is Python?' }),
+        command(2, 'running', 'tool.dispatched'),
+        ...lines.map(([output, echo], index) =>
+          canonical(
+            3 + index,
+            'legacy.terminal',
+            {
+              output,
+              tool_call_id: toolCallId,
+              process_task_id: runId,
+              ...(echo ? { command_echo: true } : {}),
+            },
+            'terminal'
+          )
+        ),
+        command(6, 'completed', 'tool.completed'),
+      ];
+      // The live /chat stream sends the same lines without a journal ID.
+      for (const [index, [output, echo]] of lines.entries()) {
+        expect(
+          enqueueChatEventProjection(
+            {
+              projectId,
+              runId,
+              sequence: index + 1,
+              sourceId: 'live-chat',
+              transport: 'legacy_chat',
+              raw: {
+                step: 'terminal',
+                data: {
+                  output,
+                  tool_call_id: toolCallId,
+                  process_task_id: runId,
+                  ...(echo ? { command_echo: true } : {}),
+                },
+              },
+            },
+            true,
+            true
+          )
+        ).toBe('filtered');
+      }
+      for (const event of journal) {
+        expect(enqueueChatEventProjection(event, true, true)).toBe('accepted');
+        if (flushMode === 'per-event') store.flushAll();
+      }
+      store.flushAll();
+
+      const rows = composeTimelineRuns(
+        presentChatSemanticEntities(
+          selectRenderableChatNodes(store.getSnapshot().chat)
+        )
+      )[0]!.traceRows.filter((row) => row.kind === 'tool');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        invocation: {
+          input: 'Command: python -c "import sys; print(sys.prefix)"',
+          output: '/workspace/.venv\n',
+        },
+      });
+    });
+
     it('pairs repeated equal fragments once and retains the legacy-only tail', () => {
       const { run, snapshot } = projectEvents(
         [

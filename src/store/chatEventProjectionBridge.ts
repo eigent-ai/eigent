@@ -77,6 +77,9 @@ const CANONICAL_OWNED_LIVE_LEGACY_STEPS = new Set([
   // an already-rendered tool row above earlier work.
   'activate_toolkit',
   'deactivate_toolkit',
+  // The Brain journals every terminal line too. Lines from both streams have
+  // different IDs, so a row listed each command and its output twice.
+  'terminal',
 ]);
 
 export function shouldProjectLegacyChatStep(
