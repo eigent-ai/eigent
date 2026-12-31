@@ -50,6 +50,8 @@ NOT_YET_MOVED: dict[str, int] = {
     "hands/full_hands.py": 2,
     "hands/remote_hands.py": 1,
     "hands/sandbox_hands.py": 1,
+    # What a shell means by "~" in a command, not a folder the Brain uses.
+    "permission_policy/windows_commands.py": 1,
 }
 
 _HOME_TEXT = re.compile(r"^~[/\\].")

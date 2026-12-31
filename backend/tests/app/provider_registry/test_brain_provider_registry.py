@@ -68,6 +68,7 @@ def test_defaults_keep_the_built_in_providers():
     registry = _registry()
 
     assert registry.check() == {
+        "storage": "local",
         "sandbox": "local",
         "run_record_backup": "none",
     }
@@ -216,6 +217,7 @@ def test_start_up_loads_and_reports_the_selection(monkeypatch):
     monkeypatch.setattr(registry_module, "_registry", _registry())
 
     assert load_providers() == {
+        "storage": "local",
         "sandbox": "local",
         "run_record_backup": "none",
     }

@@ -43,7 +43,9 @@ logger = logging.getLogger("provider_registry")
 
 PROVIDER_MODULES_SETTING = "EIGENT_PROVIDER_MODULES"
 
+# Storage comes first: other modules ask for a folder while they load.
 BUILTIN_PROVIDER_MODULES: tuple[str, ...] = (
+    "app.file_access.storage",
     "app.hands.sandbox",
     "app.run_journal.backup",
 )
@@ -73,6 +75,13 @@ class ProviderKind:
     """Used when the setting is empty."""
 
 
+STORAGE = ProviderKind(
+    name="storage",
+    interface="app.file_access.interface:IStorageProvider",
+    setting="EIGENT_STORAGE_PROVIDER",
+    settings_prefix="EIGENT_STORAGE_",
+    default="local",
+)
 SANDBOX = ProviderKind(
     name="sandbox",
     interface="app.hands.sandbox_interface:ISandboxProvider",
@@ -89,6 +98,7 @@ RUN_RECORD_BACKUP = ProviderKind(
 )
 
 PROVIDER_KINDS: tuple[ProviderKind, ...] = (
+    STORAGE,
     SANDBOX,
     RUN_RECORD_BACKUP,
 )

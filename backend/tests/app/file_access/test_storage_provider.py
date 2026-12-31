@@ -16,7 +16,7 @@
 
 ``local`` is the default and adds nothing: the folders are the storage. The
 setting chooses another provider that ships in its own file, without a change
-to the code that reads the setting.
+to an existing file.
 """
 
 from __future__ import annotations
@@ -40,11 +40,14 @@ from app.file_access.path_resolver import (
 )
 from app.file_access.storage import (
     LocalStorageProvider,
-    StorageProviderError,
-    create_storage_provider,
     get_storage_provider,
     set_storage_provider,
     with_storage_provider,
+)
+from app.provider_registry import (
+    ProviderConfigError,
+    ProviderRegistry,
+    registry as registry_module,
 )
 
 SCOPE = PathScope(
@@ -82,17 +85,27 @@ class RecordingProvider(LocalStorageProvider):
         self.calls.append(("close", folders.scope.task_id))
 
 
-def make_recording_provider() -> RecordingProvider:
-    return RecordingProvider()
+def register_providers(registry) -> None:
+    """What a provider's own module defines; this file is such a module."""
+
+    registry.register("storage", "recording", RecordingProvider)
+    registry.register("storage", "not-storage", object)
 
 
-def not_a_provider() -> object:
-    return object()
+@pytest.fixture
+def started_with(monkeypatch):
+    """Use the registry of a Brain that was started with these settings."""
+
+    def start(**settings: str) -> None:
+        registry = ProviderRegistry(environment=lambda: settings)
+        monkeypatch.setattr(registry_module, "_registry", registry)
+        set_storage_provider(None)
+
+    return start
 
 
 @pytest.fixture(autouse=True)
 def fresh_provider(monkeypatch):
-    monkeypatch.delenv(storage.STORAGE_PROVIDER_SETTING, raising=False)
     monkeypatch.delenv(storage.SPACE_FOLDERS_SETTING, raising=False)
     set_storage_provider(None)
     yield
@@ -119,8 +132,12 @@ def test_local_is_the_default_and_builds_on_file_access():
 
 
 @pytest.mark.parametrize("value", ["", "local", " Local ", None])
-def test_local_is_chosen_by_name_or_by_no_setting(value):
-    assert isinstance(create_storage_provider(value), LocalStorageProvider)
+def test_local_is_chosen_by_name_or_by_no_setting(started_with, value):
+    started_with(
+        **({} if value is None else {"EIGENT_STORAGE_PROVIDER": value})
+    )
+
+    assert isinstance(get_storage_provider(), LocalStorageProvider)
 
 
 def test_local_adds_nothing_to_a_tasks_folders(tmp_path):
@@ -177,18 +194,15 @@ def test_local_keeps_space_folders_on_a_server_only_when_told(
     assert LocalStorageProvider().keeps_space_folders() is expected
 
 
-def test_the_setting_chooses_a_provider_from_another_file(monkeypatch):
-    monkeypatch.setenv(
-        storage.STORAGE_PROVIDER_SETTING,
-        f"{__name__}:make_recording_provider",
-    )
-    monkeypatch.setattr(
-        storage, "_PROVIDER_MODULE_PREFIXES", ("app.", __name__)
+def test_the_setting_chooses_a_provider_from_another_file(started_with):
+    started_with(
+        EIGENT_PROVIDER_MODULES=__name__,
+        EIGENT_STORAGE_PROVIDER="recording",
     )
 
     provider = get_storage_provider()
 
-    assert isinstance(provider, RecordingProvider)
+    assert provider.name == "recording"
     assert provider.keeps_space_folders() is True
     # The folders now come from the provider that was chosen.
     assert get_path_resolver() is provider.paths
@@ -197,53 +211,37 @@ def test_the_setting_chooses_a_provider_from_another_file(monkeypatch):
     )
 
 
-def test_a_provider_class_can_be_named_directly(monkeypatch):
-    monkeypatch.setattr(
-        storage, "_PROVIDER_MODULE_PREFIXES", ("app.", __name__)
-    )
+# "upload" only takes in files that a browser sends; it never held the
+# folders of a Task, so it is not a storage provider.
+@pytest.mark.parametrize("value", ["s3", "upload", "os:system"])
+def test_a_setting_that_names_no_provider_is_refused_with_the_reason(
+    started_with, value
+):
+    started_with(EIGENT_STORAGE_PROVIDER=value)
 
-    provider = create_storage_provider(f"{__name__}:RecordingProvider")
+    with pytest.raises(ProviderConfigError) as error:
+        get_storage_provider()
 
-    assert isinstance(provider, RecordingProvider)
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        "s3",
-        "os:system",
-        "subprocess:run",
-        "app.file_access.storage",
-        "app.file_access.storage:",
-        "app.file_access.no_such_module:Provider",
-        "app.file_access.storage:NoSuchProvider",
-    ],
-)
-def test_a_setting_that_names_no_provider_is_refused_with_the_reason(value):
-    with pytest.raises(StorageProviderError) as error:
-        create_storage_provider(value)
-
-    assert storage.STORAGE_PROVIDER_SETTING in str(error.value)
+    assert "EIGENT_STORAGE_PROVIDER" in str(error.value)
     assert value in str(error.value)
 
 
-def test_a_name_that_gives_something_else_is_refused(monkeypatch):
-    monkeypatch.setattr(
-        storage, "_PROVIDER_MODULE_PREFIXES", ("app.", __name__)
+def test_a_name_that_gives_something_else_is_refused(started_with):
+    started_with(
+        EIGENT_PROVIDER_MODULES=__name__,
+        EIGENT_STORAGE_PROVIDER="not-storage",
     )
 
-    with pytest.raises(StorageProviderError, match="did not give"):
-        create_storage_provider(f"{__name__}:not_a_provider")
-
-
-def test_a_refused_setting_is_read_again_after_it_is_corrected(monkeypatch):
-    monkeypatch.setenv(storage.STORAGE_PROVIDER_SETTING, "s3")
-    with pytest.raises(StorageProviderError):
+    with pytest.raises(ProviderConfigError, match="IStorageProvider"):
         get_storage_provider()
 
-    monkeypatch.setenv(storage.STORAGE_PROVIDER_SETTING, "local")
+
+def test_a_request_cannot_choose_the_storage(monkeypatch):
+    # A Task's own settings reach env(), but not the Brain's environment.
+    monkeypatch.setattr("app.component.environment.env", lambda *args: "s3")
 
     assert isinstance(get_storage_provider(), LocalStorageProvider)
+    assert get_storage_provider().keeps_space_folders() is False
 
 
 def test_another_provider_is_used_only_while_it_is_set(tmp_path):

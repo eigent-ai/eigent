@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
+from app.file_access.path_resolver import get_path_resolver
 from app.file_access.storage import get_storage_provider, session_folders
 from app.model.chat import Chat
 from app.router_layer.hands_resolver import get_environment_hands
@@ -136,7 +137,7 @@ def under_space_root(folder: str) -> bool:
     if not root.is_absolute() or not chosen.is_absolute():
         return False
     chosen = chosen.resolve()
-    for own in (get_eigent_root(), Path.home() / ".eigent"):
+    for own in (get_eigent_root(), get_path_resolver().app_data_root()):
         own = own.resolve()
         if chosen == own or own in chosen.parents or chosen in own.parents:
             return False
@@ -761,7 +762,10 @@ class WorkspaceResolver:
         # the data folder can be ~/eigent or ~/.eigent.
         owners = [
             root / runtime_owner_key(email, owner_id)
-            for root in {get_eigent_root(), Path.home() / ".eigent"}
+            for root in {
+                get_eigent_root(),
+                get_path_resolver().app_data_root(),
+            }
             for owner_id in {user_id, None}
         ]
         scratch_name = scratch_space_root(email, space_id, user_id).name

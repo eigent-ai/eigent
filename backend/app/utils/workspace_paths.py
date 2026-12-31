@@ -155,18 +155,6 @@ def scratch_space_root(
     )
 
 
-def scratch_space_root(
-    email: str, space_id: str, user_id: str | int | None = None
-) -> Path:
-    """Folder Eigent makes for a blank Space on this computer."""
-    safe_space_id = sanitize_identity(space_id).removeprefix("space_")
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"space_{safe_space_id or 'scratch'}"
-    )
-
-
 SPACE_FOLDER_IS_HOME = "space_folder_is_home"
 SPACE_FOLDER_HOLDS_APP_DATA = "space_folder_holds_app_data"
 

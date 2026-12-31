@@ -16,6 +16,7 @@
 
 from pathlib import Path
 
+from app.file_access.storage import SPACE_FOLDERS_SETTING
 from app.hands import container_sandbox
 from app.provider_registry import PROVIDER_KINDS, PROVIDER_MODULES_SETTING
 from app.utils.workspace_resolver import SPACE_ROOT_SETTING
@@ -35,6 +36,7 @@ def test_every_provider_setting_is_in_the_written_list():
         container_sandbox.IDLE_SETTING,
         container_sandbox.USER_SETTING,
         SPACE_ROOT_SETTING,
+        SPACE_FOLDERS_SETTING,
     ]
 
     missing = [name for name in settings if f"`{name}`" not in readme]

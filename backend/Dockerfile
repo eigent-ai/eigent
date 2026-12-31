@@ -49,6 +49,7 @@ RUN mkdir -p /app/backend/runtime && chown eigent /app/backend/runtime
 ENV PATH="/app/backend/.venv/bin:$PATH" \
     HOME=/data \
     EIGENT_SPACE_ROOT=/data \
+    EIGENT_SPACE_FOLDERS=true \
     PYTHONUNBUFFERED=1 \
     EIGENT_BRAIN_HOST=0.0.0.0 \
     EIGENT_BRAIN_PORT=5001

@@ -22,14 +22,14 @@ Task ends.
 ``local`` is the default: the folders on this computer are the storage, so
 opening, saving and closing do nothing more.
 
-The setting ``EIGENT_STORAGE_PROVIDER`` chooses the provider. It is ``local``
-or ``<module>:<name>``, where ``<module>`` is a module of the Brain and
-``<name>`` is a provider class or a function that returns a provider.
+The setting ``EIGENT_STORAGE_PROVIDER`` chooses the provider by its name in
+``app.provider_registry``. A provider in a module of its own is registered
+there by naming the module in ``EIGENT_PROVIDER_MODULES``.
 """
 
 from __future__ import annotations
 
-import importlib
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -47,18 +47,10 @@ from app.file_access.path_resolver import PathResolver, PathScope
 SPACE_BINDING_SOURCE = "space_local_brain"
 DIRECT_WRITE_MODES = (None, "direct-write")
 
-STORAGE_PROVIDER_SETTING = "EIGENT_STORAGE_PROVIDER"
 SPACE_FOLDERS_SETTING = "EIGENT_SPACE_FOLDERS"
 LOCAL_STORAGE_PROVIDER = "local"
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
-# Only code that ships with the Brain may be chosen: a setting must not be a
-# way to run a module from somewhere else.
-_PROVIDER_MODULE_PREFIXES = ("app.",)
-
-
-class StorageProviderError(RuntimeError):
-    """The storage setting does not name a provider the Brain can use."""
 
 
 class LocalStorageProvider(LocalFileAccess, IStorageProvider):
@@ -82,9 +74,9 @@ class LocalStorageProvider(LocalFileAccess, IStorageProvider):
         the person who runs the Brain says so with ``EIGENT_SPACE_FOLDERS``.
         """
 
-        from app.component.environment import env
-
-        value = str(env(SPACE_FOLDERS_SETTING, "") or "")
+        # Read from the Brain's own environment: a request or a Task that
+        # brings settings of its own cannot turn this on.
+        value = os.environ.get(SPACE_FOLDERS_SETTING, "")
         return value.strip().lower() in _TRUE_VALUES
 
     def open_session(self, folders: SessionFolders) -> SessionFolders:
@@ -99,42 +91,8 @@ class LocalStorageProvider(LocalFileAccess, IStorageProvider):
         return None
 
 
-def create_storage_provider(name: str | None) -> IStorageProvider:
-    """Turn the value of the storage setting into a provider.
-
-    This is the one place that maps a setting to a provider. A provider that
-    ships in its own file is chosen as ``<module>:<name>``; nothing here has
-    to change for it.
-    """
-
-    choice = (name or "").strip()
-    if choice.lower() in {"", LOCAL_STORAGE_PROVIDER}:
-        return LocalStorageProvider()
-
-    module_name, separator, attribute = choice.partition(":")
-    if (
-        not separator
-        or not attribute
-        or not module_name.startswith(_PROVIDER_MODULE_PREFIXES)
-    ):
-        raise StorageProviderError(
-            f"{STORAGE_PROVIDER_SETTING}={choice!r} is not a storage "
-            f"provider. Use {LOCAL_STORAGE_PROVIDER!r} or "
-            "'app.<module>:<name>'."
-        )
-    try:
-        factory = getattr(importlib.import_module(module_name), attribute)
-    except (ImportError, AttributeError) as exc:
-        raise StorageProviderError(
-            f"{STORAGE_PROVIDER_SETTING}={choice!r} could not be loaded: {exc}"
-        ) from exc
-    provider = factory()
-    if not isinstance(provider, IStorageProvider):
-        raise StorageProviderError(
-            f"{STORAGE_PROVIDER_SETTING}={choice!r} did not give a storage "
-            "provider."
-        )
-    return provider
+def register_providers(registry) -> None:
+    registry.register("storage", LOCAL_STORAGE_PROVIDER, LocalStorageProvider)
 
 
 def session_folders(
@@ -202,9 +160,7 @@ def save_run_folders(context: Any, *, reason: str) -> SavePoint | None:
 
 
 _provider: IStorageProvider | None = None
-# Re-entrant: a provider's module that asks for a folder while it is being
-# loaded gets a clear error instead of a Brain that hangs.
-_provider_lock = threading.RLock()
+_provider_lock = threading.Lock()
 
 
 def get_storage_provider() -> IStorageProvider:
@@ -214,18 +170,19 @@ def get_storage_provider() -> IStorageProvider:
     provider = _provider
     if provider is not None:
         return provider
+    from app.provider_registry import STORAGE, get_provider_registry
+
+    # The registry builds one instance. Its lock is never taken inside ours:
+    # a provider's module may ask for a folder while the registry loads it.
+    chosen = get_provider_registry().get(STORAGE)
     with _provider_lock:
         if _provider is None:
-            from app.component.environment import env
-
-            _provider = create_storage_provider(
-                env(STORAGE_PROVIDER_SETTING, LOCAL_STORAGE_PROVIDER)
-            )
+            _provider = chosen
         return _provider
 
 
 def set_storage_provider(provider: IStorageProvider | None) -> None:
-    """Use ``provider`` from now on; ``None`` reads the setting again."""
+    """Use ``provider`` from now on; ``None`` goes back to the setting's."""
 
     global _provider
     with _provider_lock:

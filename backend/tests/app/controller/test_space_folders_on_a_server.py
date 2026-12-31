@@ -62,7 +62,6 @@ def home(tmp_path: Path, monkeypatch) -> Path:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: home)
-    monkeypatch.delenv(storage.STORAGE_PROVIDER_SETTING, raising=False)
     monkeypatch.delenv(storage.SPACE_FOLDERS_SETTING, raising=False)
     set_storage_provider(None)
     yield home

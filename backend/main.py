@@ -298,10 +298,12 @@ async def startup_event():
 
     # A provider setting that names something unknown stops the Brain here,
     # before it opens any state, instead of at the first Task.
+    from app.file_access.storage import get_storage_provider
     from app.hands.sandbox import get_sandbox_provider
     from app.provider_registry import load_providers
 
     load_providers()
+    get_storage_provider()
     get_sandbox_provider()
 
     from app.auth.cli_access import initialize_cli_access
