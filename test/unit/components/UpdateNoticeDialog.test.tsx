@@ -62,8 +62,17 @@ describe('UpdateNoticeDialog', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
-  it.each(['win32', 'linux'])('is not shown on %s', (platform) => {
-    renderNotice(platform);
+  it('says on Windows that the installer opens and what it does', () => {
+    renderNotice('win32');
+    setPhase('setInstalling');
+    const notice = screen.getByRole('alertdialog', { name: 'Updating Eigent' });
+    expect(notice).toHaveAccessibleDescription(
+      /installer will open\. The installer removes this version, then unpacks the new one/
+    );
+  });
+
+  it('is not shown on linux', () => {
+    renderNotice('linux');
     setPhase('setInstalling');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });

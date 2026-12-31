@@ -668,6 +668,60 @@ body {
 }
 
 /*
+ * ProgressInstall sheen: while work goes on, a band of light sweeps across the
+ * filled part of the bar, so a long step that moves the bar only a little
+ * still shows that Eigent is working. It sits over the fill and is as wide as
+ * the fill.
+ */
+.progress-install-sheen {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+  transition: width 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.progress-install-sheen::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 60%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--colors-white-100) 55%, transparent) 50%,
+    transparent 100%
+  );
+  animation: progress-install-sheen 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+@keyframes progress-install-sheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(170%);
+  }
+}
+
+/* Reduced motion: the bar and the step text still show progress. */
+@media (prefers-reduced-motion: reduce) {
+  .progress-install-shimmer::before,
+  .progress-install-sheen::before {
+    animation: none;
+  }
+
+  .progress-install-sheen {
+    display: none;
+  }
+}
+
+/*
  * Session loading: a ring of light in the user's accent flows up from below
  * the content area, sweeps past the top on a fast ease-out, and disappears;
  * after a short pause the next one starts. The ring's centre sits below the

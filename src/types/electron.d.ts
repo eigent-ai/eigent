@@ -347,6 +347,15 @@ interface ElectronAPI {
       error?: string;
     }) => void
   ) => void;
+  getBackendStartupProgress?: () => Promise<
+    import('@/shared/backendStartupProgress').BackendStartupProgress | null
+  >;
+  onBackendStartupProgress?: (
+    callback: (
+      progress:
+        import('@/shared/backendStartupProgress').BackendStartupProgress | null
+    ) => void
+  ) => void;
   removeAllListeners: (channel: string) => void;
   getEmailFolderPath: (email: string) => Promise<{
     MCP_REMOTE_CONFIG_DIR: string;

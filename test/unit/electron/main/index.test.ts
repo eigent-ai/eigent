@@ -693,7 +693,8 @@ describe('Electron Main Index Functions', () => {
           symbolColor: '#1e1e1e',
           height: 40,
         },
-        roundedCorners: false,
+        // Electron 36+ squares Windows 11 corners when this is false.
+        roundedCorners: true,
         autoHideMenuBar: true,
       });
       expect(windowChromeOptions.trafficLightPosition).toBeUndefined();

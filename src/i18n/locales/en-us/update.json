@@ -17,5 +17,6 @@
   "launch-new-version": "Launch new version",
   "update-failed-retry": "Update failed — click to retry",
   "installing-title": "Updating Eigent",
-  "installing-description": "Eigent will close and reopen by itself in about a minute. Please don't open it yourself before then."
+  "installing-description": "Eigent will close and reopen by itself in about a minute. Please don't open it yourself before then.",
+  "installing-description-windows": "Eigent will close and its installer will open. The installer removes this version, then unpacks the new one, which can take a few minutes. Eigent opens again when you finish the installer."
 }

@@ -48,6 +48,10 @@ import {
   isAppShellLifecycleMessage,
   type AppCommandId,
 } from '../../src/shared/appCommands';
+import {
+  BACKEND_STARTUP_PROGRESS_CHANNEL,
+  GET_BACKEND_STARTUP_PROGRESS_CHANNEL,
+} from '../../src/shared/backendStartupProgress';
 import { FILE_PREVIEW_LIMITS } from '../../src/shared/filePreviewContract';
 import {
   NATIVE_MENU_LOCALE_CHANNEL,
@@ -157,6 +161,7 @@ import {
 import { disposeAllTerminals, registerTerminalIpcHandlers } from './terminal';
 import { registerUpdateIpcHandlers, update } from './update';
 import { BackendProcesses } from './utils/backendProcesses';
+import { backendStartupProgress } from './utils/backendStartupProgress';
 import {
   getEmailFolderPath,
   getEnvPath,
@@ -3208,6 +3213,17 @@ function registerIpcHandlers() {
     }
   });
 
+  // What a backend start is doing, for the install screen. A window that
+  // opens after the start began asks for the latest step.
+  ipcMain.handle(GET_BACKEND_STARTUP_PROGRESS_CHANNEL, () =>
+    backendStartupProgress.get()
+  );
+  backendStartupProgress.subscribe((progress) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(BACKEND_STARTUP_PROGRESS_CHANNEL, progress);
+    }
+  });
+
   ipcMain.handle('get-installation-status', async () => {
     try {
       const { isInstalling, hasLockFile } = await getInstallationStatus();
@@ -4114,6 +4130,7 @@ const checkAndStartBackend = async (
       const isToolInstalled = await checkToolInstalled();
       if (isToolInstalled.success) {
         log.info('Tool installed, starting backend service...');
+        backendStartupProgress.begin();
         const codexResolverEnv = await getCodexResolverEnv();
         const workspaceSecretBroker = await ensureWorkspaceSecretBroker();
         const exampleSkillsDir = getExampleSkillsSourceDir();
@@ -4180,6 +4197,7 @@ const checkAndStartBackend = async (
       return result;
     }
   })().finally(() => {
+    backendStartupProgress.end();
     backendStartPromise = null;
   });
 

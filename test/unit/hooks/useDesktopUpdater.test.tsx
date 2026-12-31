@@ -206,7 +206,7 @@ describe('useDesktopUpdater', () => {
     });
   });
 
-  describe('on macOS', () => {
+  describe.each(['darwin', 'win32'])('on %s', (platform) => {
     beforeEach(() => {
       vi.useFakeTimers();
       useDesktopUpdateStore.getState().setDownloaded();
@@ -216,7 +216,7 @@ describe('useDesktopUpdater', () => {
     });
 
     it('leaves time to read the notice before Eigent closes', async () => {
-      const install = installDesktopUpdate(ipcRenderer, 'darwin');
+      const install = installDesktopUpdate(ipcRenderer, platform);
       expect(useDesktopUpdateStore.getState().phase).toBe('installing');
 
       await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS - 1);
@@ -228,7 +228,7 @@ describe('useDesktopUpdater', () => {
     });
 
     it('does not close Eigent when the update fails during the notice', async () => {
-      const install = installDesktopUpdate(ipcRenderer, 'darwin');
+      const install = installDesktopUpdate(ipcRenderer, platform);
       useDesktopUpdateStore.getState().setError('staging failed');
 
       await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS);
@@ -241,14 +241,11 @@ describe('useDesktopUpdater', () => {
     });
   });
 
-  it.each(['win32', 'linux'])(
-    'installs without a notice on %s',
-    async (platform) => {
-      useDesktopUpdateStore.getState().setDownloaded();
-      await installDesktopUpdate(ipcRenderer, platform);
-      expect(ipcRenderer.invoke).toHaveBeenCalledWith('quit-and-install');
-    }
-  );
+  it('installs without a notice on linux', async () => {
+    useDesktopUpdateStore.getState().setDownloaded();
+    await installDesktopUpdate(ipcRenderer, 'linux');
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith('quit-and-install');
+  });
 
   it('keeps the downloaded phase when the app-level listener remounts', () => {
     const first = renderHook(() => useDesktopUpdater(), { wrapper });

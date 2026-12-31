@@ -15,6 +15,10 @@
 import { checkBackendHealth, resetBaseURL } from '@/api/http';
 import { useHost } from '@/host';
 import i18n from '@/i18n';
+import {
+  BACKEND_STARTUP_PROGRESS_CHANNEL,
+  type BackendStartupProgress,
+} from '@/shared/backendStartupProgress';
 import { useAuthStore } from '@/store/authStore';
 import {
   getConnectionConfig,
@@ -57,6 +61,9 @@ export const useInstallationSetup = () => {
   );
   const setNeedsBackendRestart = useInstallationStore(
     (state) => state.setNeedsBackendRestart
+  );
+  const setStartupProgress = useInstallationStore(
+    (state) => state.setStartupProgress
   );
 
   const syncSkillsConfigOnOpen = useCallback(async () => {
@@ -358,18 +365,39 @@ export const useInstallationSetup = () => {
       }
     };
 
+    const handleStartupProgress = (progress: BackendStartupProgress | null) => {
+      setStartupProgress(progress);
+    };
+
     if (!host?.electronAPI) return;
 
     host.electronAPI.onInstallDependenciesStart(handleInstallStart);
     host.electronAPI.onInstallDependenciesLog(handleInstallLog);
     host.electronAPI.onInstallDependenciesComplete(handleInstallComplete);
     host.electronAPI.onBackendReady(handleBackendReady);
+    host.electronAPI.onBackendStartupProgress?.(handleStartupProgress);
+    // The start may have begun before this window listened. An update that
+    // arrived while asking is newer, so it is kept.
+    host.electronAPI
+      .getBackendStartupProgress?.()
+      .then((progress: BackendStartupProgress | null) => {
+        if (progress && !useInstallationStore.getState().startupProgress) {
+          setStartupProgress(progress);
+        }
+      })
+      .catch((error: unknown) => {
+        console.warn(
+          '[useInstallationSetup] Could not read the backend startup step:',
+          error
+        );
+      });
 
     return () => {
       host.electronAPI.removeAllListeners('install-dependencies-start');
       host.electronAPI.removeAllListeners('install-dependencies-log');
       host.electronAPI.removeAllListeners('install-dependencies-complete');
       host.electronAPI.removeAllListeners('backend-ready');
+      host.electronAPI.removeAllListeners(BACKEND_STARTUP_PROGRESS_CHANNEL);
     };
   }, [
     host,
@@ -380,6 +408,7 @@ export const useInstallationSetup = () => {
     setBackendError,
     setInitState,
     setNeedsBackendRestart,
+    setStartupProgress,
     syncSkillsConfigOnOpen,
   ]);
 };

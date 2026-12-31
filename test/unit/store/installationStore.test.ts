@@ -452,4 +452,62 @@ describe('Installation Store', () => {
       expect(states).toContain('completed');
     });
   });
+  describe('Waiting for the backend', () => {
+    it('keeps the bar where it was instead of jumping to 80%', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.state).toBe('waiting-backend');
+      expect(result.current.progress).toBe(20);
+      expect(result.current.waitStartedAt).toEqual(expect.any(Number));
+
+      act(() => {
+        result.current.updateProgress(65);
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.progress).toBe(65);
+    });
+
+    it('starts again from the beginning after a finished start', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setSuccess();
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.progress).toBe(20);
+    });
+
+    it('keeps when the wait began while it goes on', () => {
+      vi.useFakeTimers();
+      try {
+        const { result } = renderHook(() => useInstallationStore());
+        vi.setSystemTime(1_000_000);
+        act(() => result.current.setWaitingBackend());
+        vi.setSystemTime(1_005_000);
+        act(() => result.current.setWaitingBackend());
+        expect(result.current.waitStartedAt).toBe(1_000_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('forgets the startup step once the backend is ready', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setWaitingBackend();
+        result.current.setStartupProgress({
+          step: 'starting-engine',
+          startedAt: 1,
+          stepStartedAt: 2,
+        });
+      });
+      expect(result.current.startupProgress).toMatchObject({
+        step: 'starting-engine',
+      });
+      act(() => result.current.setSuccess());
+      expect(result.current.startupProgress).toBeNull();
+      expect(result.current.waitStartedAt).toBeNull();
+    });
+  });
 });
