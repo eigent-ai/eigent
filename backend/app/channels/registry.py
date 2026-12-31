@@ -36,6 +36,8 @@ class ChannelDefinition:
     label: str
     create: Callable[[ChannelAccess], IChannelAdapter]
     credentials: tuple[CredentialField, ...] = ()
+    # What /privacy adds when messages take a way of their own.
+    privacy_note: str = ""
     # Whether this Brain offers the channel at all.
     available: Callable[[], bool] = _always
 

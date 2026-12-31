@@ -673,6 +673,10 @@
     "telegram-setup": "Öffne in Telegram @BotFather, sende /newbot und kopiere das Token, das du bekommst. Der Bot gehört dir, und sein Token bleibt auf diesem Computer.",
     "telegram-token": "Bot-Token",
     "telegram-help": "BotFather öffnen",
-    "telegram-change-credential": "Token ändern"
+    "telegram-change-credential": "Token ändern",
+    "whatsapp-setup": "WhatsApp funktioniert über dein Eigent-Konto. Melde dich daher zuerst bei Eigent an. Es ist nur für Telefonnummern aus Ländern verfügbar, in denen Meta KI-Assistenten erlaubt.",
+    "consent-relayed": "Deine Nachrichten und die Antworten von Eigent laufen über {{service}}, wo sie gespeichert werden, und über den Server von Eigent, der sie verschlüsselt aufbewahrt, bis dieser Computer sie hat, höchstens einen Tag. Deine Nachrichten gehen außerdem an das Modell, das du unten auswählst. Eigent verwendet sie nicht zum Trainieren von Modellen. Du kannst die Verbindung jederzeit trennen.",
+    "problem-sign_in_needed": "Melde dich auf diesem Computer bei Eigent an. {{service}} funktioniert über dein Eigent-Konto.",
+    "problem-not_offered": "{{service}} ist auf diesem Eigent-Server noch nicht verfügbar."
   }
 }

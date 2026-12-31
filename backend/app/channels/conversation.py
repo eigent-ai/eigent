@@ -109,6 +109,7 @@ class ChatService:
         desk: PairingDesk,
         *,
         label: str,
+        privacy_note: str = "",
         poll_seconds: float = 1.0,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -116,6 +117,7 @@ class ChatService:
         self._store = store
         self._desk = desk
         self._label = label
+        self._privacy_note = privacy_note
         self._poll = poll_seconds
         self._clock = clock
         self._channel = adapter.get_channel_type()
@@ -377,7 +379,9 @@ class ChatService:
         elif name == "stop":
             await self._stop_all(chat)
         elif name == "privacy":
-            await self._say(chat, messages.privacy(self._label))
+            await self._say(
+                chat, messages.privacy(self._label, self._privacy_note)
+            )
         elif name == "unpair":
             await self._say(chat, messages.UNPAIRED)
             await self.unpair(chat.chat_id)

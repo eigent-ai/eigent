@@ -80,6 +80,27 @@ program at a time can use a bot, so give Eigent a bot of its own. A message
 sent while Eigent was off is not run later: the chat shows it and asks you to
 send it again.
 
+## WhatsApp
+
+WhatsApp is off by default and not part of a normal installation yet. It uses
+Meta's official Cloud API, never a linked personal account. Meta delivers
+messages only to a public server, so they pass through the Eigent server you
+are signed in to, which keeps them encrypted until your computer has them, for
+a day at most. To try it, set `EIGENT_WHATSAPP_CHANNEL=1` in `~/.eigent/.env`,
+restart Eigent and open **Settings > Channels**. The server must offer it too.
+
+It works like Telegram, with these differences:
+
+- Only phone numbers from countries that the server allows can use it. Meta's
+  terms bar AI assistants on WhatsApp except in the countries Meta lists.
+- WhatsApp lets Eigent write only within 24 hours of your last message. What a
+  Task has to say after that is kept on your computer. Send any message to get
+  it.
+- Messages cannot be changed once sent, so progress is not shown while a Task
+  works. `/status` tells you.
+- Files up to 20 MB. WhatsApp carries PDF, Office files and pictures. Other
+  text files arrive as `.txt`, and anything else stays on your computer.
+
 ## Add another chat service
 
 A channel is one adapter that implements `IChannelAdapter` in

@@ -664,6 +664,10 @@
     "telegram-setup": "在 Telegram 中開啟 @BotFather，傳送 /newbot，然後複製它給你的權杖。機器人屬於你，權杖儲存在這台電腦上。",
     "telegram-token": "機器人權杖",
     "telegram-help": "開啟 BotFather",
-    "telegram-change-credential": "變更權杖"
+    "telegram-change-credential": "變更權杖",
+    "whatsapp-setup": "WhatsApp 透過你的 Eigent 帳號運作，因此請先登入 Eigent。僅支援 Meta 允許 AI 助理的國家的電話號碼。",
+    "consent-relayed": "你的訊息和 Eigent 的回答會經過 {{service}}（會儲存它們）以及 Eigent 的伺服器。伺服器會加密保存它們，直到這台電腦收到為止，最長一天。你的訊息也會傳送給你在下方選擇的模型。Eigent 不會用它們訓練模型。你可以隨時中斷連線。",
+    "problem-sign_in_needed": "請在這台電腦上登入 Eigent。{{service}} 透過你的 Eigent 帳號運作。",
+    "problem-not_offered": "此 Eigent 伺服器尚未提供 {{service}}。"
   }
 }

@@ -664,6 +664,10 @@
     "telegram-setup": "Telegram で @BotFather を開き、/newbot を送って、表示されたトークンをコピーしてください。ボットはあなたのもので、トークンはこのコンピューターに保存されます。",
     "telegram-token": "ボットのトークン",
     "telegram-help": "BotFather を開く",
-    "telegram-change-credential": "トークンを変更"
+    "telegram-change-credential": "トークンを変更",
+    "whatsapp-setup": "WhatsApp は Eigent アカウントを通して動作するため、先に Eigent にサインインしてください。Meta が AI アシスタントを許可している国の電話番号でのみ利用できます。",
+    "consent-relayed": "あなたのメッセージと Eigent の回答は、それらを保存する {{service}} と、Eigent のサーバーを通ります。サーバーは、このコンピューターが受け取るまで、最長 1 日間、暗号化して保管します。メッセージは、下で選んだモデルにも送られます。Eigent がモデルの学習に使うことはありません。いつでも切断できます。",
+    "problem-sign_in_needed": "このコンピューターで Eigent にサインインしてください。{{service}} は Eigent アカウントを通して動作します。",
+    "problem-not_offered": "この Eigent サーバーでは、{{service}} はまだ利用できません。"
   }
 }
