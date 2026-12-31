@@ -46,7 +46,6 @@ from app.run_journal.runtime import (
     close_default_run_journal,
     get_default_run_journal,
 )
-from app.service.task import task_locks
 from app.utils.record_owner import RecordOwner, record_owner
 
 PAT = {"X-Badge": "home:pat"}
@@ -322,8 +321,11 @@ def test_stop_all_stops_only_the_callers_tasks(brain, monkeypatch):
         "app.controller.task_controller._queue_action_from_worker",
         lambda lock, action, description: stopped.append(lock),
     )
-    monkeypatch.setitem(task_locks, "pat-session", "pat's")
-    monkeypatch.setitem(task_locks, "sam-session", "sam's")
+    # Not the registry itself: other tests leave Sessions in it.
+    monkeypatch.setattr(
+        "app.controller.task_controller.task_locks",
+        {"pat-session": "pat's", "sam-session": "sam's"},
+    )
     with record_owner(SAM_OWNER):
         get_default_run_journal().ensure_run(
             run_id="sam-task", project_id="sam-session"
