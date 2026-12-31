@@ -46,6 +46,9 @@ _OPEN_EXISTING = 3
 _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 _FILE_ATTRIBUTE_TAG_INFO_CLASS = 9
+# WindowsApps entries such as the default python.exe are app execution
+# aliases. The python one may only open the Microsoft Store.
+_REPARSE_TAG_APPEXECLINK = 0x8000001B
 _STORAGE_PURPOSES = {
     "EIGENT_RUNTIME_DIR": "toolchains and dependencies",
     "EIGENT_CACHE_DIR": "runtime caches",
@@ -414,13 +417,28 @@ def _command_probe(
             except OSError:
                 continue
             if found:
-                return {
+                result = {
                     **result,
                     "status": "found_on_worker_path",
                     "path": str(candidate),
                     "probe_scope": "worker_path_metadata_only",
                 }
+                if _WINDOWS and _is_app_execution_alias(candidate):
+                    result["note"] = (
+                        "Windows app execution alias. It can be a Microsoft "
+                        "Store placeholder that only says the program is "
+                        "not installed; the first real run shows which."
+                    )
+                return result
     return {**result, "status": "not_found"}
+
+
+def _is_app_execution_alias(path: Path) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return getattr(info, "st_reparse_tag", 0) == _REPARSE_TAG_APPEXECLINK
 
 
 def _scoped_command_probe(

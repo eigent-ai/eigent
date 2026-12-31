@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import runpy
+import shutil
 import stat
 import tempfile
 import unittest
@@ -581,6 +582,30 @@ class WindowsPreflightTests(unittest.TestCase):
             ],
         )
 
+    def test_store_alias_is_found_with_a_note(self):
+        alias = self.worker_bin / "python.exe"
+        alias.write_text("never run")
+        original_lstat = os.lstat
+
+        def tagged(path, *args, **kwargs):
+            info = original_lstat(path, *args, **kwargs)
+            if Path(path) == alias:
+                return SimpleNamespace(
+                    st_mode=info.st_mode,
+                    st_file_attributes=0x400,
+                    st_reparse_tag=0x8000001B,
+                )
+            return info
+
+        with patch("os.lstat", side_effect=tagged):
+            command = self.inspect(commands=["python"])["commands"][0]
+        self.assertEqual(command["status"], "found_on_worker_path")
+        self.assertEqual(command["path"], str(alias))
+        self.assertIn("Microsoft Store placeholder", command["note"])
+        self.assertNotIn(
+            "note", self.inspect(commands=["python"])["commands"][0]
+        )
+
     def test_pathext_comes_from_the_worker_with_a_safe_default(self):
         (self.worker_bin / "tool.py").write_text("never run")
         (self.worker_bin / "tool.exe").write_text("never run")
@@ -651,9 +676,16 @@ class RealWindowsPreflightTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="eigent-preflight-")
         self.addCleanup(self.temp.cleanup)
+        self.module = load_preflight_module()
+        # Cleanups run last-in first-out: remove the deep fixture through the
+        # \\?\ form first, since MAX_PATH usually still applies on Windows.
+        self.addCleanup(
+            shutil.rmtree,
+            self.module._extended_path(Path(self.temp.name)),
+            ignore_errors=True,
+        )
         self.root = Path(self.temp.name).resolve() / "Space with spaces"
         self.root.mkdir()
-        self.module = load_preflight_module()
 
     def inspect(self, **kwargs):
         return self.module.inspect_toolchain(
