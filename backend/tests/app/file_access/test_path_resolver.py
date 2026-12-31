@@ -235,6 +235,7 @@ def test_every_folder_of_the_resolver_has_an_expected_path():
     # These take other arguments and have their own tests below.
     public -= {
         "owner_key",
+        "made_space_roots",
         "skill_search_roots",
         "skill_config_path",
         "personal_skill_roots",
@@ -345,6 +346,20 @@ def test_names_are_safe_on_both_platforms():
     assert sanitize_email("first.last+tag@example.com") == "first.last+tag"
     assert task_dir_name("abc") == "task_abc"
     assert task_dir_name("task_abc") == "task_abc"
+
+
+def test_places_where_a_space_folder_can_have_been_made(tmp_path):
+    (tmp_path / ".eigent").mkdir()
+    resolver = PathResolver(home=tmp_path)
+    scope = PathScope(email="ann@example.com", user_id=42, space_id="space_a")
+    before = resolver.space_root(scope)
+    (tmp_path / "eigent").mkdir()
+
+    assert resolver.space_root(scope) != before
+    assert set(resolver.made_space_roots(scope)) == {
+        before,
+        resolver.space_root(scope),
+    }
 
 
 def test_blank_space_folder_name():

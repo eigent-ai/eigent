@@ -250,6 +250,28 @@ async def test_a_task_that_names_the_space_folder_keeps_working_in_it(
 
 
 @pytest.mark.asyncio
+async def test_a_space_from_before_the_first_task_keeps_its_folder(
+    brain, home, monkeypatch
+):
+    monkeypatch.setenv(storage.SPACE_FOLDERS_SETTING, "true")
+    request = brain.deploy("cloud_vm")
+    # A new server has only the data folder; the first Task makes ~/eigent,
+    # and from then on Eigent makes the folders of Spaces there.
+    (home / ".eigent").mkdir()
+    response = await workspace_controller.workspace_scratch(
+        _scratch_request(), request
+    )
+    (home / "eigent").mkdir()
+
+    binding = brain.resolver.ensure_space_binding(
+        EMAIL, SPACE_ID, response["workspace_root"], user_id=USER_ID
+    )
+
+    assert binding.workspace_root == response["workspace_root"]
+    assert Path(binding.workspace_root).is_relative_to(home / ".eigent")
+
+
+@pytest.mark.asyncio
 async def test_a_persons_own_computer_is_unchanged(brain, home, tmp_path):
     request = brain.deploy("local")
     chosen = tmp_path / "chosen"

@@ -34,6 +34,7 @@ from app.utils.workspace_paths import (
     get_eigent_root,
     legacy_camel_log_root,
     legacy_task_root,
+    made_space_roots,
     project_root,
     project_task_root,
     project_workdir_root,
@@ -716,11 +717,10 @@ class WorkspaceResolver:
         if not candidate.is_absolute():
             raise SpaceFolderMissingError
         resolved = candidate.resolve()
-        if (
-            not chosen
-            and resolved
-            != scratch_space_root(email, space_id, user_id).resolve()
-        ):
+        if not chosen and resolved not in {
+            made.resolve()
+            for made in made_space_roots(email, space_id, user_id)
+        }:
             # On a server a person cannot point a Space at any other folder
             # they chose: apart from the folders the person who runs the
             # Brain offers, a Space uses the one made for it.

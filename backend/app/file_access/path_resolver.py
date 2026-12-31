@@ -210,6 +210,21 @@ class PathResolver:
         space_id = sanitize_identity(scope.space_id).removeprefix("space_")
         return self.owner_files_root(scope) / f"space_{space_id or 'scratch'}"
 
+    def made_space_roots(self, scope: PathScope) -> list[Path]:
+        """Every place where ``space_root`` can have made that folder.
+
+        ``files_root`` answers ``~/.eigent`` until the first Task creates
+        ``~/eigent``, so a Space made before that is in the other place.
+        """
+
+        current = self.space_root(scope)
+        owner = self.owner_key(scope)
+        return [
+            current,
+            self.new_files_root() / owner / current.name,
+            self.app_data_root() / owner / current.name,
+        ]
+
     # ------------------------------------------------------------------
     # The Session's and the Task's folders
     # ------------------------------------------------------------------

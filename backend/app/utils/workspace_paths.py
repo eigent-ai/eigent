@@ -155,6 +155,16 @@ def scratch_space_root(
     )
 
 
+def made_space_roots(
+    email: str, space_id: str | None, user_id: str | int | None = None
+) -> list[Path]:
+    """Where Eigent can have made that folder, the current place first."""
+
+    return get_path_resolver().made_space_roots(
+        _scope(email, user_id, space_id=space_id)
+    )
+
+
 SPACE_FOLDER_IS_HOME = "space_folder_is_home"
 SPACE_FOLDER_HOLDS_APP_DATA = "space_folder_holds_app_data"
 
