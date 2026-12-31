@@ -772,6 +772,16 @@ class WebSocketConnectionPool:
 websocket_connection_pool = WebSocketConnectionPool()
 
 
+def default_browser_log_dir() -> str:
+    """Where the browser logs go when no folder is given.
+
+    CAMEL's own default is the relative folder "browser_log", which lands in
+    the backend's working folder: in the packaged Mac app that is inside the
+    signed bundle, and its signature breaks.
+    """
+    return str(Path.home() / ".eigent" / "browser_logs")
+
+
 @auto_listen_toolkit(BaseHybridBrowserToolkit)
 class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
     agent_name: str = Agents.browser_agent
@@ -828,6 +838,9 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
                 f"[HybridBrowserToolkit] Using provided user_data_dir: {user_data_dir}"
             )
 
+        if browser_log_to_file and not log_dir:
+            log_dir = default_browser_log_dir()
+
         logger.debug(
             f"[HybridBrowserToolkit] Calling super().__init__ with session_id: {session_id}"
         )
@@ -838,6 +851,7 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
             cache_dir=cache_dir,
             enabled_tools=enabled_tools,
             browser_log_to_file=browser_log_to_file,
+            log_dir=log_dir,
             session_id=session_id,
             default_start_url=default_start_url,
             default_timeout=default_timeout,

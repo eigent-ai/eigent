@@ -38,6 +38,7 @@ import {
   findNodejsWheelBinPath,
   findNodejsWheelNpmPath,
   getBackendPath,
+  getBackendWorkingDir,
   getBinaryPath,
   getBundledGitPath,
   getCachePath,
@@ -415,13 +416,30 @@ export async function startBackend(
   // Packaged: always direct. Dev: use direct when venv exists, else uv run for first-time sync.
   const venvExists = fs.existsSync(path.join(venvPath, 'pyvenv.cfg'));
   const useDirectPython = app.isPackaged || venvExists;
+  // Outside the signed bundle when packaged. -P keeps that folder off
+  // sys.path, and --app-dir puts the backend's own code there instead.
+  const backendWorkingDir = getBackendWorkingDir();
+  const directPythonArgs = [
+    '-P',
+    '-m',
+    'uvicorn',
+    'main:api',
+    '--app-dir',
+    backendPath,
+    '--port',
+    port.toString(),
+    '--loop',
+    'asyncio',
+  ];
 
   return new Promise(async (resolve, reject) => {
     const spawnCmd = useDirectPython
-      ? `${pythonPath} -m uvicorn main:api --port ${port} --loop asyncio`
+      ? `${pythonPath} ${directPythonArgs.join(' ')}`
       : `${uv_path} run python -m uvicorn main:api --port ${port} --loop asyncio`;
     log.info(`Spawning backend process: ${spawnCmd}`);
-    log.info(`Backend working directory: ${backendPath}`);
+    log.info(
+      `Backend working directory: ${useDirectPython ? backendWorkingDir : backendPath}`
+    );
 
     try {
       const pythonTestCmd = useDirectPython
@@ -545,24 +563,12 @@ export async function startBackend(
       return;
     }
     const node_process = useDirectPython
-      ? spawn(
-          pythonPath,
-          [
-            '-m',
-            'uvicorn',
-            'main:api',
-            '--port',
-            port.toString(),
-            '--loop',
-            'asyncio',
-          ],
-          {
-            cwd: backendPath,
-            env: backendEnv,
-            detached: process.platform !== 'win32',
-            stdio: ['ignore', 'ignore', 'pipe'],
-          }
-        )
+      ? spawn(pythonPath, directPythonArgs, {
+          cwd: backendWorkingDir,
+          env: backendEnv,
+          detached: process.platform !== 'win32',
+          stdio: ['ignore', 'ignore', 'pipe'],
+        })
       : spawn(
           uv_path,
           [

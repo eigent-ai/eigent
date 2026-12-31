@@ -592,6 +592,24 @@ export function getUvSyncProjectPath(): string {
   return projectPath;
 }
 
+/**
+ * The working folder of the backend process.
+ *
+ * Anything the backend or a library writes to a relative path lands in its
+ * working folder. In a packaged app the backend folder is inside the signed
+ * bundle, where a new file breaks the macOS signature (the browser logs did),
+ * so the backend runs in a folder under ~/.eigent instead and finds its code
+ * with uvicorn's --app-dir. In a source checkout it stays the backend folder.
+ */
+export function getBackendWorkingDir(): string {
+  const backendPath = getBackendPath();
+  if (!app.isPackaged) return backendPath;
+
+  const workingDir = path.join(os.homedir(), '.eigent', 'backend_cwd');
+  fs.mkdirSync(workingDir, { recursive: true });
+  return workingDir;
+}
+
 let _optionalDepsSyncStarted = false;
 
 /** Background uv sync to install deps excluded from bundle (yt_dlp, etc). Does not block startup. */

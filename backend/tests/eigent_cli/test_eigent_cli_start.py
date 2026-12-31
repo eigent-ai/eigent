@@ -807,3 +807,41 @@ def test_spawn_marks_the_eigent_it_starts_as_cli_only(monkeypatch, tmp_path):
         not {"PYTHONHOME", "PYTHONPATH", "EIGENT_CLI_TOKEN"}
         & launched["env"].keys()
     )
+
+
+def _spawn_from(monkeypatch, backend: Path) -> dict[str, Any]:
+    launched: dict[str, Any] = {}
+
+    def popen(argv, **options):
+        launched.update(options, argv=argv)
+        return _Process()
+
+    monkeypatch.setattr(background, "backend_dir", lambda: backend)
+    monkeypatch.setattr(background.subprocess, "Popen", popen)
+    background.spawn(5151)
+    return launched
+
+
+def test_an_installed_brain_runs_outside_the_app(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    backend = tmp_path / "Eigent.app" / "Contents" / "Resources" / "backend"
+    backend.mkdir(parents=True)
+
+    launched = _spawn_from(monkeypatch, backend)
+
+    working = tmp_path / "home" / ".eigent" / "backend_cwd"
+    assert launched["cwd"] == str(working)
+    assert working.is_dir()
+    assert launched["argv"][-1] == str(backend / "main.py")
+
+
+def test_a_source_checkout_keeps_its_backend_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    (tmp_path / "vite.config.ts").write_text("")
+    backend = tmp_path / "backend"
+    backend.mkdir()
+
+    launched = _spawn_from(monkeypatch, backend)
+
+    assert launched["cwd"] == str(backend)
+    assert not (tmp_path / "home" / ".eigent" / "backend_cwd").exists()
