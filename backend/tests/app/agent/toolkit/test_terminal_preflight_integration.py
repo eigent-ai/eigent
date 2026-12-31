@@ -271,7 +271,7 @@ def test_space_path_operands_read_the_agent_checkout(
     frames = checkout / "output" / "frames"
     frames.mkdir(parents=True)
     (frames / "frame_0001.png").write_bytes(b"fixture")
-    tool = checkout / "tools" / "render"
+    tool = checkout / "tools" / "render.cmd"
     tool.parent.mkdir()
     tool.write_text("fixture, never executed")
     tool.chmod(0o755)
@@ -281,7 +281,7 @@ def test_space_path_operands_read_the_agent_checkout(
     with run_context_scope(context):
         result = json.loads(
             _preflight(toolkit).func(
-                commands=[str(space / "tools" / "render"), "blender"],
+                commands=[str(space / "tools" / "render.cmd"), "blender"],
                 directory=str(space / "output" / "frames"),
                 filename_pattern="frame_%04d.png",
                 end_number=1,
