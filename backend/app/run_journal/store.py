@@ -2603,6 +2603,14 @@ PRAGMA foreign_keys = ON;
 """
 
 
+def _parse_memory_sync_timestamp(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        raise ValueError("Cloud Memory timestamp is invalid")
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
 def _sql_run_terminal_cause(event_type: str, payload_json: str) -> str | None:
     # A malformed historical payload leaves the cause unknown rather than
     # failing the migration.
@@ -19537,6 +19545,146 @@ class SQLiteRunJournal:
         projected["source_refs"] = redacted_refs
         return projected
 
+    @staticmethod
+    def _memory_entry_sync_payload(row: sqlite3.Row) -> dict[str, Any]:
+        """Serialize one local Memory row as a sync snapshot entry."""
+
+        return {
+            "memory_id": row["memory_id"],
+            "kind": row["kind"],
+            "content": row["content"],
+            "priority": row["priority"],
+            "version": int(row["version"]),
+            "token_count": int(row["token_count"]),
+            "pinned_by_user": bool(row["pinned_by_user"]),
+            "confirmed_by_user": bool(row["confirmed_by_user"]),
+            "created_by": row["created_by"],
+            "source_trust": row["source_trust"],
+            "sensitivity": row["sensitivity"],
+            "source_refs": json.loads(row["source_refs_json"]),
+            "deleted_at": (
+                datetime.fromtimestamp(
+                    float(row["deleted_at"]), tz=UTC
+                ).isoformat()
+                if row["deleted_at"] is not None
+                else None
+            ),
+            "created_at": datetime.fromtimestamp(
+                float(row["created_at"]), tz=UTC
+            ).isoformat(),
+            "updated_at": datetime.fromtimestamp(
+                float(row["updated_at"]), tz=UTC
+            ).isoformat(),
+        }
+
+    @staticmethod
+    def _memory_cloud_entry_shape(raw: Mapping[str, Any]) -> dict[str, Any]:
+        """Return the reviewable fields of a Cloud Memory entry."""
+
+        return {
+            "kind": str(raw.get("kind") or ""),
+            "content": str(raw.get("content") or ""),
+            "priority": str(raw.get("priority") or "normal"),
+            "token_count": int(raw.get("token_count") or 0),
+            "created_by": str(raw.get("created_by") or ""),
+            "source_trust": str(raw.get("source_trust") or ""),
+            "sensitivity": str(raw.get("sensitivity") or "normal"),
+            "source_refs": list(raw.get("source_refs") or []),
+            "deleted_at": (
+                _parse_memory_sync_timestamp(raw["deleted_at"])
+                if raw.get("deleted_at") is not None
+                else None
+            ),
+        }
+
+    def _memory_entry_published_shape(
+        self, row: sqlite3.Row
+    ) -> dict[str, Any]:
+        """Return a local row as this device would publish it to Cloud.
+
+        Publishing hashes source refs and redacts content, so a Cloud copy
+        of this device's own entry never equals the local row field for
+        field. When it equals this projection, the Cloud copy holds nothing
+        the local entry lacks and there is nothing for the user to choose.
+        """
+
+        return self._memory_cloud_entry_shape(
+            self._memory_entry_cloud_projection(
+                self._memory_entry_sync_payload(row), "full_memory"
+            )
+        )
+
+    def close_redundant_memory_reconciliation_items(
+        self,
+        scope_type: str,
+        scope_id: str,
+        *,
+        account_owner_id: str,
+        now: float | None = None,
+    ) -> int:
+        """Close pending review items whose Cloud copy matches local Memory.
+
+        Earlier builds compared the local row with the Cloud copy field for
+        field, so a writer takeover asked the user to choose between this
+        device's entry and its own published copy. Those items keep the
+        local entry, which is the only possible outcome of either choice.
+        """
+
+        self._validate_memory_scope(scope_type, scope_id)
+        owner = account_owner_id.strip()
+        if not owner:
+            raise ValueError("Memory account owner is required")
+        with self._lock:
+            items = self._connection.execute(
+                """
+                SELECT item.reconciliation_id, item.cloud_entry_json,
+                       entry.*
+                FROM memory_reconciliation_items AS item
+                JOIN memory_entries AS entry
+                  ON entry.memory_id = item.memory_id
+                 AND entry.scope_type = item.scope_type
+                 AND entry.scope_id = item.scope_id
+                WHERE item.scope_type = ? AND item.scope_id = ?
+                  AND item.account_owner_id = ? AND item.status = 'pending'
+                """,
+                (scope_type, scope_id, owner),
+            ).fetchall()
+        redundant: list[tuple[str, int]] = []
+        for item in items:
+            try:
+                cloud_shape = self._memory_cloud_entry_shape(
+                    json.loads(item["cloud_entry_json"])
+                )
+            except (TypeError, ValueError):
+                continue
+            if self._memory_entry_published_shape(item) == cloud_shape:
+                redundant.append(
+                    (item["reconciliation_id"], int(item["version"]))
+                )
+        if not redundant:
+            return 0
+        timestamp = now if now is not None else time.time()
+        closed = 0
+        with self._write_transaction() as connection:
+            for reconciliation_id, version in redundant:
+                # Close only if the local entry is still the one compared.
+                updated = connection.execute(
+                    """
+                    UPDATE memory_reconciliation_items
+                    SET status = 'accepted_local', resolved_at = ?
+                    WHERE reconciliation_id = ? AND status = 'pending'
+                      AND EXISTS (
+                        SELECT 1 FROM memory_entries AS entry
+                        WHERE entry.memory_id =
+                              memory_reconciliation_items.memory_id
+                          AND entry.version = ?
+                      )
+                    """,
+                    (timestamp, reconciliation_id, version),
+                )
+                closed += int(updated.rowcount == 1)
+        return closed
+
     def list_memory_sync_snapshots(
         self, account_owner_id: str
     ) -> list[dict[str, Any]]:
@@ -19591,39 +19739,7 @@ class SQLiteRunJournal:
                         "revision": int(state["revision"]),
                         "entries": [
                             self._memory_entry_cloud_projection(
-                                {
-                                    "memory_id": row["memory_id"],
-                                    "kind": row["kind"],
-                                    "content": row["content"],
-                                    "priority": row["priority"],
-                                    "version": int(row["version"]),
-                                    "token_count": int(row["token_count"]),
-                                    "pinned_by_user": bool(
-                                        row["pinned_by_user"]
-                                    ),
-                                    "confirmed_by_user": bool(
-                                        row["confirmed_by_user"]
-                                    ),
-                                    "created_by": row["created_by"],
-                                    "source_trust": row["source_trust"],
-                                    "sensitivity": row["sensitivity"],
-                                    "source_refs": json.loads(
-                                        row["source_refs_json"]
-                                    ),
-                                    "deleted_at": (
-                                        datetime.fromtimestamp(
-                                            float(row["deleted_at"]), tz=UTC
-                                        ).isoformat()
-                                        if row["deleted_at"] is not None
-                                        else None
-                                    ),
-                                    "created_at": datetime.fromtimestamp(
-                                        float(row["created_at"]), tz=UTC
-                                    ).isoformat(),
-                                    "updated_at": datetime.fromtimestamp(
-                                        float(row["updated_at"]), tz=UTC
-                                    ).isoformat(),
-                                },
+                                self._memory_entry_sync_payload(row),
                                 sync_scope,
                             )
                             for row in entries
@@ -19657,14 +19773,7 @@ class SQLiteRunJournal:
                 "Cloud Memory baseline must contain full_memory"
             )
 
-        def parse_timestamp(value: Any) -> float:
-            if isinstance(value, (int, float)):
-                return float(value)
-            if not isinstance(value, str):
-                raise ValueError("Cloud Memory timestamp is invalid")
-            return datetime.fromisoformat(
-                value.replace("Z", "+00:00")
-            ).timestamp()
+        parse_timestamp = _parse_memory_sync_timestamp
 
         timestamp = time.time()
         owner = account_owner_id.strip()
@@ -19774,18 +19883,16 @@ class SQLiteRunJournal:
                         ),
                         "deleted_at": local_deleted,
                     }
-                    cloud_shape = {
-                        "kind": str(raw["kind"]),
-                        "content": content,
-                        "priority": str(raw.get("priority") or "normal"),
-                        "token_count": int(raw["token_count"]),
-                        "created_by": str(raw["created_by"]),
-                        "source_trust": str(raw["source_trust"]),
-                        "sensitivity": str(raw.get("sensitivity") or "normal"),
-                        "source_refs": incoming_refs,
-                        "deleted_at": incoming_deleted,
-                    }
+                    cloud_shape = self._memory_cloud_entry_shape(raw)
                     if local_shape == cloud_shape:
+                        continue
+                    if (
+                        self._memory_entry_published_shape(existing)
+                        == cloud_shape
+                    ):
+                        # The Cloud copy is this device's own entry as it
+                        # was published (hashed refs, redacted content).
+                        # Keep the local entry; there is nothing to review.
                         continue
                     reconciliation_id = (
                         "memrecon_"

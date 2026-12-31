@@ -220,6 +220,13 @@ async def list_memory_reconciliation(
     service = get_lightweight_memory_service()
     try:
         account_owner_id = await current_authenticated_account_owner_id()
+        # Items made by earlier builds for this device's own published
+        # copy hold nothing to choose between: close them before listing.
+        service.journal.close_redundant_memory_reconciliation_items(
+            scope_type,
+            scope_id,
+            account_owner_id=account_owner_id,
+        )
         items = service.journal.list_memory_reconciliation_items(
             scope_type,
             scope_id,

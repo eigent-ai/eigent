@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import threading
 
@@ -896,3 +897,187 @@ def test_writer_takeover_revalidates_cloud_memory_entry_policy(
             },
             entries=[entry],
         )
+
+
+_ROUND_TRIP_SCOPE = {
+    "capture_enabled": True,
+    "use_enabled": True,
+    "sync_scope": "full_memory",
+    "token_limit": 384,
+    "processed_through_watermark": None,
+    "watermark_kind": "journal_cursor",
+    "updated_at": "2026-12-31T00:00:00+00:00",
+}
+
+
+def _add_extracted_memory(journal, memory_id, content, *, now=None):
+    journal.apply_memory_mutation(
+        mutation_id=f"mutation-{memory_id}",
+        idempotency_key=f"request-{memory_id}",
+        operation="add",
+        scope_type="user",
+        scope_id="user-1",
+        memory_id=memory_id,
+        actor_type="extractor",
+        reason="incremental extraction",
+        content=content,
+        kind="preference",
+        token_count=12,
+        created_by="extractor",
+        source_trust="user_asserted",
+        # Auto Memory keeps the raw ids of the messages it came from.
+        source_refs=("3f1c2a9e-1111-4c5b-9a3e-7d2e0b6f9a10",),
+        now=now,
+    )
+
+
+def _published_entries(journal):
+    journal.bind_memory_scope_owner(
+        "user", "user-1", account_owner_id="account-1"
+    )
+    return journal.list_memory_sync_snapshots("account-1")[0]["entries"]
+
+
+def _merge_baseline(journal, entries):
+    return journal.merge_cloud_memory_baseline(
+        scope_type="user",
+        scope_id="user-1",
+        account_owner_id="account-1",
+        scope=_ROUND_TRIP_SCOPE,
+        entries=entries,
+    )
+
+
+def _pending_reviews(journal):
+    return journal.list_memory_reconciliation_items(
+        "user", "user-1", account_owner_id="account-1"
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Reply with the colour I pick, then wait for my answer.",
+        # Publishing redacts device-home paths, so the Cloud copy differs.
+        "Keep release notes in /Users/alice/eigent/notes.md.",
+    ],
+)
+def test_writer_takeover_does_not_review_own_published_copy(journal, content):
+    _add_extracted_memory(journal, "memory-own", content)
+    published = _published_entries(journal)
+    assert published[0]["source_refs"] != [
+        "3f1c2a9e-1111-4c5b-9a3e-7d2e0b6f9a10"
+    ]
+
+    assert _merge_baseline(journal, published) == 0
+    assert _pending_reviews(journal) == []
+    kept = journal.list_memory_entries("user", "user-1")[0]
+    assert kept.content == content
+    assert kept.source_refs == ("3f1c2a9e-1111-4c5b-9a3e-7d2e0b6f9a10",)
+
+
+def test_writer_takeover_does_not_review_own_published_tombstone(journal):
+    # Sub-microsecond time: Cloud keeps microseconds only.
+    _add_extracted_memory(
+        journal, "memory-own", "Prefer short replies.", now=1767139200.1234567
+    )
+    journal.apply_memory_mutation(
+        mutation_id="mutation-remove-own",
+        idempotency_key="request-remove-own",
+        operation="remove",
+        scope_type="user",
+        scope_id="user-1",
+        memory_id="memory-own",
+        actor_type="user",
+        reason="Archive it",
+        expected_version=1,
+        now=1767139260.7654321,
+    )
+
+    assert _merge_baseline(journal, _published_entries(journal)) == 0
+    assert _pending_reviews(journal) == []
+
+
+def test_writer_takeover_still_reviews_a_real_cloud_edit(journal):
+    _add_extracted_memory(journal, "memory-own", "Prefer short replies.")
+    edited = dict(_published_entries(journal)[0])
+    edited["content"] = "Prefer detailed replies."
+    edited["content_digest"] = hashlib.sha256(
+        edited["content"].encode()
+    ).hexdigest()
+
+    assert _merge_baseline(journal, [edited]) == 1
+    [review] = _pending_reviews(journal)
+    assert review.local_entry["content"] == "Prefer short replies."
+    assert review.cloud_entry["content"] == "Prefer detailed replies."
+
+
+def test_close_redundant_reviews_keeps_local_and_real_conflicts(journal):
+    _add_extracted_memory(journal, "memory-same", "Prefer short replies.")
+    _add_extracted_memory(journal, "memory-edited", "Use metric units.")
+    published = {
+        entry["memory_id"]: entry for entry in _published_entries(journal)
+    }
+    edited = dict(published["memory-edited"])
+    edited["content"] = "Use imperial units."
+    rows = {
+        row["memory_id"]: row
+        for row in journal._connection.execute(
+            "SELECT * FROM memory_entries"
+        ).fetchall()
+    }
+    # Review items as earlier builds stored them: the raw local row against
+    # the Cloud copy, including one for this device's own published copy.
+    with journal._write_transaction() as connection:
+        for memory_id, cloud in (
+            ("memory-same", published["memory-same"]),
+            ("memory-edited", edited),
+        ):
+            row = rows[memory_id]
+            connection.execute(
+                """
+                INSERT INTO memory_reconciliation_items(
+                    reconciliation_id, account_owner_id, scope_type,
+                    scope_id, memory_id, local_entry_json,
+                    cloud_entry_json, status, created_at
+                ) VALUES (?, 'account-1', 'user', 'user-1', ?, ?, ?,
+                          'pending', 1)
+                """,
+                (
+                    f"memrecon_{memory_id}",
+                    memory_id,
+                    json.dumps(
+                        {
+                            "kind": row["kind"],
+                            "content": row["content"],
+                            "priority": row["priority"],
+                            "token_count": row["token_count"],
+                            "created_by": row["created_by"],
+                            "source_trust": row["source_trust"],
+                            "sensitivity": row["sensitivity"],
+                            "source_refs": json.loads(row["source_refs_json"]),
+                            "deleted_at": None,
+                        }
+                    ),
+                    json.dumps(cloud),
+                ),
+            )
+
+    closed = journal.close_redundant_memory_reconciliation_items(
+        "user", "user-1", account_owner_id="account-1"
+    )
+
+    assert closed == 1
+    assert [item.memory_id for item in _pending_reviews(journal)] == [
+        "memory-edited"
+    ]
+    [kept] = journal.list_memory_reconciliation_items(
+        "user", "user-1", account_owner_id="account-1", status="accepted_local"
+    )
+    assert kept.memory_id == "memory-same"
+    assert (
+        journal.close_redundant_memory_reconciliation_items(
+            "user", "user-1", account_owner_id="account-1"
+        )
+        == 0
+    )
