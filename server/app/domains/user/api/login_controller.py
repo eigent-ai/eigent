@@ -53,6 +53,8 @@ async def auto_login(db_session: Session = Depends(session)) -> LoginResponse:
     """Auto login for fully local mode. Returns most recently active user or creates default."""
     user = User.by(
         User.status == Status.Normal,
+        # A deleted account's token is refused, so it is not signed in either.
+        User.no_delete(),
         order_by=User.updated_at.desc(),
         limit=1,
         s=db_session,

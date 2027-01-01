@@ -16,12 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import ipaddress
 import json
 import os
 import secrets
 from datetime import datetime, timedelta
-from functools import lru_cache
 from typing import Any
 
 import redis
@@ -75,8 +73,16 @@ from app.model.remote_control import (
 from app.model.space.apply import SpaceOverlayListResponse
 from app.model.user.user import User
 from app.shared.auth import auth_must
+from app.shared.auth.account_state import ACCOUNT_UNAVAILABLE, user_can_authenticate
 from app.shared.auth.token_blacklist import BLACKLIST_PUBSUB_PREFIX, is_blacklisted
 from app.shared.auth.user_auth import V1UserAuth, _get_jti
+from app.shared.middleware.client_address import (
+    MAX_ADDRESS_LENGTH,
+    address_behind_proxies,
+    is_trusted_proxy_host as _is_trusted_proxy_host,
+    trusted_proxy_count,
+    trusted_proxy_entries as _trusted_proxy_entries,
+)
 from app.shared.middleware.origins import (
     configured_remote_origins,
     csv_values,
@@ -130,7 +136,6 @@ COMMAND_MINUTE_RATE_WINDOW_SECONDS = _env_int("REMOTE_CONTROL_COMMAND_MINUTE_WIN
 STEPS_RATE_LIMIT = _env_int("REMOTE_CONTROL_STEPS_LIMIT", 120)
 STEPS_RATE_WINDOW_SECONDS = _env_int("REMOTE_CONTROL_STEPS_WINDOW_SECONDS", 60)
 AUDIT_HASH_HEX_PREFIX_LEN = 16
-DEFAULT_TRUSTED_PROXY_HOSTS = ("127.0.0.1", "::1", "localhost")
 RATE_LIMIT_HIT_LUA = """
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -172,34 +177,6 @@ def _remote_link_token(query_token: str | None, header_token: str | None) -> str
     return query_token
 
 
-@lru_cache(maxsize=1)
-def _trusted_proxy_entries() -> tuple[Any, ...]:
-    explicit = csv_values(os.getenv("REMOTE_CONTROL_TRUSTED_PROXY_HOSTS"))
-    values = explicit or list(DEFAULT_TRUSTED_PROXY_HOSTS)
-    entries: list[Any] = []
-    for value in values:
-        try:
-            entries.append(ipaddress.ip_network(value, strict=False))
-        except ValueError:
-            entries.append(value)
-    return tuple(entries)
-
-
-def _matches_trusted_proxy(host: str | None, trusted: Any) -> bool:
-    if not host:
-        return False
-    if isinstance(trusted, str):
-        return host == trusted
-    try:
-        return ipaddress.ip_address(host) in trusted
-    except ValueError:
-        return False
-
-
-def _is_trusted_proxy_host(host: str | None) -> bool:
-    return any(_matches_trusted_proxy(host, trusted) for trusted in _trusted_proxy_entries())
-
-
 def _trusted_proxy_hosts() -> list[str]:
     hosts: list[str] = []
     for entry in _trusted_proxy_entries():
@@ -210,21 +187,25 @@ def _trusted_proxy_hosts() -> list[str]:
     return hosts
 
 
-def _first_forwarded_for(value: str | None) -> str | None:
-    if not value:
-        return None
-    return next((part.strip() for part in value.split(",") if part.strip()), None)
+def _forwarded_for_lines(headers: Any) -> list[str]:
+    """Each X-Forwarded-For header line, in the order received."""
+    getlist = getattr(headers, "getlist", None)
+    if callable(getlist):
+        return list(getlist("x-forwarded-for"))
+    value = headers.get("x-forwarded-for")
+    return [value] if value else []
 
 
 def _client_host_from_headers(headers: Any, peer_host: str | None) -> str:
-    if _is_trusted_proxy_host(peer_host):
-        forwarded_host = _first_forwarded_for(headers.get("x-forwarded-for"))
-        if forwarded_host:
-            return forwarded_host
-        real_ip = (headers.get("x-real-ip") or "").strip()
-        if real_ip:
-            return real_ip
-    return peer_host or "unknown"
+    """The address rate limits and the audit hash attribute a remote-control caller to."""
+    forwarded = _forwarded_for_lines(headers)
+    if not any(part.strip() for value in forwarded for part in value.split(",")):
+        # A proxy of this deployment that sends X-Real-IP and no X-Forwarded-For.
+        if _is_trusted_proxy_host(peer_host) or trusted_proxy_count() > 0:
+            real_ip = (headers.get("x-real-ip") or "").strip()
+            if real_ip:
+                return real_ip[:MAX_ADDRESS_LENGTH]
+    return address_behind_proxies(forwarded, peer_host)
 
 
 def _request_client_host(request: Request) -> str:
@@ -381,6 +362,8 @@ async def _auth_token_with_jti(
     user = db.get(User, auth.id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if not user_can_authenticate(user):
+        raise HTTPException(status_code=401, detail=ACCOUNT_UNAVAILABLE)
     auth._user = user
     return auth, jti
 

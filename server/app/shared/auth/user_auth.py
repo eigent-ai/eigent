@@ -33,6 +33,7 @@ from app.core.environment import env, env_not_empty
 from app.model.mcp.proxy import ApiKey
 from app.model.user.key import Key
 from app.model.user.user import User
+from app.shared.auth.account_state import ACCOUNT_UNAVAILABLE, user_can_authenticate
 from app.shared.auth.token_blacklist import is_blacklisted
 from app.shared.exception import NoPermissionException, TokenException
 
@@ -206,7 +207,7 @@ async def auth_must(
     token: str | None = Depends(oauth2_scheme),
     db_session: Session = Depends(session),
 ) -> V1UserAuth:
-    """Require valid user token. Raises TokenException if invalid or blacklisted."""
+    """Require a valid user token and an account that is still in use."""
     if not token:
         raise TokenException(code.token_need, _message("Token required"))
     model = V1UserAuth.decode_token(token)
@@ -216,6 +217,9 @@ async def auth_must(
     user = db_session.get(User, model.id)
     if not user:
         raise TokenException(code.token_invalid, _message("User not found"))
+    if not user_can_authenticate(user):
+        # The same code as an unknown user: the app then ends the sign-in instead of retrying.
+        raise TokenException(code.token_invalid, _message(ACCOUNT_UNAVAILABLE))
     model._user = user
     return model
 
