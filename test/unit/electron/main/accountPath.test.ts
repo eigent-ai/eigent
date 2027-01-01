@@ -37,6 +37,7 @@ import {
 import {
   getEmailFolderPath,
   getEnvPath,
+  userEnvFilePath,
 } from '../../../../electron/main/utils/envUtil';
 
 let homeDir: string;
@@ -129,6 +130,9 @@ describe('account folder names', () => {
 describe('registerAccountFolder', () => {
   it('fresh install: uses user_<id> with nothing to copy', () => {
     expect(getEnvPath('new@example.com')).toBe(path.join(eigent, '.env.new'));
+    expect(userEnvFilePath('new@example.com')).toBe(
+      path.join(eigent, '.env.new')
+    );
 
     const result = registerAccountFolder('new@example.com', 5);
 
@@ -136,6 +140,9 @@ describe('registerAccountFolder', () => {
     expect(result.migration?.status).toBe('nothing-to-migrate');
     expect(has(`user_5/${MIGRATION_MARKER_FILE}`)).toBe(true);
     expect(getEnvPath('new@example.com')).toBe(
+      path.join(eigent, '.env.user_5')
+    );
+    expect(userEnvFilePath('new@example.com')).toBe(
       path.join(eigent, '.env.user_5')
     );
     expect(getEmailFolderPath('new@example.com').MCP_REMOTE_CONFIG_DIR).toBe(
@@ -168,6 +175,9 @@ describe('registerAccountFolder', () => {
     expect(has('alice/codex-auth.json')).toBe(true);
     // Every reader now uses the new place.
     expect(getEnvPath('alice@personal.com')).toBe(
+      path.join(eigent, '.env.user_1')
+    );
+    expect(userEnvFilePath('alice@personal.com')).toBe(
       path.join(eigent, '.env.user_1')
     );
     expect(getCodexAuthDir('Alice@Personal.com ')).toBe(
