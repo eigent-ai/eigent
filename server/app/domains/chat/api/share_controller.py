@@ -22,24 +22,20 @@ from sqlmodel import Session, select
 from starlette.responses import StreamingResponse
 
 from app.core.database import session
-from app.model.chat.chat_share import ChatHistoryShareOut, ChatShare, ChatShareIn
+from app.model.chat.chat_share import ChatHistoryShareOut, ChatShare, ChatShareIn, shared_task_id
 from app.model.chat.chat_step import ChatStep
 from app.model.chat.chat_history import ChatHistory
 
 from app.shared.auth import auth_must
 from app.domains.chat.service import ChatService
 from app.domains.chat.schema import TaskOwnershipCheckReq
-from itsdangerous import BadTimeSignature, SignatureExpired
 
 router = APIRouter(prefix="/chat", tags=["V1 Chat Share"])
 
 
 @router.get("/share/info/{token}", name="Get shared chat info", response_model=ChatHistoryShareOut)
 def get_share_info(token: str, db_session: Session = Depends(session)):
-    try:
-        task_id = ChatShare.verify_token(token, False)
-    except (SignatureExpired, BadTimeSignature):
-        raise HTTPException(status_code=400, detail="Share link is invalid or has expired.")
+    task_id = shared_task_id(token)
     stmt = select(ChatHistory).where(ChatHistory.task_id == task_id)
     history = db_session.exec(stmt).one_or_none()
     if not history:
@@ -51,12 +47,7 @@ def get_share_info(token: str, db_session: Session = Depends(session)):
 async def share_playback(token: str, db_session: Session = Depends(session), delay_time: float = 0):
     if delay_time > 5:
         delay_time = 5
-    try:
-        task_id = ChatShare.verify_token(token, False)
-    except SignatureExpired:
-        raise HTTPException(status_code=400, detail="Share link has expired.")
-    except BadTimeSignature:
-        raise HTTPException(status_code=400, detail="Share link is invalid.")
+    task_id = shared_task_id(token)
 
     async def event_generator():
         stmt = select(ChatStep).where(ChatStep.task_id == task_id).order_by(ChatStep.id)
@@ -80,7 +71,7 @@ async def share_playback(token: str, db_session: Session = Depends(session), del
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-@router.post("/share", name="Generate sharable link for a task(1 day expiration)")
+@router.post("/share", name="Generate sharable link for a task")
 def create_share_link(
     data: ChatShareIn,
     db_session: Session = Depends(session),
