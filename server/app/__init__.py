@@ -35,10 +35,10 @@ async def lifespan(app: FastAPI):
     redis_connection = aioredis.from_url(redis_url, encoding="utf-8", decode_responses=True)
     # Limits count per client address. That address is read past this deployment's
     # own reverse proxies only, and not from the first X-Forwarded-For entry.
-    from app.shared.middleware.client_address import rate_limit_identifier, trusted_proxy_count
+    from app.shared.middleware.client_address import rate_limit_identifier
 
     await FastAPILimiter.init(redis_connection, identifier=rate_limit_identifier)
-    logger.info("FastAPI Limiter initialized with Redis; trusted proxy count: %s", trusted_proxy_count())
+    logger.info("FastAPI Limiter initialized with Redis")
 
     yield
     
