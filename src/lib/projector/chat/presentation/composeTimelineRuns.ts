@@ -27,6 +27,12 @@ import type {
 } from '../types';
 import { actionKindForActivities } from './actionKind';
 import { compareTimelineNodes, sortTimelineNodes } from './chronology';
+import { isPlannerStreamNode, plannerStreamText } from './plannerStream';
+import {
+  isTerminalLine,
+  startsTerminalSession,
+  terminalTranscript,
+} from './terminalTranscript';
 import type {
   TimelineRunSummary,
   TimelineRunTimestamps,
@@ -166,16 +172,47 @@ function appendActivityStreamFragment(
   return `${left} ${right}`;
 }
 
+/** The commands one agent Task started, for terminal lines without a call ID. */
+interface TerminalLineScope {
+  /** Started calls whose transcript has not begun, oldest first. */
+  waiting: string[];
+  /** The call or standalone row that owns the lines arriving now. */
+  current?: string;
+}
+
 /**
  * Legacy toolkit receipts predate call IDs. Pair their start/terminal frames
  * FIFO within an explicit toolkit/method identity. Canonical events never use
  * this compatibility lane and therefore remain fail-closed without an ID.
+ *
+ * Terminal lines name their call since `command_echo` exists. Older ones only
+ * name the Task, so each transcript goes to the oldest command still waiting
+ * for one, and lines with no command in sight share one row.
  */
 function invocationIdsByNode(
   nodes: readonly ChatProjectionNode[]
 ): Map<string, string> {
   const ids = new Map<string, string>();
   const openLegacyCalls = new Map<string, string[]>();
+  const terminalLineScopes = new Map<string, TerminalLineScope>();
+  const terminalLineScope = (node: ChatActivityNode): TerminalLineScope => {
+    const key = JSON.stringify([node.runId, node.taskId]);
+    let scope = terminalLineScopes.get(key);
+    if (!scope) {
+      scope = { waiting: [] };
+      terminalLineScopes.set(key, scope);
+    }
+    return scope;
+  };
+  const trackShellCall = (node: ChatActivityNode, invocationId: string) => {
+    if (normalizeLegacyIdentity(node.methodName) !== 'shellexec') return;
+    const { waiting } = terminalLineScope(node);
+    if (node.legacyStep === 'activate_toolkit') waiting.push(invocationId);
+    else if (node.legacyStep === 'deactivate_toolkit') {
+      const index = waiting.indexOf(invocationId);
+      if (index >= 0) waiting.splice(index, 1);
+    }
+  };
 
   for (const node of nodes) {
     if (
@@ -185,7 +222,17 @@ function invocationIdsByNode(
       continue;
     }
     if (node.toolCallId) {
-      ids.set(node.id, explicitInvocationId(node));
+      const invocationId = explicitInvocationId(node);
+      ids.set(node.id, invocationId);
+      trackShellCall(node, invocationId);
+      continue;
+    }
+    if (isTerminalLine(node)) {
+      const scope = terminalLineScope(node);
+      if (!scope.current || startsTerminalSession(node)) {
+        scope.current = scope.waiting.shift() ?? explicitInvocationId(node);
+      }
+      ids.set(node.id, scope.current);
       continue;
     }
 
@@ -200,6 +247,7 @@ function invocationIdsByNode(
       if (open) open.push(invocationId);
       else openLegacyCalls.set(identity, [invocationId]);
       ids.set(node.id, invocationId);
+      trackShellCall(node, invocationId);
       continue;
     }
 
@@ -207,6 +255,7 @@ function invocationIdsByNode(
     const invocationId = open?.shift();
     if (open?.length === 0) openLegacyCalls.delete(identity);
     ids.set(node.id, invocationId || explicitInvocationId(node));
+    if (invocationId) trackShellCall(node, invocationId);
   }
 
   return ids;
@@ -218,8 +267,13 @@ function invocationIdsByNode(
  * in this layer.
  */
 function composeToolInvocation(
-  nodes: readonly ChatActivityNode[]
+  invocationNodes: readonly ChatActivityNode[]
 ): TimelineToolInvocation {
+  // Terminal lines are what a command printed, not steps of its lifecycle.
+  const lines = invocationNodes.filter(isTerminalLine);
+  const lifecycle = invocationNodes.filter((node) => !isTerminalLine(node));
+  const nodes = lifecycle.length > 0 ? lifecycle : lines;
+  const transcript = lines.length > 0 ? terminalTranscript(lines) : null;
   const first = nodes[0]!;
   // Canonical events and legacy SSE receipts can coexist during the migration.
   // When they share a call id, use the canonical display-safe projection for
@@ -245,8 +299,30 @@ function composeToolInvocation(
           semanticNodes.filter(isTerminalActivity).map((node) => node.detail)
         )
       : undefined;
-  const input = explicitInput || fallbackInput;
-  const output = explicitOutput || fallbackOutput;
+  let input = explicitInput || fallbackInput;
+  let output = explicitOutput || fallbackOutput;
+  // Older records keep the request as one flattened, shortened line, and lines
+  // without a call have no request at all. A redacted request stays redacted.
+  const command = transcript?.command;
+  if (
+    command &&
+    (!input || (command.includes('\n') && !/\n|\[REDACTED\]/.test(input)))
+  ) {
+    input = `Command: ${command}`;
+  }
+  if (transcript && (transcript.output || lifecycle.length === 0)) {
+    // What the command printed says more than "Returned text (13 characters)",
+    // but a failure still has to say why. The toolkit cleans each line before
+    // it sends it, for this timeline and for the terminal panel alike.
+    const failure =
+      semanticLast.status === 'failed' || semanticLast.status === 'timed_out'
+        ? output
+        : undefined;
+    output =
+      transcript.output && failure
+        ? `${transcript.output.trimEnd()}\n${failure}`
+        : transcript.output;
+  }
   const remainingDetail = lastText(
     semanticNodes
       .map((node) => node.detail)
@@ -446,7 +522,24 @@ function composeTraceRows(
       invocation,
     });
   }
-  return rows;
+  return rows.flatMap(withoutPlannerEnvelope);
+}
+
+/**
+ * Tags can span two stream fragments, so they come off the composed row. A row
+ * that holds nothing else has nothing to show.
+ */
+function withoutPlannerEnvelope(row: TimelineTraceRow): TimelineTraceRow[] {
+  if (
+    row.kind !== 'node' ||
+    row.node.kind !== 'activity' ||
+    !isPlannerStreamNode(row.node)
+  ) {
+    return [row];
+  }
+  const title = plannerStreamText(row.node.title);
+  if (title === row.node.title) return [row];
+  return title ? [{ ...row, node: { ...row.node, title } }] : [];
 }
 
 function latestRunStatus(

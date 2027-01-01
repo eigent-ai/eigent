@@ -68,6 +68,7 @@ import { integrationLeadingIconUrl } from '@/lib/connectorIcons';
 import {
   listToolServers,
   noteConnectorConnected,
+  removeConnectorValues,
   removeToolServer,
   saveToolServer,
   setToolServerEnabled,
@@ -154,6 +155,8 @@ const AddCustomConnectorPage = lazy(loadAddCustomConnectorPage);
 const preloadAddCustomConnectorPage = () => {
   void loadAddCustomConnectorPage().catch(() => undefined);
 };
+/** Folder for the Notion sign-in. The sign-in fills it in, not the user. */
+const NOTION_SIGN_IN_FOLDER = 'MCP_REMOTE_CONFIG_DIR';
 const HIDDEN_BUILT_INS = new Set([
   'RAG',
   'X(Twitter)',
@@ -208,6 +211,9 @@ function createBuiltInInstallAction(
   if (key === 'Search') return () => undefined;
   if (key === 'Notion') {
     return async () => {
+      // An earlier version asked for this folder. Text saved there would send
+      // the sign-in to a folder of that name.
+      await removeConnectorValues([NOTION_SIGN_IN_FOLDER]);
       const response = await fetchPost('/install/tool/notion');
       if (!response?.success) {
         throw new Error(
@@ -216,7 +222,7 @@ function createBuiltInInstallAction(
       }
       await upsertConfigValue(
         'Notion',
-        'MCP_REMOTE_CONFIG_DIR',
+        NOTION_SIGN_IN_FOLDER,
         response.toolkit_name || 'NotionMCPToolkit'
       );
     };
@@ -259,21 +265,28 @@ function buildBuiltInItems(response: unknown, t: TFunction): IntegrationItem[] {
       : {};
   const items = Object.entries(info)
     .filter(([key]) => !HIDDEN_BUILT_INS.has(key))
-    .map(([key, value]) => ({
-      key,
-      name: key,
-      env_vars: Array.isArray(value?.env_vars) ? value.env_vars : [],
-      toolkit: value?.toolkit,
-      desc:
-        Array.isArray(value?.env_vars) && value.env_vars.length
-          ? t('connectors.requires', { vars: value.env_vars.join(', ') })
+    .map(([key, value]) => {
+      // Notion connects through a browser sign-in, so there is nothing to
+      // type. The server's list still names the folder of that sign-in.
+      const envVars: string[] =
+        key !== 'Notion' && Array.isArray(value?.env_vars)
+          ? value.env_vars
+          : [];
+      return {
+        key,
+        name: key,
+        env_vars: envVars,
+        toolkit: value?.toolkit,
+        desc: envVars.length
+          ? t('connectors.requires', { vars: envVars.join(', ') })
           : key === 'Notion'
             ? t('connectors.notion-desc')
             : key === 'Google Calendar'
               ? t('connectors.google-calendar-desc')
               : t('connectors.generic-desc', { name: key }),
-      onInstall: createBuiltInInstallAction(key, t),
-    }));
+        onInstall: createBuiltInInstallAction(key, t),
+      };
+    });
 
   const searchItem = items.find((item) => item.key === 'Search');
   if (searchItem) {

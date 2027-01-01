@@ -16,6 +16,7 @@ import { fetchGet } from '@/api/http';
 import { AddWorker } from '@/components/AddWorker';
 import { BlockedWorkspaceOperationNotice } from '@/components/ChatBox/BlockedWorkspaceOperationCard';
 import BottomBox, { type FileAttachment } from '@/components/ChatBox/BottomBox';
+import { SpaceHomeNotice } from '@/components/SpaceHome/SpaceHomeNotice';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DsText } from '@/components/ui/ds-text';
 import { BASE_WORKFLOW_AGENTS } from '@/components/WorkFlow/baseWorkers';
@@ -44,6 +45,7 @@ import { useUsageIncidentBanner } from '@/hooks/useUsageIncidentBanner';
 import { useHost } from '@/host';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { notifyError } from '@/lib/notifyError';
+import { useSpaceHome } from '@/lib/spaceHome';
 import { isLegacySpace, isLocalWorkspaceSpace } from '@/lib/spaceLabel';
 import {
   parseSpaceModelChoice,
@@ -117,6 +119,9 @@ export default function Workspace({
   );
   // Legacy Spaces are read-only — new Projects can't be started inside them.
   const isLegacyActiveSpace = activeSpace ? isLegacySpace(activeSpace) : false;
+  // A Space on another computer shows where it is instead of a composer.
+  const isActiveSpaceElsewhere =
+    useSpaceHome(activeSpace).place === 'elsewhere';
   const setActiveWorkspaceTab = usePageTabStore((s) => s.setActiveWorkspaceTab);
   const activeWorkspaceTab = usePageTabStore((s) => s.activeWorkspaceTab);
   const workspaceChatFocusRequestId = usePageTabStore(
@@ -836,7 +841,14 @@ export default function Workspace({
                   {t(welcomeKey)}
                 </span>
               </h1>
-              {composerInput}
+              {activeSpace && isActiveSpaceElsewhere ? (
+                <SpaceHomeNotice
+                  space={activeSpace}
+                  leading={composerFooterLeading}
+                />
+              ) : (
+                composerInput
+              )}
               {isNewUser && inHome && variant === 'new-project' && (
                 <GetStartedChecklist
                   key={accountKey}
@@ -848,7 +860,7 @@ export default function Workspace({
                   }}
                 />
               )}
-              {showStarterUseCases ? (
+              {showStarterUseCases && !isActiveSpaceElsewhere ? (
                 <div className="mt-ds-32 w-full">
                   <UseCaseCards
                     onSelectPrompt={applyUseCasePrompt}

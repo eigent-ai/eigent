@@ -12,12 +12,15 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { useChatStore } from '@/store/chatStore';
+import type { AppHost } from '@/host/types';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
+import { claimSpaceHome, refreshSpaceHome } from '@/lib/spaceHomeClaims';
+import { injectHost, useChatStore } from '@/store/chatStore';
 import { useCloudModelStore } from '@/store/cloudModelStore';
 import { usePageTabStore } from '@/store/pageTabStore';
 import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { ChatTaskStatus } from '@/types/constants';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { modelCredential } from '../helpers/localModels';
 const mocks = vi.hoisted(() => ({
   auth: {} as any,
@@ -55,6 +58,10 @@ vi.mock('@/lib/modelConfigurationStore', async (importOriginal) => {
     },
   };
 });
+vi.mock('@/lib/spaceHomeClaims', () => ({
+  claimSpaceHome: vi.fn(async () => {}),
+  refreshSpaceHome: vi.fn(async () => {}),
+}));
 vi.mock('@/api/http', () => ({
   fetchGet: (url: string, ...args: unknown[]) => {
     if (url === '/executions/capabilities')
@@ -295,6 +302,62 @@ describe('Space default through the real Chat start path', () => {
     project_id: 'session-1',
     accepted: { run_id: 'accepted-run-1', selection: acceptedSelection },
     restore_pending: false,
+  });
+
+  it('starts nothing for a Space on another computer', async () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+      usedElsewhere: { 'space-1': true },
+    });
+    try {
+      await expect(start()).rejects.toThrow(
+        'This Space lives on another computer. Open Eigent there to run Tasks.'
+      );
+    } finally {
+      useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
+    }
+
+    expect(mocks.localGet).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.sse).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the Space moved while this app was open', async () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    vi.mocked(refreshSpaceHome).mockImplementationOnce(async () => {
+      useSpaceHomeStore.setState({ usedElsewhere: { 'space-1': true } });
+    });
+    try {
+      await expect(start()).rejects.toThrow(
+        'This Space lives on another computer. Open Eigent there to run Tasks.'
+      );
+    } finally {
+      useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
+    }
+
+    expect(refreshSpaceHome).toHaveBeenCalledWith('space-1');
+    expect(mocks.sse).not.toHaveBeenCalled();
+    const { tasks, activeTaskId } = chat.getState();
+    expect(tasks[activeTaskId!]).toMatchObject({
+      isPending: false,
+      status: ChatTaskStatus.FINISHED,
+    });
+  });
+
+  it('claims the Space once the Brain has taken its Task', async () => {
+    await start().catch(() => {});
+
+    expect(mocks.sse).toHaveBeenCalledOnce();
+    expect(vi.mocked(claimSpaceHome).mock.calls).toEqual([['space-1']]);
+  });
+
+  it('claims nothing when the Brain refuses the Task', async () => {
+    mocks.sse.mockRejectedValue(new Error('refused'));
+    await start().catch(() => {});
+
+    expect(claimSpaceHome).not.toHaveBeenCalled();
   });
 
   it.each(
@@ -954,6 +1017,44 @@ describe('Space default through the real Chat start path', () => {
     expect(mocks.sse).not.toHaveBeenCalled();
     expect(providerRouteCalls()).toEqual([]);
   });
+  describe('a Session that names a Codex model', () => {
+    const codexStatus = vi.fn();
+    beforeEach(() => {
+      project.metadata = {
+        modelSelection: {
+          modelType: 'codex_subscription',
+          codex_model_type: 'gpt-codex',
+        },
+      };
+      injectHost({
+        electronAPI: { codexSubscriptionStatus: codexStatus },
+      } as unknown as AppHost);
+    });
+    afterEach(() => injectHost(null));
+
+    it('says Codex is not connected instead of starting the run', async () => {
+      codexStatus.mockResolvedValue({ connected: false });
+      await expect(start()).rejects.toThrow(/Codex isn't connected/);
+      expect(codexStatus).toHaveBeenCalledWith('a@example.test');
+      expect(mocks.sse).not.toHaveBeenCalled();
+      expect(
+        chat.getState().tasks[chat.getState().activeTaskId!]
+      ).toMatchObject({ isPending: false, status: ChatTaskStatus.FINISHED });
+    });
+
+    it.each([
+      ['Codex is connected', async () => ({ connected: true })],
+      ['the status is unknown', () => Promise.reject(new Error('no answer'))],
+    ])('starts the run when %s', async (_case, answer) => {
+      codexStatus.mockImplementation(answer);
+      await start();
+      expect(request()).toMatchObject({
+        model_type: 'gpt-codex',
+        auth_source: 'codex_subscription',
+      });
+    });
+  });
+
   it('stops a pinned Session when its saved configuration cannot be loaded', async () => {
     mocks.savedModels.error = new Error('unreadable');
     pinConfiguration(42);

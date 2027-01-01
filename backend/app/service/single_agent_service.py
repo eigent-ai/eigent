@@ -52,6 +52,7 @@ from app.service.task import (
     delete_task_lock,
     notice_event_payload,
     set_current_task_id,
+    terminal_event_payload,
     write_file_event_payload,
 )
 from app.utils.agent_memory import (
@@ -89,6 +90,19 @@ def _is_retryable_turn_error(error: Exception) -> bool:
         "connection error",
         "request timed out",
     }
+
+
+def turn_error_payload(error: Exception) -> dict[str, Any]:
+    """Describe a failed turn for the ``error`` step, in every session mode."""
+
+    retryable = _is_retryable_turn_error(error)
+    if retryable:
+        reason = "model_transport_error"
+    elif isinstance(error, ResumeContextError):
+        reason = error.reason
+    else:
+        reason = None
+    return {"message": str(error), "retryable": retryable, "reason": reason}
 
 
 async def _dispose_stale_agent_runtime(
@@ -390,13 +404,7 @@ def _action_to_sse(item: ActionData) -> str | None:
     if item.action == Action.notice:
         return sse_json("notice", notice_event_payload(item))
     if item.action == Action.terminal:
-        return sse_json(
-            "terminal",
-            {
-                "output": item.data,
-                "process_task_id": item.process_task_id,
-            },
-        )
+        return sse_json("terminal", terminal_event_payload(item))
     if item.action == Action.todo_state:
         return sse_json("todo_state", item.data)
     if item.action == Action.budget_not_enough:
@@ -756,13 +764,8 @@ async def single_agent_solve(
                     final_result = "<summary>Task paused</summary>Task paused"
                     total_tokens = 0
                 except Exception as e:
-                    retryable = _is_retryable_turn_error(e)
-                    if retryable:
-                        reason = "model_transport_error"
-                    elif isinstance(e, ResumeContextError):
-                        reason = e.reason
-                    else:
-                        reason = None
+                    error_payload = turn_error_payload(e)
+                    retryable = error_payload["retryable"]
                     logger.error(
                         "Single Agent turn failed",
                         extra={
@@ -778,14 +781,7 @@ async def single_agent_solve(
                         state="interrupted" if retryable else "failed",
                         error=str(e),
                     )
-                    yield sse_json(
-                        "error",
-                        {
-                            "message": str(e),
-                            "retryable": retryable,
-                            "reason": reason,
-                        },
-                    )
+                    yield sse_json("error", error_payload)
                     running_turn = None
                     cancel_running_summary()
                     pending_turn_result = None

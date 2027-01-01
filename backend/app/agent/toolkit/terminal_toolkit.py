@@ -132,6 +132,14 @@ _LOCAL_PROCESS_GROUP_BOOTSTRAP = (
     "import os,sys; os.setsid(); "
     'os.execv("/bin/sh", ["/bin/sh", "-c", sys.argv[1]])'
 )
+# What ``shlex.quote`` returns for text that needs quoting.
+_SHELL_QUOTED_WORD = r"""'[^']*'(?:"'"'[^']*')*"""
+_COMMAND_ECHO_PATTERN = re.compile(
+    r"(?:--- Starting non-blocking session at [^\n]* ---\n)?> "
+)
+# CAMEL activates the Task's venv in front of every local command, so the
+# launcher follows `. "<venv>/bin/activate" && ` in the echo.
+_VENV_ACTIVATION_PREFIX = r'\. (?:"[^"\n]*"|' + _SHELL_QUOTED_WORD + r") && "
 _LOCAL_PROCESS_GROUP_GRACE_SECONDS = 0.35
 _WORKSPACE_LEASE_RETRY_INTERVAL_SECONDS = 0.1
 _WORKSPACE_LEASE_WAIT_MAX_SECONDS = 5.0
@@ -240,6 +248,110 @@ def _write_base_packages_link(
         encoding="ascii",
     ) as f:
         f.write(_base_packages_pth(base_site_packages))
+
+
+# The line of each activation script that names its venv, and what a Task venv
+# puts there. activate.bat looks up its own folder, so the path needs no
+# quoting for a batch file; plain sh cannot do that. activate.ps1 already looks
+# up its own folder, and deactivate.bat names no venv.
+_VENV_NAME_LINES = {
+    "activate": (r"^VIRTUAL_ENV=.*$", "VIRTUAL_ENV={venv}"),
+    "activate.csh": (r"^setenv VIRTUAL_ENV .*$", "setenv VIRTUAL_ENV {venv}"),
+    "activate.fish": (
+        r"^set -gx VIRTUAL_ENV .*$",
+        "set -gx VIRTUAL_ENV {venv}",
+    ),
+    "activate.bat": (
+        r'^.*set "VIRTUAL_ENV=.*$',
+        '@for %%i in ("%~dp0..") do @set "VIRTUAL_ENV=%%~fi"',
+    ),
+}
+
+
+def _write_if_changed(path: str, content: str) -> None:
+    """Replace a script as a whole: a shell may be reading a kept one."""
+
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == content:
+                return
+    except (FileNotFoundError, UnicodeError):
+        pass
+    staged = f"{path}.{uuid.uuid4().hex}"
+    try:
+        with open(staged, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.replace(staged, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(staged)
+        raise
+
+
+def _write_activation_scripts(
+    source_venv: str, target_venv: str, *, windows: bool
+) -> None:
+    """Copy the base's activation scripts and make them name the Task venv.
+
+    The terminal_base in a release was made on a build machine, and its scripts
+    still name the folder it had there. Copied as they are, they put a missing
+    folder on PATH, and ``python`` is silently the computer's own Python. So
+    the line is replaced whatever it holds, and a script without it is an
+    error.
+    """
+
+    bin_dir = "Scripts" if windows else "bin"
+    scripts = (
+        ("activate.bat", "activate.ps1", "deactivate.bat")
+        if windows
+        else ("activate", "activate.csh", "activate.fish")
+    )
+    # sh, csh and fish all read this form, also with a quote in the path.
+    quoted_venv = "'" + target_venv.replace("'", "'\\''") + "'"
+    for script in scripts:
+        source = os.path.join(source_venv, bin_dir, script)
+        if not os.path.exists(source):
+            continue
+        with open(source, encoding="utf-8") as f:
+            content = f.read()
+        if script in _VENV_NAME_LINES:
+            pattern, line = _VENV_NAME_LINES[script]
+            line = line.replace("{venv}", quoted_venv)
+            content, replaced = re.subn(
+                pattern,
+                lambda _match, line=line: line,
+                content,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            if not replaced:
+                raise RuntimeError(f"{source} does not name its venv")
+        _write_if_changed(os.path.join(target_venv, bin_dir, script), content)
+
+
+def _write_pip_launchers(target_venv: str, *, windows: bool) -> None:
+    """Make ``pip`` install for the Task venv's Python.
+
+    pip itself is one of terminal_base's packages. Without these launchers
+    ``pip`` would be the computer's own, and ``python`` would not find what it
+    installs. A pip that the Task installed itself is left alone.
+    """
+
+    for name in ("pip", "pip3"):
+        if windows:
+            path = os.path.join(target_venv, "Scripts", f"{name}.bat")
+            content = '@"%~dp0python.exe" -m pip %*\n'
+        else:
+            path = os.path.join(target_venv, "bin", name)
+            content = (
+                '#!/bin/sh\nexec "$(dirname -- "$0")/python" -m pip "$@"\n'
+            )
+        if os.path.lexists(path):
+            continue
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        if not windows:
+            os.chmod(path, 0o700)
 
 
 def _read_pyvenv_cfg(venv: str) -> dict[str, str]:
@@ -398,6 +510,33 @@ class _PathLocks:
 _VENV_SETUP_LOCKS = _PathLocks()
 
 
+def _plain_output(text: str) -> str:
+    """Convert command output to plain text, keeping lines that end in CRLF.
+
+    CAMEL's converter keeps only what follows the last carriage return of a
+    line. That is right for a progress bar, but it empties every line that a
+    Windows program writes, because those end in CRLF.
+    """
+
+    return _to_plain("\n".join(line.rstrip("\r") for line in text.split("\n")))
+
+
+def _hold_carriage_return(text: str) -> tuple[str, str]:
+    """Split output into what can be converted now and what has to wait.
+
+    One read can end between the two characters of a CRLF. Until the next
+    read shows what follows, a last line that ends in a carriage return is
+    either finished or about to be drawn over.
+    """
+
+    if not text.endswith("\r"):
+        return text, ""
+    start = text.rfind("\n") + 1
+    # Earlier redraws of the same line can no longer be shown.
+    line = text[start:].rstrip("\r").rsplit("\r", 1)[-1]
+    return text[:start], f"{line}\r"
+
+
 def _shell_command_argv(
     command: str,
     *,
@@ -432,6 +571,9 @@ def _original_isolated_local_command(command: str) -> str | None:
         argv = shlex.split(command)
     except ValueError:
         return None
+    # A background session's history keeps CAMEL's venv activation too.
+    if len(argv) > 3 and argv[0] == "." and argv[2] == "&&":
+        argv = argv[3:]
     if (
         argv[:4]
         != [
@@ -449,16 +591,18 @@ def _original_isolated_local_command(command: str) -> str | None:
 def _restore_isolated_commands_for_log(content: str) -> str:
     """Keep the process bootstrap and local Python path out of durable logs."""
 
-    restored: list[str] = []
-    for line in content.splitlines(keepends=True):
-        line_body = line.rstrip("\r\n")
-        line_ending = line[len(line_body) :]
-        if line_body.startswith("> "):
-            original = _original_isolated_local_command(line_body[2:])
-            if original is not None:
-                line_body = f"> {original}"
-        restored.append(line_body + line_ending)
-    return "".join(restored)
+    if _LOCAL_PROCESS_GROUP_BOOTSTRAP not in content:
+        return content
+    # A quoted command can span lines, so match the whole shell word instead
+    # of parsing the echo line by line.
+    bootstrap = re.escape(_isolated_local_command("").removesuffix("''"))
+    return re.sub(
+        rf"^> (?:{_VENV_ACTIVATION_PREFIX})?{bootstrap}"
+        rf"(?P<command>{_SHELL_QUOTED_WORD}|[^\s'\"]+)(?=\s|$)",
+        lambda match: "> " + shlex.split(match["command"])[0],
+        content,
+        flags=re.MULTILINE,
+    )
 
 
 @auto_listen_toolkit(BaseTerminalToolkit)
@@ -860,10 +1004,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             if timed_out:
                 return self._scrub_runtime_output(
                     "Error: Protected Bundle command exceeded the timeout "
-                    "and was terminated.\n" + _to_plain(output)
+                    "and was terminated.\n" + _plain_output(output)
                 )
             if output.strip():
-                return self._scrub_runtime_output(_to_plain(output))
+                return self._scrub_runtime_output(_plain_output(output))
             return "Command executed successfully (no output)."
         except Exception as exc:
             message = self._scrub_runtime_output(
@@ -1043,6 +1187,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 self._refresh_base_packages_link(
                     terminal_base_path, self.cloned_env_path
                 )
+                self._refresh_scripts(terminal_base_path, self.cloned_env_path)
                 self.python_executable = cloned_python
                 self._preflight_venv_selection = selection
                 self._cloned_env_ready = True
@@ -1158,24 +1303,8 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             os.path.join(target_venv, "pyvenv.cfg"),
         )
 
-        # Activation scripts name the venv; point them at the Task venv.
-        bin_dir = "Scripts" if is_windows else "bin"
-        scripts = (
-            ("activate.bat", "activate.ps1", "deactivate.bat")
-            if is_windows
-            else ("activate", "activate.csh", "activate.fish")
-        )
-        for script in scripts:
-            source = os.path.join(source_venv, bin_dir, script)
-            if os.path.exists(source):
-                with open(source, encoding="utf-8") as f:
-                    content = f.read().replace(source_venv, target_venv)
-                with open(
-                    os.path.join(target_venv, bin_dir, script),
-                    "w",
-                    encoding="utf-8",
-                ) as f:
-                    f.write(content)
+        _write_activation_scripts(source_venv, target_venv, windows=is_windows)
+        _write_pip_launchers(target_venv, windows=is_windows)
 
         if is_windows:
             target_site_packages = os.path.join(
@@ -1251,6 +1380,32 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 exc_info=True,
             )
 
+    def _refresh_scripts(self, source_venv: str, target_venv: str) -> None:
+        """Repair the scripts of a retained Task venv.
+
+        Up to 1.0.14 its activation scripts named a folder of the build
+        machine. Failure is not fatal: the venv keeps the scripts it has.
+        """
+        is_windows = platform.system() == "Windows"
+        try:
+            _write_activation_scripts(
+                source_venv, target_venv, windows=is_windows
+            )
+            site_packages = _venv_site_packages(
+                target_venv, windows=is_windows
+            )
+            # A full copy made by an older version has no pip to launch.
+            if site_packages and os.path.isfile(
+                os.path.join(site_packages, _BASE_PACKAGES_PTH)
+            ):
+                _write_pip_launchers(target_venv, windows=is_windows)
+        except (OSError, RuntimeError, UnicodeError):
+            logger.warning(
+                "Could not repair the scripts of Task venv %s",
+                target_venv,
+                exc_info=True,
+            )
+
     def _write_to_log(
         self, log_file: str, content: str, *, preserve_chunk: bool = False
     ) -> None:
@@ -1263,7 +1418,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         # ANSI controls can split one secret into fragments. Normalize first,
         # then scrub the exact runtime values before logging or SSE emission.
         content = _restore_isolated_commands_for_log(content)
-        content = self._scrub_runtime_output(_to_plain(content))
+        content = self._scrub_runtime_output(_plain_output(content))
         # CAMEL's line-oriented writer appends a newline for every call. Local
         # readers now deliver arbitrary chunks, so write the normalized chunk
         # exactly or partial writes become separate lines.
@@ -1277,7 +1432,14 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 "content_length": len(content),
             },
         )
-        self._update_terminal_output(content, log_file=log_file)
+        self._update_terminal_output(
+            content,
+            log_file=log_file,
+            # CAMEL logs a command before its output; process output itself
+            # always arrives through ``preserve_chunk``.
+            command_echo=not preserve_chunk
+            and _COMMAND_ECHO_PATTERN.match(content) is not None,
+        )
         process_id = getattr(self, "_preview_log_processes", {}).get(log_file)
         if process_id:
             terminal_processes.append(process_id, content)
@@ -1288,11 +1450,13 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         *,
         log_file: str | None = None,
         final: bool = False,
+        command_echo: bool = False,
     ):
         task_lock = get_task_lock_if_exists(self.api_task_id)
         if task_lock is None:
             return
         events = [output]
+        pending = ""
         if log_file is not None:
             if not hasattr(self, "_legacy_terminal_output_buffers"):
                 self._legacy_terminal_output_buffers = {}
@@ -1315,13 +1479,20 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                         f"{line}\n" for line in complete[:-1].split("\n")
                     ]
         process_task_id = process_task.get("")
-        for event in events:
+        checkpoint = get_current_tool_checkpoint()
+        for index, event in enumerate(events):
             _safe_put_queue(
                 task_lock,
                 ActionTerminalData(
                     action=Action.terminal,
                     process_task_id=process_task_id,
                     data=event,
+                    tool_call_id=checkpoint.tool_call_id
+                    if checkpoint is not None
+                    else None,
+                    # Output that was waiting for its line ending shares the
+                    # first event with the echo, so that event stays output.
+                    command_echo=command_echo and not (pending and index == 0),
                 ),
             )
 
@@ -1678,7 +1849,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         if session.get("error"):
             raise RuntimeError(session["error"])
         exit_code = session["process"].poll()
-        text = _to_plain("".join(output))
+        text = _plain_output("".join(output))
         if exit_code != 0:
             return f"Error: Command exited with code {exit_code}.\n{text}"
         return text
@@ -1777,16 +1948,23 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     if tail:
                         yield tail
 
+                held = ""
                 for line in chunks():
-                    self._write_to_log(
-                        session["log_file"], line, preserve_chunk=True
-                    )
+                    ready, held = _hold_carriage_return(held + line)
+                    if ready:
+                        self._write_to_log(
+                            session["log_file"], ready, preserve_chunk=True
+                        )
                     try:
                         session["output_stream"].put_nowait(line)
                     except Full:
                         pass
                     with self._output_condition:
                         self._output_condition.notify_all()
+                if held:
+                    self._write_to_log(
+                        session["log_file"], held, preserve_chunk=True
+                    )
                 process.wait()
                 self._close_local_stdin(session)
             except Exception as error:

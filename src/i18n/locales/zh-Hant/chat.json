@@ -1,4 +1,5 @@
 {
+  "codex-not-connected": "此裝置上未連線 Codex。請在「設定 > 模型」中連線，或選擇其他模型。",
   "model-key-needed": "此模型的金鑰未儲存在此裝置上。請在「設定 > 模型」中重新輸入。",
   "welcome-to-eigent": "歡迎使用 Eigent",
   "how-can-i-help-you": "今天有什麼可以幫你的嗎？",
@@ -619,6 +620,8 @@
   "notice-space-folder-home": "Eigent 無法直接在您的個人專屬資料夾中工作。",
   "notice-space-folder-app-data": "Eigent 無法在存放其自身應用程式資料的資料夾中工作。",
   "notice-space-folder-description": "請使用個人專屬資料夾內的資料夾（例如「文件」）建立空間。",
+  "notice-space-folder-missing": "Eigent 在這台電腦上找不到此空間的資料夾。",
+  "notice-space-folder-missing-description": "它可能已被移動或刪除，也可能在另一台電腦上。",
   "image-copy": "複製圖片",
   "image-copied": "已複製圖片",
   "image-copy-failed": "無法複製圖片",

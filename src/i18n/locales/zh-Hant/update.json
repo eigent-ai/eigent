@@ -1,6 +1,10 @@
 {
   "update-check-failed": "更新檢查失敗",
   "new-version-available": "新版本可用",
+  "installed-version": "已安裝版本 {{version}}",
+  "latest-version": "最新版本 {{version}}",
+  "up-to-date": "已是最新版本",
+  "checking-for-updates": "正在檢查更新…",
   "update": "更新",
   "download": "下載",
   "update-error": "更新錯誤",
@@ -11,5 +15,7 @@
   "install": "安裝",
   "downloading": "正在下載更新",
   "launch-new-version": "啓動新版本",
-  "update-failed-retry": "更新失敗——按一下重試"
+  "update-failed-retry": "更新失敗——按一下重試",
+  "installing-title": "正在更新 Eigent",
+  "installing-description": "Eigent 將關閉，並在大約一分鐘後自動重新開啟。在此之前，請不要自行開啟。"
 }

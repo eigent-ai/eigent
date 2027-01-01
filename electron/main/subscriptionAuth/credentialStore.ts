@@ -321,6 +321,11 @@ export function getCodexAccountStatus(email: string): CodexAccountStatusView {
   };
 }
 
+/** The local ids of the saved logins. */
+export function codexAccountIds(email: string): string[] {
+  return readStore(email)?.accounts.map((account) => account.id) ?? [];
+}
+
 /** Make a saved login the one runs use. False when it is not saved. */
 export function setActiveCodexAccount(
   email: string,

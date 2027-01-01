@@ -25,7 +25,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 from camel.tasks import Task
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 from typing_extensions import TypedDict
 
 from app.exception.exception import ProgramException
@@ -80,6 +80,7 @@ class Action(str, Enum):
     remove_task = "remove_task"  # user -> backend
     skip_task = "skip_task"  # user -> backend
     timeout = "timeout"  # backend -> user (task timeout error)
+    turn_failed = "turn_failed"  # background work -> task loop (internal)
 
 
 class ImprovePayload(BaseModel):
@@ -298,6 +299,22 @@ class ActionTerminalData(BaseModel):
     action: Literal[Action.terminal] = Action.terminal
     process_task_id: str
     data: str
+    tool_call_id: str | None = None
+    command_echo: bool = False
+
+
+def terminal_event_payload(item: ActionTerminalData) -> dict[str, Any]:
+    """Return one line of terminal text and the tool call it belongs to."""
+
+    payload: dict[str, Any] = {
+        "output": item.data,
+        "process_task_id": item.process_task_id,
+    }
+    if item.tool_call_id:
+        payload["tool_call_id"] = item.tool_call_id
+    if item.command_echo:
+        payload["command_echo"] = True
+    return payload
 
 
 class ActionTodoStateData(BaseModel):
@@ -325,6 +342,17 @@ class ActionTimeoutData(BaseModel):
         ],
         str | int | float,
     ]
+
+
+class ActionTurnFailedData(BaseModel):
+    """A failure of detached work, handed to the loop that owns the Run."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    action: Literal[Action.turn_failed] = Action.turn_failed
+    error: Exception
+    # The Run the work belonged to. A later Run must not inherit the failure.
+    run_id: str | None = None
 
 
 class ActionSupplementData(BaseModel):
@@ -393,6 +421,7 @@ ActionData = (
     | ActionStopData
     | ActionEndData
     | ActionTimeoutData
+    | ActionTurnFailedData
     | ActionSupplementData
     | ActionTakeControl
     | ActionNewAgent

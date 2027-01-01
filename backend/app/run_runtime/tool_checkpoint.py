@@ -77,6 +77,8 @@ _TOOL_SAFETY_ATTRIBUTE = "_eigent_tool_safety"
 _TOOL_IDEMPOTENCY_ARGUMENT_ATTRIBUTE = "_eigent_idempotency_argument"
 _MAX_CHECKPOINT_JSON_BYTES = 16_000
 _MAX_DISPLAY_TEXT_LENGTH = 600
+# The app rejects a display field above 4,000 characters.
+_MAX_DISPLAY_COMMAND_LENGTH = 3_000
 _MAX_DISPLAY_TITLE_LENGTH = 96
 _DISPLAY_URL_PATTERN = re.compile(r"https?://[^\s\"'<>]+")
 _DISPLAY_POSIX_PATH_PATTERN = re.compile(
@@ -256,6 +258,19 @@ def _sanitize_display_text(
 ) -> str:
     """Redact portable display text that may embed URLs or device paths."""
 
+    return _truncate_display(_shorten_display_paths(value), limit)
+
+
+def _sanitize_display_command(command: Any) -> str:
+    """Redact a command like other display text, but keep its line breaks."""
+
+    text = _shorten_display_paths(command).strip()
+    if len(text) <= _MAX_DISPLAY_COMMAND_LENGTH:
+        return text
+    return f"{text[: _MAX_DISPLAY_COMMAND_LENGTH - 1].rstrip()}…"
+
+
+def _shorten_display_paths(value: Any) -> str:
     text = str(value)
     text = _DISPLAY_URL_PATTERN.sub(
         lambda match: _display_path(match.group(0)), text
@@ -263,10 +278,9 @@ def _sanitize_display_text(
     text = _DISPLAY_WINDOWS_PATH_PATTERN.sub(
         lambda match: _display_path(match.group(0)), text
     )
-    text = _DISPLAY_POSIX_PATH_PATTERN.sub(
+    return _DISPLAY_POSIX_PATH_PATTERN.sub(
         lambda match: _display_path(match.group(0)), text
     )
-    return _truncate_display(text, limit)
 
 
 def _first_mapping_value(
@@ -442,7 +456,7 @@ def _tool_display_input(tool_name: str, request: dict[str, Any]) -> str | None:
 
     command = _first_mapping_value(request, ("command", "cmd"))
     if command is not None:
-        return f"Command: {_sanitize_display_text(command, 360)}"
+        return f"Command: {_sanitize_display_command(command)}"
     argv = _first_mapping_value(request, ("argv",))
     if isinstance(argv, dict):
         preview = argv.get("redacted_preview")
@@ -758,7 +772,9 @@ def prepare_tool_checkpoint(
     request = _bounded_record(arguments)
     display = build_tool_display_projection(
         tool_name=tool_name,
-        request=request,
+        # A long script is stored as a preview without its argument names, but
+        # its display text, which has its own limits, still needs them.
+        request=_redact(arguments),
         status="prepared",
     )
     steps = RunStepCoordinator(store)

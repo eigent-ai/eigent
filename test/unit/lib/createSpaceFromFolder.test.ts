@@ -76,6 +76,7 @@ import {
   createSpaceFromFolderPicker,
   getFolderSpaceErrorMessage,
 } from '@/lib/createSpaceFromFolder';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 
 const conflict = (code: string) => ({
   status: 409,
@@ -133,6 +134,23 @@ describe('createSpaceFromFolderPicker', () => {
     );
     expect(mocks.deleteSpace).not.toHaveBeenCalled();
     expect(mocks.setActiveSpace).toHaveBeenCalledWith('empty-space');
+  });
+
+  it('records this computer on the converted Space', async () => {
+    const device = { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' };
+    useSpaceHomeStore.setState({ device });
+    try {
+      await selectFolder();
+    } finally {
+      useSpaceHomeStore.setState({ device: null });
+    }
+
+    expect(mocks.updateSpace).toHaveBeenCalledWith(
+      'empty-space',
+      expect.objectContaining({
+        metadata: expect.objectContaining({ homeDevice: device }),
+      })
+    );
   });
 
   it('creates a new Space when Untitled Space already has a scratch folder', async () => {

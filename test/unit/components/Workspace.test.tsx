@@ -16,6 +16,7 @@ import Workspace from '@/components/Workspace';
 import { useWorkspaceComposerRequests } from '@/components/Workspace/composerRequests';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { notifyError, reportError } from '@/lib/notifyError';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { createSyncedProjectInSpace } from '@/lib/spaceProject';
 import { errorCopy } from '@/lib/usageErrors';
 import { getAuthStore } from '@/store/authStore';
@@ -98,6 +99,7 @@ const mocks = vi.hoisted(() => {
         sourceType: 'blank',
         rootPath: undefined as string | undefined,
         status: 'active',
+        metadata: undefined as Record<string, unknown> | undefined,
       },
     },
     projectsBySpaceId: {},
@@ -372,6 +374,27 @@ describe('Workspace', () => {
     );
     mocks.projectState.getComposerThinkingEffort.mockReturnValue('high');
     mocks.newStartTask.mockResolvedValue(undefined);
+  });
+
+  it('shows where the Space is instead of a composer on another computer', () => {
+    mocks.pageState.activeWorkspaceTab = 'new-project';
+    mocks.spaceState.spaces['space-1'].metadata = {
+      homeDevice: { id: 'desk_mac', name: 'Studio iMac', platform: 'darwin' },
+    };
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    try {
+      renderWorkspace({ variant: 'new-project' });
+
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'This Space lives on Studio iMac'
+      );
+      expect(screen.queryByLabelText('workspace-message')).toBeNull();
+    } finally {
+      mocks.spaceState.spaces['space-1'].metadata = undefined;
+      useSpaceHomeStore.setState({ device: null });
+    }
   });
 
   it('applies corrected thinking effort after a pre-delivery failure', async () => {

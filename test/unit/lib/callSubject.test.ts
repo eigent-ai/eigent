@@ -15,6 +15,7 @@
 import {
   callDescription,
   callSubject,
+  runsInlinePython,
 } from '@/lib/projector/chat/presentation';
 import { describe, expect, it } from 'vitest';
 
@@ -79,10 +80,60 @@ describe('callSubject', () => {
     ).toBeNull();
   });
 
+  it('puts a typed command with line breaks on one line', () => {
+    expect(
+      callSubject({
+        actionKind: 'command',
+        input: 'Command: cd site\n  npm test',
+      })
+    ).toBe('cd site npm test');
+  });
+
   it('keeps redacted parameter-key summaries out of collapsed row subjects', () => {
     const summary = 'Parameters: file paths';
     expect(callSubject({ actionKind: 'inspect', input: summary })).toBeNull();
     expect(callDescription({ detail: summary })).toBeNull();
+  });
+});
+
+describe('runsInlinePython', () => {
+  const inline = (command: string) =>
+    runsInlinePython({ actionKind: 'command', input: `Command: ${command}` });
+
+  it.each([
+    `python3 -c "print('hi')"`,
+    "python -u -c 'print(1)'",
+    "python3 - <<'PY'\nprint(1)\nPY",
+    'python3 <<EOF\nprint(1)\nEOF',
+    `cd "My reports" && MPLBACKEND=Agg python3.11 -c "print(1)"`,
+    `…/venv/bin/python -c "print(1)"`,
+    `"C:\\Program Files\\Python\\python.exe" -c "print(1)"`,
+    'py -3 -c "print(1)"',
+  ])('recognizes %s', (command) => {
+    expect(inline(command)).toBe(true);
+  });
+
+  it.each([
+    'python3 report.py',
+    'python3 report.py -c config.toml',
+    'python3 -m pip install pillow',
+    'python3 --version',
+    'cat > notes.py <<EOF\npython3 -c "x"\nEOF',
+    'ls -la && python3 -c "print(1)"',
+  ])('leaves %s as a command', (command) => {
+    expect(inline(command)).toBe(false);
+  });
+
+  it('reads the request formats of older records', () => {
+    expect(
+      runsInlinePython({
+        actionKind: 'command',
+        input: 'command=\'python3 -c "print(1)"\', timeout=30',
+      })
+    ).toBe(true);
+    expect(
+      runsInlinePython({ actionKind: 'search', input: 'python -c "x"' })
+    ).toBe(false);
   });
 });
 

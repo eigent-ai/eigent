@@ -136,6 +136,26 @@ def test_path_budget_evidence_survives_wrappers_and_stays_unknown(tmp_path):
         assert call.result["workspace_path_budget"]["phase"] == "post_dispatch"
 
 
+def test_long_script_keeps_its_command_as_display_text(tmp_path):
+    script = "python3 - <<'PY'\n" + "print('row')\n" * 2_000 + "PY"
+    with (
+        _running_journal(tmp_path) as journal,
+        run_context_scope(_context(tmp_path)),
+    ):
+        checkpoint = prepare_tool_checkpoint(
+            raw_tool_call_id="long",
+            tool_name="shell_exec",
+            arguments={"command": script, "api_key": "secret"},
+            journal=journal,
+        )
+
+    assert checkpoint is not None
+    assert checkpoint.request["truncated"] is True
+    assert checkpoint.display_input is not None
+    assert checkpoint.display_input.startswith(f"Command: {script[:100]}")
+    assert len(checkpoint.display_input) < 4_000
+
+
 def test_checkpoint_surrounds_tool_and_redacts_credentials(tmp_path):
     with _running_journal(tmp_path) as journal:
         with run_context_scope(_context(tmp_path)):
@@ -303,6 +323,28 @@ def test_display_projection_strips_paths_and_url_queries_from_errors():
     assert "/Users/alice" not in display.output
     assert "token=secret" not in display.output
     assert "…/secret.txt" in display.output
+
+
+def test_command_display_projection_keeps_line_breaks_within_bounds():
+    script = "python3 - <<'PY'\nfor n in range(2):\n    print(n)\n\nPY"
+
+    def display_input(command: str) -> str:
+        display = build_tool_display_projection(
+            tool_name="shell_exec",
+            request={"command": command},
+            status="prepared",
+        )
+        assert display.input is not None
+        return display.input
+
+    assert display_input(script) == f"Command: {script}"
+    assert (
+        display_input("cat <<EOF\n/Users/alice/private/notes.txt\nEOF")
+        == "Command: cat <<EOF\n…/notes.txt\nEOF"
+    )
+    long_input = display_input("x = 1\n" * 2_000)
+    assert long_input.endswith("…")
+    assert len(long_input) < 4_000
 
 
 def test_search_display_projection_exposes_only_safe_result_urls():

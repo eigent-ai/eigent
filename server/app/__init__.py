@@ -25,12 +25,21 @@ logger = logging.getLogger("server_app")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan manager for startup/shutdown events."""
+    # A share link setting that cannot be read must stop the start, not be ignored.
+    from app.model.chat.chat_share import check_share_link_settings
+
+    check_share_link_settings()
+
     # Startup: Initialize rate limiter with Redis
     redis_url = env_or_fail("redis_url")
     redis_connection = aioredis.from_url(redis_url, encoding="utf-8", decode_responses=True)
-    await FastAPILimiter.init(redis_connection)
+    # Limits count per client address. That address is read past this deployment's
+    # own reverse proxies only, and not from the first X-Forwarded-For entry.
+    from app.shared.middleware.client_address import rate_limit_identifier
+
+    await FastAPILimiter.init(redis_connection, identifier=rate_limit_identifier)
     logger.info("FastAPI Limiter initialized with Redis")
-    
+
     yield
     
     # Shutdown: Close Redis connection

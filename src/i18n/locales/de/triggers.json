@@ -435,5 +435,6 @@
   "action-pause": "Pausieren",
   "action-resume": "Fortsetzen",
   "action-run-queued": "Ausführung angefordert",
+  "action-run-queued-elsewhere": "An den Computer gesendet, auf dem dieser Space liegt. Die Ausführung startet, wenn Eigent dort geöffnet ist.",
   "action-run-failed": "Die Ausführung konnte nicht gestartet werden. Versuche es erneut."
 }

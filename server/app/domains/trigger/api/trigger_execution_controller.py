@@ -33,6 +33,7 @@ from app.model.trigger.trigger import Trigger
 from app.model.user.user import User
 from app.shared.types.trigger_types import ExecutionStatus, ExecutionType
 from app.shared.auth import auth_must
+from app.shared.auth.account_state import ACCOUNT_UNAVAILABLE, user_can_authenticate
 from app.shared.auth.user_auth import V1UserAuth
 from app.core.database import session
 from app.core.redis_utils import RedisSessionManager, get_redis_manager
@@ -237,6 +238,8 @@ async def subscribe_executions(websocket: WebSocket):
             user = ws_db_session.get(User, auth.id)
             if not user:
                 raise Exception("User not found")
+            if not user_can_authenticate(user):
+                raise Exception(ACCOUNT_UNAVAILABLE)
             auth._user = user
             user_id = auth.id
             logger.info(f"User authenticated for WebSocket {user_id} and {session_id}", extra={

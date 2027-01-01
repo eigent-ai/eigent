@@ -32,6 +32,18 @@ import { useCallback, useEffect } from 'react';
 
 export const AUTO_UPDATE_DOWNLOAD_KEY = 'eigent-update-auto-download-started';
 
+/** Time to read the update notice before Eigent closes. */
+export const UPDATE_NOTICE_MS = 4_000;
+
+/**
+ * macOS installs an update with no window of its own, so Eigent is gone for up
+ * to a minute. Windows and Linux do not need the notice: the Windows installer
+ * shows its own progress, and an AppImage is swapped and restarted directly.
+ */
+export function needsUpdateNotice(platform: string | undefined) {
+  return platform === 'darwin';
+}
+
 interface UpdateIpc {
   invoke: (channel: string, ...args: unknown[]) => Promise<unknown>;
   on: (channel: string, listener: (...args: any[]) => void) => void;
@@ -61,13 +73,19 @@ export async function startDesktopUpdateDownload(
 }
 
 export async function installDesktopUpdate(
-  ipc: Pick<UpdateIpc, 'invoke'> | null | undefined
+  ipc: Pick<UpdateIpc, 'invoke'> | null | undefined,
+  platform?: string
 ) {
   if (!ipc || useDesktopUpdateStore.getState().phase !== 'downloaded') {
     return false;
   }
 
   useDesktopUpdateStore.getState().setInstalling();
+  if (needsUpdateNotice(platform)) {
+    await new Promise((resolve) => setTimeout(resolve, UPDATE_NOTICE_MS));
+    // The updater can report a failure while the notice is open.
+    if (useDesktopUpdateStore.getState().phase !== 'installing') return false;
+  }
   try {
     await ipc.invoke('quit-and-install');
     return true;
@@ -139,9 +157,12 @@ async function runUpdateCheck(
 ): Promise<UpdateCheckOutcome> {
   useDesktopUpdateStore.getState().setChecking();
   try {
-    const result = await ipc.invoke('check-update');
+    const result = (await ipc.invoke('check-update')) as
+      { version?: string | null } | null | undefined;
+    useDesktopUpdateStore.getState().recordCheck(result?.version ?? null);
     return result ? 'succeeded' : 'failed';
   } catch {
+    useDesktopUpdateStore.getState().recordCheck(null);
     return 'failed';
   } finally {
     const store = useDesktopUpdateStore.getState();
@@ -196,6 +217,7 @@ export function useDesktopUpdater() {
       info: VersionInfo
     ) => {
       const store = useDesktopUpdateStore.getState();
+      if (info.newVersion) store.recordCheck(info.newVersion);
       if (info.update) {
         store.setAvailable(info.newVersion);
       } else if (

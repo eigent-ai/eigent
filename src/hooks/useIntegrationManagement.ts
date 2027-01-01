@@ -166,6 +166,12 @@ export function useIntegrationManagement(items: IntegrationItem[]) {
         } else {
           map[item.key] = isSearchConfigured(configs);
         }
+      } else if (item.key === 'Notion') {
+        // A completed sign-in leaves a note. A value that tools read is text
+        // someone typed into an earlier version's form, not a sign-in.
+        map[item.key] = configs.some(
+          (c: any) => c.config_group?.toLowerCase() === 'notion' && !c.runtime
+        );
       } else {
         // For other integrations a saved setting of the connector is enough.
         // One taken over from an older version is known by its name only.

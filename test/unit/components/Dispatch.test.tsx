@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { WorkspaceDispatch } from '@/components/Dispatch';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import { useTriggerStore } from '@/store/triggerStore';
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,12 +24,19 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/spaceLabel', () => ({
   canUseRemoteControlInSpace: () => mocks.remoteControlSupported,
+  isLegacySpace: () => false,
 }));
 
 vi.mock('@/store/spaceStore', () => {
   const state = {
     activeSpaceId: 'space-1',
-    spaces: { 'space-1': { id: 'space-1', name: 'Research' } },
+    spaces: {
+      'space-1': {
+        id: 'space-1',
+        name: 'Research',
+        metadata: { homeDevice: { id: 'desk_mac' } },
+      },
+    },
   };
   return {
     useSpaceStore: (selector: (value: typeof state) => unknown) =>
@@ -44,6 +52,7 @@ vi.mock('@/store/projectRuntimeStore', () => ({
 describe('WorkspaceDispatch', () => {
   beforeEach(() => {
     mocks.remoteControlSupported = true;
+    useSpaceHomeStore.setState({ device: null, usedElsewhere: {} });
     useTriggerStore.setState({
       activeRemoteControlSessions: [],
       remoteControlLogs: [],
@@ -84,6 +93,20 @@ describe('WorkspaceDispatch', () => {
     ).toBeInTheDocument();
   });
 
+  it('sends people to the computer the Space is on', () => {
+    useSpaceHomeStore.setState({
+      device: { id: 'desk_pc', name: 'DESKTOP-7Q', platform: 'win32' },
+    });
+    render(<WorkspaceDispatch />);
+
+    expect(
+      screen.getByText(
+        'Start Remote Control on the computer this Space lives on.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+  });
+
   it('lists active links and activity once a link is started', () => {
     useTriggerStore.setState({
       activeRemoteControlSessions: [
@@ -91,7 +114,8 @@ describe('WorkspaceDispatch', () => {
           sessionId: 'rc-1',
           url: 'https://example.test/rc-1',
           title: 'Research',
-          expiresAt: '2026-10-29T10:00:00.000Z',
+          // An expired link is not active, so a fixed date would run out.
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         },
       ],
       remoteControlLogs: [

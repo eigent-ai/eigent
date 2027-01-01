@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import UpdateButton from '@/components/TopBar/UpdateButton';
+import { UPDATE_NOTICE_MS } from '@/hooks/useDesktopUpdater';
 import { HostProvider } from '@/host';
 import {
   resetDesktopUpdateStore,
@@ -28,9 +29,9 @@ describe('TopBar UpdateButton', () => {
     off: vi.fn(),
   };
 
-  const renderButton = () =>
+  const renderButton = (electronAPI: Record<string, unknown> = {}) =>
     render(
-      <HostProvider host={{ electronAPI: {}, ipcRenderer }}>
+      <HostProvider host={{ electronAPI, ipcRenderer }}>
         <UpdateButton />
       </HostProvider>
     );
@@ -91,5 +92,25 @@ describe('TopBar UpdateButton', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Launch new version' }));
     expect(ipcRenderer.invoke).toHaveBeenCalledWith('quit-and-install');
+  });
+
+  it('shows the notice first on macOS', () => {
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        useDesktopUpdateStore.getState().setDownloaded();
+      });
+      renderButton({ getPlatform: () => 'darwin' });
+
+      const button = screen.getByRole('button', { name: 'Launch new version' });
+      fireEvent.click(button);
+      expect(useDesktopUpdateStore.getState().phase).toBe('installing');
+      expect(button).toBeDisabled();
+      expect(ipcRenderer.invoke).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(UPDATE_NOTICE_MS);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

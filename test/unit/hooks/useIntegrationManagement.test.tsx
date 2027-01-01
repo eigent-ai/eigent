@@ -123,6 +123,37 @@ describe('integration configuration snapshot hydration', () => {
     );
   });
 
+  it.each([
+    ['the note of a completed sign-in', false, true],
+    ['text typed into an earlier version', true, false],
+  ])(
+    'shows Notion from %s: runtime %s, connected %s',
+    async (_name, runtime, connected) => {
+      mocks.get.mockResolvedValue([
+        {
+          config_group: 'Notion',
+          config_name: 'MCP_REMOTE_CONFIG_DIR',
+          config_value: 'x',
+          runtime,
+        },
+      ]);
+      const connectors = [
+        {
+          key: 'Notion',
+          name: 'Notion',
+          desc: '',
+          env_vars: ['MCP_REMOTE_CONFIG_DIR'],
+          onInstall: () => undefined,
+        },
+      ];
+
+      const { result } = renderHook(() => useIntegrationManagement(connectors));
+
+      await waitFor(() => expect(result.current.configs).toHaveLength(1));
+      expect(result.current.installed).toEqual({ Notion: connected });
+    }
+  );
+
   it('removes every setting of a connector from this device on disconnect', async () => {
     mocks.get.mockResolvedValue([
       { config_group: 'Lark', config_name: 'LARK_APP_ID', config_value: 'x' },

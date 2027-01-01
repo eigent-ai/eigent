@@ -5328,6 +5328,43 @@ describe('ChatStore - Core Functionality', () => {
         );
       });
 
+      it('shows a model error that is the only frame of a follow-up Run', async () => {
+        const { store, streamContaining } = await startObservedLiveTask();
+        const stream = streamContaining('/chat');
+        const send = (step: string, data: object) =>
+          stream.onmessage({ data: JSON.stringify({ step, data }) });
+        const errors = (runId: string) =>
+          store
+            .getState()
+            .tasks[runId].messages.filter((m) => m.step === AgentStep.ERROR)
+            .map((m) => m.content);
+
+        await send(AgentStep.END, { content: 'Done' });
+        store.getState().create('follow-up-run');
+        store.getState().setNextTaskId('follow-up-run');
+        store.getState().setIsPending('follow-up-run', true);
+
+        // Without a Run id it can only belong to the Run that has finished.
+        await send(AgentStep.ERROR, { message: 'Late error' });
+        expect(errors('live-run')).toEqual([]);
+        expect(errors('follow-up-run')).toEqual([]);
+
+        await send(AgentStep.ERROR, {
+          message: 'Request blocked',
+          retryable: false,
+          task_id: 'follow-up-run',
+        });
+        expect(errors('live-run')).toEqual([]);
+        expect(errors('follow-up-run')).toEqual([
+          expect.stringContaining('Request blocked'),
+        ]);
+        expect(store.getState().tasks['follow-up-run']).toMatchObject({
+          status: ChatTaskStatus.FINISHED,
+          durableRunStatus: 'failed',
+          isPending: false,
+        });
+      });
+
       it('ignores the previous Run snapshot after rebinding to a follow-up', async () => {
         const { store, streamContaining } = await startObservedLiveTask();
         const signal = await switchLegacyStreamToFollowUp({

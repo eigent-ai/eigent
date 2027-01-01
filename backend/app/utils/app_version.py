@@ -16,13 +16,16 @@
 
 The Electron Host passes ``app.getVersion()`` to the Brain as
 ``EIGENT_APP_VERSION``. A Brain started from a source checkout without the
-Host falls back to the repository's ``package.json``.
+Host falls back to the repository's ``package.json``. The installed ``eigent``
+command starts a Brain with neither; that one runs on the Python the app set up
+in ``~/.eigent/venvs/backend-{version}``, so the folder tells the version.
 """
 
 import json
 import logging
 import os
 import re
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -57,11 +60,22 @@ def _version_from_package_json(path: Path) -> str | None:
     return _valid(data.get("version"))
 
 
+def _version_from_backend_venv(venv: Path) -> str | None:
+    prefix = "backend-"
+    if venv.parent.name != "venvs" or not venv.name.startswith(prefix):
+        return None
+    return _valid(venv.name[len(prefix) :])
+
+
 def resolve_app_version(
     environ: Mapping[str, str] | None = None,
     package_json: Path | None = None,
+    venv: Path | None = None,
 ) -> str:
-    """Return the app version: Host env first, then ``package.json``."""
+    """Return the app version.
+
+    Host env first, then ``package.json``, then the running backend venv.
+    """
 
     source = os.environ if environ is None else environ
     raw = source.get(APP_VERSION_ENV_KEY)
@@ -76,6 +90,12 @@ def resolve_app_version(
     )
     if from_file:
         return from_file
+
+    from_venv = _version_from_backend_venv(
+        Path(sys.prefix) if venv is None else venv
+    )
+    if from_venv:
+        return from_venv
 
     logger.warning(
         "App version unavailable; set %s or run from a source checkout",

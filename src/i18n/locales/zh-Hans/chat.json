@@ -1,4 +1,5 @@
 {
+  "codex-not-connected": "此设备上未连接 Codex。请在“设置 > 模型”中连接，或选择其他模型。",
   "model-key-needed": "此模型的密钥未保存在此设备上。请在“设置 > 模型”中重新输入。",
   "welcome-to-eigent": "欢迎使用 Eigent",
   "how-can-i-help-you": "今天有什么可以帮你的吗？",
@@ -619,6 +620,8 @@
   "notice-space-folder-home": "Eigent 无法直接在您的主文件夹中工作。",
   "notice-space-folder-app-data": "Eigent 无法在存放其自身应用数据的文件夹中工作。",
   "notice-space-folder-description": "请使用主文件夹内的某个文件夹（例如“文稿”）创建空间。",
+  "notice-space-folder-missing": "Eigent 在这台电脑上找不到此空间的文件夹。",
+  "notice-space-folder-missing-description": "它可能已被移动或删除，也可能在另一台电脑上。",
   "image-copy": "复制图片",
   "image-copied": "已复制图片",
   "image-copy-failed": "无法复制图片",

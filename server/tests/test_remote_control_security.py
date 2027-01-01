@@ -685,6 +685,70 @@ def test_remote_client_host_supports_trusted_proxy_cidr(monkeypatch):
     )
 
 
+def test_remote_client_host_reads_forwarded_for_from_the_right(monkeypatch):
+    from app.domains.remote_control.api import remote_control_controller as controller
+
+    monkeypatch.setenv("REMOTE_CONTROL_TRUSTED_PROXY_HOSTS", "127.0.0.1")
+
+    # The proxy adds the address it saw at the right end; only that entry is its own.
+    assert (
+        controller._client_host_from_headers(
+            {"x-forwarded-for": "198.51.100.77, 203.0.113.10"},
+            "127.0.0.1",
+        )
+        == "203.0.113.10"
+    )
+
+
+def test_remote_client_host_counts_the_configured_proxies(monkeypatch):
+    from app.domains.remote_control.api import remote_control_controller as controller
+
+    monkeypatch.delenv("REMOTE_CONTROL_TRUSTED_PROXY_HOSTS", raising=False)
+    monkeypatch.setenv("TRUSTED_PROXY_COUNT", "2")
+
+    assert (
+        controller._client_host_from_headers(
+            {"x-forwarded-for": "198.51.100.77, 203.0.113.10, 10.0.3.7"},
+            "172.18.0.4",
+        )
+        == "203.0.113.10"
+    )
+
+
+def test_remote_client_host_reads_real_ip_only_without_forwarded_for(monkeypatch):
+    from app.domains.remote_control.api import remote_control_controller as controller
+
+    monkeypatch.setenv("REMOTE_CONTROL_TRUSTED_PROXY_HOSTS", "127.0.0.1")
+    monkeypatch.delenv("TRUSTED_PROXY_COUNT", raising=False)
+
+    assert (
+        controller._client_host_from_headers(
+            {"x-forwarded-for": "198.51.100.77, 203.0.113.10", "x-real-ip": "192.0.2.1"},
+            "127.0.0.1",
+        )
+        == "203.0.113.10"
+    )
+    assert controller._client_host_from_headers({"x-real-ip": "203.0.113.20"}, "198.51.100.2") == "198.51.100.2"
+    assert len(controller._client_host_from_headers({"x-real-ip": "x" * 5000}, "127.0.0.1")) == 64
+
+
+@pytest.mark.asyncio
+async def test_remote_rate_key_and_audit_hash_use_the_address_behind_the_proxy(monkeypatch):
+    from starlette.datastructures import Headers
+
+    from app.domains.remote_control.api import remote_control_controller as controller
+
+    monkeypatch.setenv("REMOTE_CONTROL_TRUSTED_PROXY_HOSTS", "127.0.0.1")
+    monkeypatch.delenv("TRUSTED_PROXY_COUNT", raising=False)
+    # The header arrives as two lines: they are read as one list.
+    headers = Headers(raw=[(b"x-forwarded-for", b"198.51.100.77"), (b"x-forwarded-for", b"203.0.113.10")])
+    connection = SimpleNamespace(headers=headers, client=SimpleNamespace(host="127.0.0.1"), path_params={})
+
+    assert await controller._remote_control_user_rate_key(connection) == "remote-control:ip:203.0.113.10"
+    assert controller._websocket_client_host(connection) == "203.0.113.10"
+    assert controller._remote_audit_payload(connection)["remote_ip_hash"] == controller._sha256_prefix("203.0.113.10")
+
+
 @pytest.mark.asyncio
 async def test_blacklist_pubsub_closes_matching_bridge():
     from app.domains.remote_control.api import remote_control_controller as controller

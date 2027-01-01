@@ -94,10 +94,6 @@ jobs:
         with:
           version: '0.9.26'
 
-      # Keep in sync with BUN_VERSION in scripts/preinstall-deps.js
-      - name: Install bun
-        run: npm install -g bun@1.4.5
-
       - name: Install Dependencies
         run: npm ci
 
@@ -223,6 +219,15 @@ jobs:
             echo "No .app found in release directory"
             ls -la release/
           fi
+
+      # The app must not change its own bundle, because that breaks its
+      # signature. One Mac is enough: both builds run the same code.
+      - name: Verify the app leaves its bundle unchanged (macOS ARM64)
+        if: runner.os == 'macOS' && matrix.arch == 'arm64'
+        timeout-minutes: 15
+        run: |
+          APP_PATH=$(find release -maxdepth 2 -name "*.app" -type d | head -1)
+          node scripts/verify-bundle-unchanged.js "$APP_PATH"
 
       - name: Upload Artifact (macOS)
         if: runner.os == 'macOS'

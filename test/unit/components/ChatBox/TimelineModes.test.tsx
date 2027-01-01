@@ -36,6 +36,7 @@ import {
   render,
   renderHook,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react';
 import i18next from 'i18next';
@@ -644,6 +645,70 @@ describe('ChatBox timeline modes', () => {
     expect(group()).not.toHaveTextContent('private');
   });
 
+  it('keeps Python runs apart from the commands around them', () => {
+    const command = (id: string, runSequence: number, input: string) =>
+      normalToolActivity({
+        id,
+        runSequence,
+        status: 'completed',
+        toolkitName: 'Terminal Toolkit',
+        methodName: 'shell_exec',
+        title: 'Ran command',
+        input: `Command: ${input}`,
+      });
+    const work = [
+      command('list', 1, 'ls'),
+      command('where', 2, 'pwd'),
+      command('python-1', 3, 'python3 -c "print(1)"'),
+      command('python-2', 4, "python3 - <<'PY'\nprint(2)\nPY"),
+      command('list-again', 5, 'ls -la'),
+      runningRunStatus(6),
+    ];
+    usePageTabStore.setState({ narrativeInformationDensity: 'compact' });
+    const { container } = render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns(work)}
+        sessionMode={SessionMode.SINGLE_AGENT}
+      />
+    );
+
+    expect(
+      [...container.querySelectorAll('[data-narrative-segment-trigger]')].map(
+        (node) => node.textContent?.trim()
+      )
+    ).toEqual(['Ran a command · 2 events', 'Ran Python · 2 events']);
+  });
+
+  it('shows code in Dev mode as plain text', () => {
+    const script = "python3 - <<'PY'\n# Not a heading\n    print(1)\nPY";
+    const { container } = render(
+      <TimelineModeRenderer
+        detailLevel="trajectory"
+        runs={composeTimelineRuns([
+          normalToolActivity({
+            id: 'python',
+            runSequence: 1,
+            status: 'completed',
+            toolkitName: 'Terminal Toolkit',
+            methodName: 'shell_exec',
+            title: 'Ran command',
+            input: `Command: ${script}`,
+            output: '1\n\n    2\n',
+          }),
+        ])}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Ran command/ }));
+
+    expect(container.querySelector('[data-tool-input] code')?.textContent).toBe(
+      `Command: ${script}`
+    );
+    expect(
+      container.querySelector('[data-tool-output] code')?.textContent
+    ).toBe('1\n\n    2\n');
+  });
+
   it('uses a command description instead of a long script in Moderate rows', () => {
     const longCommand = `Command: python3 -c "${'import urllib.request '.repeat(20)}"`;
     const terminal = (
@@ -689,10 +754,10 @@ describe('ChatBox timeline modes', () => {
       [...container.querySelectorAll('[data-timeline-call-trigger]')].map(
         (node) => node.textContent?.trim()
       )
-    ).toEqual(['Ran command · Fetching Anthropic news page', 'Read notes']);
+    ).toEqual(['Ran Python · Fetching Anthropic news page', 'Read notes']);
     const group = container.querySelector('[data-narrative-segment-trigger]');
     expect(group).toHaveTextContent(
-      'Ran command · Summarizing Anthropic news page · 2 events'
+      'Ran Python · Summarizing Anthropic news page · 2 events'
     );
     expect(group).not.toHaveTextContent('python3');
   });
@@ -1997,6 +2062,31 @@ describe('ChatBox timeline modes', () => {
     expect(trigger.querySelector('svg')).not.toHaveClass('opacity-0');
   });
 
+  it('keeps Preparing visible while the Workforce planner streams its draft', () => {
+    render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns([
+          {
+            ...base,
+            kind: 'activity',
+            id: 'planner-draft',
+            eventId: 'planner-draft',
+            runSequence: 1,
+            legacyStep: 'decompose_text',
+            activityType: 'work_log',
+            title: 'I will split it.\n\n<tasks>\n<task>Write the list',
+            status: 'running',
+          },
+          runningRunStatus(2),
+        ])}
+      />
+    );
+
+    expect(screen.getByText('Preparing to start tasks')).toBeInTheDocument();
+    expect(screen.queryByText(/I will split it|<task>/)).toBeNull();
+  });
+
   it('highlights only the latest running tool and hands off when it completes', () => {
     const firstTool = normalToolActivity({
       id: 'concurrent-read-start',
@@ -3145,6 +3235,63 @@ describe('ChatBox timeline modes', () => {
       />
     );
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the error that ended a Run in view when its work log folds', async () => {
+    const notice = (id: string, runSequence: number, purpose?: 'progress') =>
+      ({
+        ...base,
+        kind: 'notice',
+        id,
+        eventId: id,
+        eventType: purpose ? 'notice.created' : 'legacy.error',
+        runSequence,
+        createdAt: '2026-08-19T00:00:04Z',
+        severity: 'error',
+        content: 'Error code: 400 - the model refused the request',
+        purpose,
+      }) satisfies ChatProjectionNode;
+    // The agent's own notice is a step of the work, even after the failure.
+    const events: ChatProjectionNode[] = [
+      ...nodes('running'),
+      notice('model-error', 4),
+      notice('agent-notice', 5, 'progress'),
+    ];
+    const { container, rerender } = render(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns(events)}
+      />
+    );
+    expect(container.querySelector('[data-narrative-run-failure]')).toBeNull();
+    expect(container.querySelectorAll('[data-task-error]')).toHaveLength(2);
+
+    rerender(
+      <TimelineModeRenderer
+        detailLevel="narrative"
+        runs={composeTimelineRuns([
+          ...events,
+          { ...runStatusNodes('failed')[0], runSequence: 6 },
+        ])}
+      />
+    );
+    const trigger = screen.getByRole('button', { name: /Failed after/ });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    const failure = container.querySelector('[data-narrative-run-failure]');
+    expect(failure).toHaveTextContent(
+      'This model couldn’t accept the request.'
+    );
+    expect(
+      failure?.closest('[data-narrative-run-work-log]')
+    ).not.toBeInTheDocument();
+
+    // Opening the log shows the work, not a second copy of the error.
+    fireEvent.click(trigger);
+    const log = container.querySelector('[data-narrative-timeline]');
+    expect(log).toHaveTextContent('I will inspect the implementation.');
+    await waitFor(() =>
+      expect(log?.querySelectorAll('[data-task-error]')).toHaveLength(1)
+    );
   });
 
   it('shows canonical duration even when an older Task has no work-log items yet', () => {
