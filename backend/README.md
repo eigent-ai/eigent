@@ -105,7 +105,7 @@ instance. Requests use numeric loopback addresses and ignore proxy settings.
 
 You can restrict the operations available to programs running under your
 OS account. Set `EIGENT_CLI_SCOPES` to a comma-separated list and restart.
-An unset list enables all five grants when command line access is on.
+An unset list enables all six grants when command line access is on.
 An unknown scope disables CLI access for that startup.
 
 | Scope      | Operations                                                                                |
@@ -115,6 +115,7 @@ An unknown scope disables CLI access for that startup.
 | `decide`   | Answer questions, select options, deny actions and approve individual routine file writes |
 | `cancel`   | Stop a Task or cancel a queued CLI Task                                                   |
 | `shutdown` | Stop the CLI-started instance                                                             |
+| `channels` | Connect chat apps, pair chats and set what they may allow                                 |
 
 Use `read` alone for monitoring or `read,dispatch` to start and follow Tasks.
 Many commands read the current Task before submitting changes. Keep

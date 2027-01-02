@@ -22,10 +22,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from app.component.environment import env
+from app.model.local_model_configuration import ModelCredentialReference
 from app.model.model_platform import canonical_model_platform
 
 MODEL_PLATFORM_ENV = "EIGENT_MODEL_PLATFORM"
@@ -59,6 +61,10 @@ class DispatchModel:
     model_type: str
     api_key: str
     api_url: str | None
+    # A model saved on this device. The desktop app supplies its key.
+    credential: ModelCredentialReference | None = None
+    extra_params: dict[str, Any] = field(default_factory=dict)
+    model_config: dict[str, Any] = field(default_factory=dict)
 
     @property
     def destination(self) -> str:
@@ -67,6 +73,8 @@ class DispatchModel:
             canonical_model_platform(self.model_platform),
             self.model_type,
             self.api_url,
+            # Only for a saved model, so earlier pins stay valid.
+            *([self.credential.credential_id] if self.credential else []),
         )
         return hashlib.sha256(json.dumps(target).encode()).hexdigest()
 

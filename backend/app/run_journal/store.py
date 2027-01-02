@@ -35,7 +35,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from app.dispatch.sessions import CLI_SESSION_PREFIX, legacy_session_ids
+from app.dispatch.sessions import (
+    LOCAL_SESSION_PREFIXES,
+    legacy_session_ids,
+)
 from app.run_journal.cloud_projection import cloud_event_payload
 from app.run_journal.memory_policy import (
     assert_memory_entry_policy,
@@ -2783,7 +2786,7 @@ class SQLiteRunJournal:
 
     def _is_cli_project(self, project_id: str) -> bool:
         return (
-            project_id.startswith(CLI_SESSION_PREFIX)
+            project_id.startswith(LOCAL_SESSION_PREFIXES)
             or project_id in self._cli_projects
         )
 

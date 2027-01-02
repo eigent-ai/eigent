@@ -368,7 +368,8 @@ def _worker(journal, transport, **kwargs) -> CloudSyncWorker:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "ownership", ["prefix", "session_file", "binding", "unavailable"]
+    "ownership",
+    ["prefix", "chat_prefix", "session_file", "binding", "unavailable"],
 )
 async def test_cli_history_and_artifacts_stay_local_after_login(
     tmp_path, monkeypatch, ownership
@@ -378,7 +379,10 @@ async def test_cli_history_and_artifacts_stay_local_after_login(
 
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     path = tmp_path / "journal.sqlite3"
-    project = "cli-123" if ownership == "prefix" else "legacy"
+    project = {
+        "prefix": "cli-123",
+        "chat_prefix": "chat-telegram-123",
+    }.get(ownership, "legacy")
     artifact = tmp_path / "private.txt"
     artifact.write_text("private")
     with SQLiteRunJournal(path) as journal:
@@ -413,7 +417,7 @@ async def test_cli_history_and_artifacts_stay_local_after_login(
             ),
         )
         assert journal.list_events("private")
-        if ownership == "prefix":
+        if ownership in {"prefix", "chat_prefix"}:
             assert not journal.list_pending_outbox()
             assert not journal.claim_ready_artifact_uploads()
         else:

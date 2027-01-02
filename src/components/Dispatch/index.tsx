@@ -39,6 +39,7 @@ import { canUseRemoteControlInSpace } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { getConnectionConfig } from '@/store/connectionStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
+import { openSettings } from '@/store/settingsStore';
 import { useSpaceStore } from '@/store/spaceStore';
 import {
   useTriggerStore,
@@ -46,7 +47,13 @@ import {
   type RemoteControlLogStatus,
   type RemoteControlSession,
 } from '@/store/triggerStore';
-import { Copy, Loader2, MonitorSmartphone, Square } from 'lucide-react';
+import {
+  Copy,
+  Loader2,
+  MonitorSmartphone,
+  Settings,
+  Square,
+} from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -71,16 +78,19 @@ interface ChannelListItemProps {
   status?: { text: string; tone: 'success' | 'neutral' };
   isSelected?: boolean;
   comingSoon?: boolean;
+  /** Set for a channel that is managed in Settings, not on this page. */
+  onOpenSettings?: () => void;
 }
 
-// Remote control is the only available channel, so it is always the one
-// shown; rows become selectable when a second channel ships.
+// Remote control is the only channel managed on this page, so it is always the
+// one shown. A chat channel opens its Settings instead.
 function ChannelListItem({
   name,
   leading,
   status,
   isSelected = false,
   comingSoon = false,
+  onOpenSettings,
 }: ChannelListItemProps) {
   const { t } = useTranslation();
   const tag = comingSoon
@@ -90,18 +100,8 @@ function ChannelListItem({
       }
     : status;
 
-  return (
-    <div
-      aria-current={isSelected ? 'true' : undefined}
-      aria-disabled={comingSoon || undefined}
-      className={cn(
-        CHANNEL_ROW_CLASS,
-        isSelected
-          ? 'border-ds-hairline-strong-default bg-ds-neutral-default-default'
-          : 'border-transparent',
-        comingSoon && 'opacity-50 select-none'
-      )}
-    >
+  const content = (
+    <>
       <span className="flex shrink-0 items-center text-ds-ink-muted-default">
         {leading}
       </span>
@@ -124,6 +124,39 @@ function ChannelListItem({
           className="shrink-0"
         />
       ) : null}
+      {onOpenSettings ? <DsIcon icon={Settings} aria-hidden /> : null}
+    </>
+  );
+
+  if (onOpenSettings) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        className={cn(
+          CHANNEL_ROW_CLASS,
+          'no-drag !h-auto min-h-12 justify-start !border-transparent !p-ds-12'
+        )}
+        onClick={onOpenSettings}
+      >
+        {content}
+      </Button>
+    );
+  }
+
+  return (
+    <div
+      aria-current={isSelected ? 'true' : undefined}
+      aria-disabled={comingSoon || undefined}
+      className={cn(
+        CHANNEL_ROW_CLASS,
+        isSelected
+          ? 'border-ds-hairline-strong-default bg-ds-neutral-default-default'
+          : 'border-transparent',
+        comingSoon && 'opacity-50 select-none'
+      )}
+    >
+      {content}
     </div>
   );
 }
@@ -231,12 +264,6 @@ function buildRemoteControlTitle(spaceName?: string | null): string {
 }
 
 const COMING_SOON_CHANNELS = [
-  {
-    id: 'telegram',
-    labelKey: 'layout.channels-telegram',
-    label: 'Telegram',
-    icon: telegramIcon,
-  },
   {
     id: 'lark',
     labelKey: 'layout.channels-lark',
@@ -773,6 +800,22 @@ export function WorkspaceDispatch() {
                 leading={<DsIcon icon={MonitorSmartphone} aria-hidden />}
                 status={remoteControlStatus}
                 isSelected
+              />
+            </li>
+            <li>
+              <ChannelListItem
+                name={t('layout.channels-telegram', {
+                  defaultValue: 'Telegram',
+                })}
+                leading={
+                  <img
+                    src={telegramIcon}
+                    alt=""
+                    className="size-4 shrink-0 object-contain"
+                    aria-hidden
+                  />
+                }
+                onOpenSettings={() => openSettings('channels')}
               />
             </li>
             {COMING_SOON_CHANNELS.map((channel) => (

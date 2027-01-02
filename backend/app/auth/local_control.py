@@ -67,6 +67,18 @@ class LocalControlPrincipal:
     user_id: str
 
 
+@dataclass(frozen=True)
+class ChatPrincipal(LocalControlPrincipal):
+    """A person in a paired chat, for whom the Brain itself acts.
+
+    No request header can produce this principal. ``user_id`` names the
+    channel and the person on it, for example ``telegram:12345``.
+    """
+
+    # Whether this chat may allow every action a Task asks about.
+    approve_all: bool = False
+
+
 def _is_loopback(host: str | None) -> bool:
     if not host:
         return False

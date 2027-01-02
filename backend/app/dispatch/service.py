@@ -36,7 +36,10 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.auth.cli_access import cli_scope_enabled, current_cli_token
+from app.channels.access import channel_may_start_tasks
+from app.channels.model import ChatModelKeyNeededError, resolve_chat_model
 from app.dispatch.sessions import (
+    CHAT_SESSION_PREFIX,
     CLI_SESSION_PREFIX,
     DispatchSession,
     delete_session,
@@ -123,8 +126,8 @@ def _journal() -> SQLiteRunJournal:
     return journal
 
 
-def internal_request() -> Request:
-    """Stand in for the HTTP request when the Brain admits a queued Task.
+def internal_request(channel: str = "cli") -> Request:
+    """Stand in for the HTTP request when the Brain admits a Task itself.
 
     Admission reads only ``state`` and ``headers`` from it.
     """
@@ -140,8 +143,8 @@ def internal_request() -> Request:
             "query_string": b"",
             "client": ("127.0.0.1", 0),
             "state": {
-                "channel": "cli",
-                "hands": get_hands_for_channel("cli", None),
+                "channel": channel,
+                "hands": get_hands_for_channel(channel, None),
             },
         }
     )
@@ -169,6 +172,9 @@ def _build_chat(
         model_type=model.model_type,
         api_key=model.api_key,
         api_url=model.api_url,
+        model_credential=model.credential,
+        extra_params=model.extra_params or None,
+        model_config_dict=model.model_config or None,
         language=session.language,
         timezone=session.timezone,
         # Same as Desktop: what a Task may actually do is decided by the
@@ -275,6 +281,7 @@ def _validate_new_session(
     model_type: str | None,
     language: str | None,
     timezone: str | None,
+    channel: str,
 ) -> DispatchSession:
     if not space_root_path:
         raise DispatchError(
@@ -303,7 +310,11 @@ def _validate_new_session(
             422, conflict, str(SpaceFolderNotUsableError(conflict))
         )
     return DispatchSession(
-        project_id=f"{CLI_SESSION_PREFIX}{uuid.uuid4()}",
+        project_id=(
+            f"{CLI_SESSION_PREFIX}{uuid.uuid4()}"
+            if channel == "cli"
+            else f"{CHAT_SESSION_PREFIX}{channel}-{uuid.uuid4()}"
+        ),
         space_id=space_id_for_folder(folder),
         space_root_path=str(folder),
         session_mode=session_mode,
@@ -311,6 +322,7 @@ def _validate_new_session(
         model_type=(model_type or None),
         language=language or "en",
         timezone=timezone,
+        channel=channel,
     )
 
 
@@ -351,7 +363,16 @@ def _existing_session(
 
 def _resolve_model(session: DispatchSession) -> DispatchModel:
     try:
+        if session.channel != "cli":
+            return resolve_chat_model()
         return resolve_dispatch_model(session.model_type)
+    except ChatModelKeyNeededError as exc:
+        raise DispatchError(
+            409,
+            "model_key_needed",
+            "Open the Eigent app on the computer once, so that chats can use "
+            "its model.",
+        ) from exc
     except ModelNotConfiguredError as exc:
         raise DispatchError(409, "model_not_configured", str(exc)) from exc
 
@@ -382,11 +403,27 @@ def _check_paths(session: DispatchSession, attachments: list[str]) -> None:
             )
 
 
+def _may_dispatch(session: DispatchSession) -> bool:
+    """Whether queued Tasks of this Session may start now.
+
+    The access that let a person queue the Task must still be on: Command
+    line access, or the chat channel the Session was started from.
+    """
+
+    if session.channel != "cli":
+        return channel_may_start_tasks(session.channel)
+    return bool(current_cli_token()) and cli_scope_enabled("dispatch")
+
+
 def _queued_model(
     session: DispatchSession, request_id: str
 ) -> tuple[DispatchModel | None, str | None]:
-    if not current_cli_token() or not cli_scope_enabled("dispatch"):
-        return None, "Enable command line dispatch and restart Eigent."
+    if not _may_dispatch(session):
+        return None, (
+            "Enable command line dispatch and restart Eigent."
+            if session.channel == "cli"
+            else "Turn the chat channel on again in Settings > Channels."
+        )
     try:
         model = _resolve_model(session)
     except DispatchError as exc:
@@ -397,6 +434,8 @@ def _queued_model(
             "Resend this Task with eigent send, the same Session, "
             "--request-id, text and attachments to confirm the current "
             "model settings."
+            if session.channel == "cli"
+            else "Cancel this Task and send your message again."
         )
     if pin != model.destination:
         return (
@@ -547,7 +586,11 @@ async def _repeated_start(
         pin = await asyncio.to_thread(
             pinned_destination, owner_project, run_id
         )
-        if pin is None and project_id == owner_project and current_cli_token():
+        if (
+            pin is None
+            and project_id == owner_project
+            and _may_dispatch(session)
+        ):
             # An explicit identical send recovers a pre-pin queue row.
             await asyncio.to_thread(_check_paths, session, attachments)
             await asyncio.to_thread(
@@ -575,6 +618,7 @@ async def start_task(
     model_type: str | None = None,
     language: str | None = None,
     timezone: str | None = None,
+    channel: str = "cli",
 ) -> dict[str, Any]:
     """Start a Task, or queue it behind the Session's running one.
 
@@ -598,6 +642,7 @@ async def start_task(
         "model_type": model_type,
         "language": language,
         "timezone": timezone,
+        "channel": channel,
     }
     if request_id is None:
         return await _start_new_task(request, run_id=run_id, **fields)
@@ -652,6 +697,7 @@ async def _start_new_task(
     model_type: str | None,
     language: str | None,
     timezone: str | None,
+    channel: str,
 ) -> dict[str, Any]:
     journal = _journal()
     is_new_session = project_id is None
@@ -662,6 +708,7 @@ async def _start_new_task(
             model_type=model_type,
             language=language,
             timezone=timezone,
+            channel=channel,
         )
     else:
         session = _existing_session(
@@ -1049,11 +1096,10 @@ class FollowUpDispatcher:
                 if (
                     latest is None
                     or latest.status != "pending"
-                    or not current_cli_token()
-                    or not cli_scope_enabled("dispatch")
+                    or not _may_dispatch(session)
                 ):
                     return
-                await _admit(chat, internal_request())
+                await _admit(chat, internal_request(session.channel))
         except _SessionBusy:
             return
         except asyncio.CancelledError:

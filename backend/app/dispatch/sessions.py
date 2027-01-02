@@ -38,6 +38,10 @@ logger = logging.getLogger("dispatch.sessions")
 
 RECORD_VERSION = 1
 CLI_SESSION_PREFIX = "cli-"
+CHAT_SESSION_PREFIX = "chat-"
+# Sessions the Brain started itself. They belong to this computer, not to an
+# account: they are not listed in the app and not synced.
+LOCAL_SESSION_PREFIXES = (CLI_SESSION_PREFIX, CHAT_SESSION_PREFIX)
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
@@ -57,6 +61,8 @@ class DispatchSession:
     model_type: str | None = None
     language: str = "en"
     timezone: str | None = None
+    # The channel the Session was started from: "cli" or a chat channel.
+    channel: str = "cli"
     created_at: float = 0.0
     version: int = RECORD_VERSION
 
@@ -73,7 +79,7 @@ def legacy_session_ids() -> set[str] | None:
             path.stem
             for path in sessions_dir().iterdir()
             if path.suffix == ".json"
-            and not path.stem.startswith(CLI_SESSION_PREFIX)
+            and not path.stem.startswith(LOCAL_SESSION_PREFIXES)
         }
     except FileNotFoundError:
         return set()

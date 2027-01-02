@@ -25,6 +25,7 @@ import { WindowCloseProvider } from './components/Layout/WindowCloseProvider';
 import { Toaster } from './components/ui/sonner';
 import { useBackgroundTaskProcessor } from './hooks/useBackgroundTaskProcessor';
 import { useIsBackgroundWorkOwner } from './hooks/useBackgroundWorkOwner';
+import { useChannelModelKey } from './hooks/useChannelModelKey';
 import { useExecutionSubscription } from './hooks/useExecutionSubscription';
 import { useRemoteControlBridge } from './hooks/useRemoteControlBridge';
 import { useTriggerTaskExecutor } from './hooks/useTriggerTaskExecutor';
@@ -55,6 +56,8 @@ function BackgroundWork({
   // The bridge can receive commands immediately after registration. Do not
   // advertise it until the local Brain can durably persist the command inbox.
   useRemoteControlBridge(token, isBackendReady);
+  // Chats start Tasks with no Session open; give them their model's key.
+  useChannelModelKey(token, isBackendReady);
   return null;
 }
 

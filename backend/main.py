@@ -404,6 +404,11 @@ async def startup_event():
 
     DISPATCHER.start()
 
+    # Chat channels start Tasks through the same path.
+    from app.channels.runner import CHANNEL_RUNNER
+
+    CHANNEL_RUNNER.start()
+
 
 @api.on_event("shutdown")
 async def shutdown_event_handler():
@@ -427,6 +432,10 @@ async def cleanup_resources():
     from app.auth.cli_access import shutdown_cli_access
 
     shutdown_cli_access()
+    from app.channels.runner import CHANNEL_RUNNER
+
+    # Before the dispatcher, so no message starts a Task from here on.
+    await CHANNEL_RUNNER.stop()
     from app.dispatch.service import DISPATCHER
 
     await DISPATCHER.stop()

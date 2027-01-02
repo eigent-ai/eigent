@@ -212,6 +212,11 @@ When Eigent is busy, `answer`, `approve` and `deny` wait and check that your
 decision was recorded. If Eigent never confirms it, they exit with code 7.
 Run `eigent show TASK_ID`: a request still listed there was not decided.
 
+## Chat apps
+
+`eigent channels` connects Telegram, so that you can start and follow Tasks
+from your phone. See [Chat with Eigent from Telegram](chat-channels.md).
+
 ## Files it keeps
 
 | File                       | What                                            |
@@ -221,6 +226,7 @@ Run `eigent show TASK_ID`: a request still listed there was not decided.
 | `~/.eigent/cli/token`      | Fresh token for this instance of Eigent         |
 | `~/.eigent/cli/brain.json` | Where the Eigent on this machine listens        |
 | `~/.eigent/cli/brain.log`  | Log of a background Eigent                      |
+| `~/.eigent/channels`       | Chat channels: bot token and connected chats    |
 
 ## When something goes wrong
 

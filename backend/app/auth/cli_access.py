@@ -39,7 +39,9 @@ BRAIN_INFO_VERSION = 1
 
 _TRUE_VALUES = {"1", "true", "yes", "on"}
 _process_cli_token: str | None = None
-CLI_SCOPES = frozenset({"read", "dispatch", "decide", "cancel", "shutdown"})
+CLI_SCOPES = frozenset(
+    {"read", "dispatch", "decide", "cancel", "shutdown", "channels"}
+)
 _process_cli_scopes = CLI_SCOPES
 
 
