@@ -21,6 +21,7 @@ import {
 } from '@/api/http';
 import { isDesktop } from '@/client/platform';
 import { notifySessionWindowOfRun } from '@/hooks/useSessionWindows';
+import { getDesktopDevice, type DesktopDevice } from '@/lib/desktopIdentity';
 import { prepareFollowUpAdmission } from '@/lib/legacyRuntimeAdmission';
 import {
   getRemoteControlDesktopInstanceId,
@@ -1209,6 +1210,7 @@ export function useRemoteControlBridge(
     let pingTimer: number | null = null;
     let reconnectAttempt = 0;
     let desktopInstanceId = '';
+    let desktopDevice: DesktopDevice | null = null;
     const followUpTimers = new Map<string, number>();
     const followUpAttempts = new Map<string, number>();
 
@@ -1602,6 +1604,9 @@ export function useRemoteControlBridge(
         if (!desktopInstanceId) {
           desktopInstanceId = await getRemoteControlDesktopInstanceId();
         }
+        // Lets the person tell their computers apart in a list of them. The
+        // bridge works without it.
+        desktopDevice = await getDesktopDevice().catch(() => null);
         url = await getRemoteControlWebSocketUrl(
           '/api/v1/remote-control/bridge/subscribe'
         );
@@ -1631,6 +1636,8 @@ export function useRemoteControlBridge(
         send({
           type: 'subscribe',
           desktop_instance_id: desktopInstanceId,
+          device_name: desktopDevice?.name || undefined,
+          device_platform: desktopDevice?.platform || undefined,
           auth_token: tokenRef.current,
           app_version: import.meta.env.VITE_APP_VERSION || 'dev',
           capabilities: BRIDGE_CAPABILITIES,
