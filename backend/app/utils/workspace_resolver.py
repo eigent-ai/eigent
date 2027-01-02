@@ -114,6 +114,34 @@ def _binding_enabled_for_current_environment() -> bool:
     return manifest.get("deployment") == "local"
 
 
+SPACE_ROOT_SETTING = "EIGENT_SPACE_ROOT"
+
+
+def under_space_root(folder: str) -> bool:
+    """Whether the person who runs the Brain offers this folder for Spaces.
+
+    Away from a person's own computer nobody can point a Space at a folder of
+    their choice, except inside the one folder that ``EIGENT_SPACE_ROOT``
+    names. The Brain's own data folder never counts, even inside that one.
+    Read from the environment of the Brain alone: a Task or a request cannot
+    change it.
+    """
+
+    configured = os.environ.get(SPACE_ROOT_SETTING, "").strip()
+    if not configured:
+        return False
+    root = Path(configured).expanduser()
+    chosen = Path(folder).expanduser()
+    if not root.is_absolute() or not chosen.is_absolute():
+        return False
+    chosen = chosen.resolve()
+    for own in (get_eigent_root(), Path.home() / ".eigent"):
+        own = own.resolve()
+        if chosen == own or own in chosen.parents or chosen in own.parents:
+            return False
+    return root.resolve() in chosen.parents
+
+
 def _same_workspace_path(left: str, right: str) -> bool:
     try:
         return (
@@ -650,7 +678,10 @@ class WorkspaceResolver:
         root_path: str,
         user_id: str | int | None = None,
     ) -> WorkspaceBinding:
-        if not _binding_enabled_for_current_environment():
+        if not (
+            _binding_enabled_for_current_environment()
+            or under_space_root(root_path)
+        ):
             raise ValueError(
                 "Workspace folder binding is disabled in this deployment"
             )

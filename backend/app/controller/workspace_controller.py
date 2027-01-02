@@ -36,6 +36,7 @@ from app.utils.workspace_paths import (
 from app.utils.workspace_resolver import (
     _same_workspace_path,
     get_workspace_resolver,
+    under_space_root,
 )
 from app.workspace_git import (
     ContentRepositoryError,
@@ -431,7 +432,7 @@ async def workspace_bind(
     # TODO(brain-auth): Phase B must cross-check payload.email against
     # request.state.brain_auth.user_id before writing any binding mirror.
     manifest = _manifest_from_request(request)
-    if not _binding_enabled(manifest):
+    if not (_binding_enabled(manifest) or under_space_root(payload.path)):
         raise HTTPException(
             status_code=412,
             detail={
