@@ -1,0 +1,64 @@
+# Throwaway: checks PR #2337 on a hosted Mac. Uses no secrets. Not for merging.
+name: Scratch - PR 2337 browser Task signature check
+
+on:
+  push:
+    branches:
+      - scratch/browser-logs-2337
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.9.26'
+      - run: npm ci
+      - run: npx install-electron --no
+      - name: Make a test signing certificate
+        run: bash scratch/make-cert.sh
+      - name: Build and sign with the test certificate
+        run: |
+          ulimit -n 65536 2>/dev/null || true
+          time npm run build -- --arm64 --dir
+          HASH=$(security find-identity -p codesigning ~/Library/Keychains/scratch.keychain-db | grep -oE '[0-9A-F]{40}' | head -1)
+          cp scratch/sign-app.mjs scripts/scratch-sign-app.mjs
+          time node scripts/scratch-sign-app.mjs "$HASH"
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          VITE_STACK_PROJECT_ID: 00000000-0000-0000-0000-000000000000
+          VITE_STACK_PUBLISHABLE_CLIENT_KEY: pck_scratch
+      - name: Pre-Build check (verify-bundle-unchanged.js)
+        run: |
+          APP_PATH=$(find release -maxdepth 2 -name "*.app" -type d | head -1)
+          time node scripts/verify-bundle-unchanged.js "$APP_PATH"
+      - name: Launch the installed app twice
+        if: success() || failure()
+        run: bash scratch/launch-app.sh
+      - name: Browser Task, backend started as the PR's app starts it
+        if: success() || failure()
+        run: bash scratch/browser-task.sh app app
+      - name: Browser Task, the command line's own backend
+        if: success() || failure()
+        run: bash scratch/browser-task.sh cli cli
+      - name: Browser Task, backend started as 1.0.15 did (log folder fix alone)
+        if: success() || failure()
+        run: bash scratch/browser-task.sh old old
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pr-2337-mac-check
+          path: ${{ runner.temp }}/out
+          retention-days: 5
