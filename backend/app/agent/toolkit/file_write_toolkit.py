@@ -14,7 +14,6 @@
 
 import json
 import logging
-import os
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +23,7 @@ from camel.toolkits import FileToolkit as BaseFileToolkit
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.permission_policy.protected import is_protected_path
 from app.run_context import RunContext
 from app.run_runtime.tool_checkpoint import (
@@ -104,7 +104,7 @@ class FileToolkit(BaseFileToolkit, AbstractToolkit):
     ) -> None:
         if working_directory is None:
             working_directory = env(
-                "file_save_path", os.path.expanduser("~/Downloads")
+                "file_save_path", str(get_path_resolver().downloads_root())
             )
         super().__init__(
             working_directory, timeout, default_encoding, backup_enabled

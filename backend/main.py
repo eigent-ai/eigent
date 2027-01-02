@@ -296,6 +296,16 @@ async def startup_event():
         pid_task = asyncio.create_task(write_pid_file())
         app_logger.info("PID write task created")
 
+    # A provider setting that names something unknown stops the Brain here,
+    # before it opens any state, instead of at the first Task.
+    from app.file_access.storage import get_storage_provider
+    from app.hands.sandbox import get_sandbox_provider
+    from app.provider_registry import load_providers
+
+    load_providers()
+    get_storage_provider()
+    get_sandbox_provider()
+
     from app.auth.cli_access import initialize_cli_access
     from app.run_journal.instance_lock import (
         acquire_journal_instance_lock,
@@ -485,6 +495,13 @@ async def cleanup_resources():
             await task_lock.cleanup(keep_run_environments=True)
         except Exception as e:
             app_logger.error(f"Error cleaning up task {task_id}: {e}")
+
+    # The terminals above are stopped, so nothing runs in a sandbox any
+    # more. Removes the containers of a container sandbox; nothing to do
+    # when tools run in this process.
+    from app.hands.sandbox import shutdown_sandboxes
+
+    await asyncio.to_thread(shutdown_sandboxes)
 
     # Close the process-owned SQLite RunJournal after producers have stopped.
     try:

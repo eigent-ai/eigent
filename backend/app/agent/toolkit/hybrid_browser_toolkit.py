@@ -37,6 +37,7 @@ from typing_extensions import TypedDict
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
 from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit
 
@@ -815,9 +816,9 @@ class HybridBrowserToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         if user_data_dir is None:
             # Use browser port to determine profile directory
             browser_port = env("browser_port", "9222")
-            user_data_base = os.path.expanduser("~/.eigent/browser_profiles")
-            user_data_dir = os.path.join(
-                user_data_base, f"profile_{browser_port}"
+            user_data_dir = str(
+                get_path_resolver().browser_profiles_root()
+                / f"profile_{browser_port}"
             )
             os.makedirs(user_data_dir, exist_ok=True)
             logger.info(

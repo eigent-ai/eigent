@@ -36,6 +36,8 @@ from app.utils.workspace_paths import (
 from app.utils.workspace_resolver import (
     _same_workspace_path,
     get_workspace_resolver,
+    space_folders_enabled,
+    under_space_root,
 )
 from app.workspace_git import (
     ContentRepositoryError,
@@ -102,7 +104,13 @@ def _manifest_from_request(request: Request) -> dict[str, Any]:
 
 
 def _binding_enabled(manifest: dict[str, Any]) -> bool:
+    """Whether a person may choose a folder of their own for a Space."""
     return manifest.get("deployment") == "local"
+
+
+def _space_folders_enabled(manifest: dict[str, Any]) -> bool:
+    """Whether a Space keeps the folder Eigent makes for it."""
+    return space_folders_enabled(_binding_enabled(manifest))
 
 
 def _project_has_active_run(project_id: str) -> bool:
@@ -126,6 +134,7 @@ def _capability_payload(manifest: dict[str, Any]) -> dict[str, Any]:
     return {
         **manifest,
         "binding_enabled": binding_enabled,
+        "space_folders": _space_folders_enabled(manifest),
         "binding_owner": "space",
         "label": "Local Brain" if binding_enabled else "Cloud workspace",
         "binding_persistence": "brain_local" if binding_enabled else "none",
@@ -359,7 +368,7 @@ async def workspace_scratch(
     # frontend/backend separation intact: renderers ask Brain for a workspace
     # root instead of relying on Electron-only filesystem IPC.
     manifest = _manifest_from_request(request)
-    if not _binding_enabled(manifest):
+    if not _space_folders_enabled(manifest):
         raise HTTPException(
             status_code=412,
             detail={
@@ -431,7 +440,7 @@ async def workspace_bind(
     # TODO(brain-auth): Phase B must cross-check payload.email against
     # request.state.brain_auth.user_id before writing any binding mirror.
     manifest = _manifest_from_request(request)
-    if not _binding_enabled(manifest):
+    if not (_binding_enabled(manifest) or under_space_root(payload.path)):
         raise HTTPException(
             status_code=412,
             detail={

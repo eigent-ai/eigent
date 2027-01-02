@@ -24,21 +24,21 @@ Layout:
 
 `canonical_user_id` must match the on-disk owner key used by
 `Chat.file_save_path`, otherwise memory and artifacts would land under
-different roots for the same user. The helper here intentionally mirrors that
-derivation rule and is the single place to change if the owner-key policy
-changes.
+different roots for the same user. Both take it from the path resolver's
+`owner_key`.
 """
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
+
+from app.file_access.path_resolver import get_path_resolver, owner_key
 
 
 def memory_root() -> Path:
     """Top-level memory directory. Not created on import (lazy)."""
 
-    return Path.home() / ".eigent" / "memory"
+    return get_path_resolver().memory_root()
 
 
 def canonical_user_id(
@@ -47,24 +47,17 @@ def canonical_user_id(
 ) -> str:
     """Derive the on-disk owner key for memory files.
 
-    Mirrors `Chat.file_save_path` (backend/app/model/chat.py): prefer
-    `user_<id>` when a canonical user id is supplied, otherwise sanitise the
-    email local-part the same way file_save_path's legacy fallback does.
+    Same key as `Chat.file_save_path` (backend/app/model/chat.py): prefer
+    `user_<id>` when a canonical user id is supplied, otherwise the
+    sanitised email local-part.
 
     Raises ValueError when both inputs are empty -- callers must surface this
     rather than write under an unowned root.
     """
 
-    if user_id is not None and str(user_id).strip():
-        sanitized = re.sub(r'[\\/*?:"<>|\s]', "_", str(user_id)).strip(".")
-        if sanitized:
-            return f"user_{sanitized}"
-
-    if email and email.strip():
-        local_part = email.split("@")[0]
-        sanitized = re.sub(r'[\\/*?:"<>|\s]', "_", local_part).strip(".")
-        if sanitized:
-            return sanitized
+    key = owner_key(email if email and email.strip() else "", user_id)
+    if key:
+        return key
 
     raise ValueError("canonical_user_id requires non-empty user_id or email")
 

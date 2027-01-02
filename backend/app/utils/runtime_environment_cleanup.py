@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
+from app.file_access.path_resolver import get_path_resolver
 from app.run_journal.transitions import RUN_ACTIVE_STATES
 from app.utils.workspace_paths import runtime_task_root, task_dir_name
 
@@ -35,9 +36,16 @@ LIVENESS_TIMEOUT_SECONDS = 30
 ProjectGuard = Callable[[str], AbstractContextManager[bool]]
 
 
+def _application_storage() -> Path:
+    # Resolve the home folder but not the data folder itself, so a data
+    # folder that is a link is still refused below.
+    root = get_path_resolver().app_data_root()
+    return root.parent.resolve() / root.name
+
+
 def validate_runtime_path(path: Path) -> Path:
     path = path.absolute()
-    authority = Path.home().resolve() / ".eigent"
+    authority = _application_storage()
     if not path.is_relative_to(authority) or ".." in path.parts:
         raise ValueError("Runtime cleanup is outside application storage")
     for parent in (path, *path.parents):
@@ -81,7 +89,7 @@ def release_run_environments(project_id: str, run_id: str) -> list[str]:
     """
     if not _is_path_component(project_id) or not _is_path_component(run_id):
         raise ValueError("Invalid runtime Run owner")
-    home = Path.home() / ".eigent"
+    home = get_path_resolver().app_data_root()
     if not home.exists() or home.is_symlink():
         return []
     agents = Path(
@@ -110,7 +118,7 @@ def collect_runtime_environments(
     toolkits are idle, and holds them still while an environment is removed.
     """
     now = time.time() if now is None else now
-    home = Path.home() / ".eigent"
+    home = get_path_resolver().app_data_root()
     if not home.exists() or home.is_symlink():
         return []
     candidates = []

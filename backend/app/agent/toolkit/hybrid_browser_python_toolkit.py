@@ -35,6 +35,7 @@ from camel.toolkits.hybrid_browser_toolkit_py.snapshot import PageSnapshot
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
 from app.exception.exception import ProgramException
+from app.file_access.path_resolver import get_path_resolver
 from app.service.task import Agents
 from app.utils.listen.toolkit_listen import auto_listen_toolkit, listen_toolkit
 
@@ -170,7 +171,7 @@ class HybridBrowserPythonToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         headless: bool = False,
         user_data_dir: str | None = None,
         stealth: bool = False,
-        cache_dir: str = os.path.expanduser("~/.eigent/tmp/"),
+        cache_dir: str | None = None,
         enabled_tools: list[str] | None = None,
         browser_log_to_file: bool = False,
         session_id: str | None = None,
@@ -188,7 +189,7 @@ class HybridBrowserPythonToolkit(BaseHybridBrowserToolkit, AbstractToolkit):
         self._headless = headless
         self._user_data_dir = user_data_dir
         self._stealth = stealth
-        self._cache_dir = cache_dir
+        self._cache_dir = cache_dir or str(get_path_resolver().tmp_root())
         self._browser_log_to_file = browser_log_to_file
         self._log_base_dir = log_base_dir
         self._default_start_url = default_start_url

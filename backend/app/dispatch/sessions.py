@@ -33,6 +33,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.auth.cli_access import write_private
+from app.file_access.path_resolver import get_path_resolver
 
 logger = logging.getLogger("dispatch.sessions")
 
@@ -62,7 +63,7 @@ class DispatchSession:
 
 
 def sessions_dir() -> Path:
-    return Path.home() / ".eigent" / "dispatch" / "sessions"
+    return get_path_resolver().dispatch_sessions_root()
 
 
 def legacy_session_ids() -> set[str] | None:
