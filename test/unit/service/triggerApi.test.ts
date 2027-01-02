@@ -964,6 +964,27 @@ describe('Space trigger listing on older servers', () => {
   });
 });
 
+describe('webhook signing secret', () => {
+  it('returns the new secret and treats an answer without one as a failure', async () => {
+    const secret = {
+      trigger_id: 7,
+      webhook_secret: 'whsec_example',
+      webhook_secret_hint: 'mple',
+    };
+    mocks.proxyFetchPost.mockReset();
+    mocks.proxyFetchPost.mockResolvedValueOnce(secret);
+    const { proxyCreateWebhookSecret } = await import('@/service/triggerApi');
+
+    await expect(proxyCreateWebhookSecret(7)).resolves.toEqual(secret);
+    expect(mocks.proxyFetchPost).toHaveBeenCalledWith(
+      '/api/v1/trigger/7/webhook-secret'
+    );
+
+    mocks.proxyFetchPost.mockResolvedValueOnce({ code: 0, text: 'Refused' });
+    await expect(proxyCreateWebhookSecret(7)).rejects.toThrow();
+  });
+});
+
 describe('Automation Session name', () => {
   it('saves the shown name through the Session name route', async () => {
     mocks.proxyFetchPut.mockReset().mockResolvedValue(undefined);

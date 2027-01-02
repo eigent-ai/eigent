@@ -23,6 +23,7 @@ import { DsIcon } from '@/components/ui/ds-icon';
 import { DsText } from '@/components/ui/ds-text';
 import { DS_FOCUS_RING } from '@/components/ui/semanticProps';
 import { cn } from '@/lib/utils';
+import { webhookNeedsSecret } from '@/lib/webhookSigningSecret';
 import { Trigger, TriggerStatus, TriggerType } from '@/types';
 import {
   CirclePlay,
@@ -75,6 +76,9 @@ export const TriggerListItem: React.FC<TriggerListItemProps> = ({
   const statusLine = (() => {
     if (needsAuth) {
       return { text: t('triggers.verification-required'), warn: true };
+    }
+    if (webhookNeedsSecret(trigger)) {
+      return { text: t('triggers.signing-secret.needed'), warn: true };
     }
     if (isActive && failures >= WARN_AFTER_FAILURES) {
       return {

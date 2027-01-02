@@ -86,6 +86,9 @@ export default function Overview({
   const { t } = useTranslation();
   const [editingTrigger, setEditingTrigger] = useState<Trigger | null>(null);
   const [draft, setDraft] = useState<TriggerDraft | null>(null);
+  // Starts each opening afresh. Closing must not: the dialog then goes on to
+  // show a new webhook's address and secret.
+  const [dialogOpening, setDialogOpening] = useState(0);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deletingTrigger, setDeletingTrigger] = useState<Trigger | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -204,6 +207,7 @@ export default function Overview({
   const openDialog = (next: { trigger?: Trigger; draft?: TriggerDraft }) => {
     setEditingTrigger(next.trigger ?? null);
     setDraft(next.draft ?? null);
+    setDialogOpening((opening) => opening + 1);
     onDialogOpenChange(true);
   };
 
@@ -498,7 +502,7 @@ export default function Overview({
       </aside>
 
       <TriggerDialog
-        key={editingTrigger?.id ?? draft?.name ?? 'new'}
+        key={dialogOpening}
         selectedTrigger={editingTrigger}
         draft={draft}
         isOpen={isDialogOpen}

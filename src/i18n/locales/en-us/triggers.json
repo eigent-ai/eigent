@@ -436,5 +436,27 @@
   "action-resume": "Resume",
   "action-run-queued": "Run requested",
   "action-run-queued-elsewhere": "Sent to the computer this Space lives on. It runs if Eigent is open there.",
-  "action-run-failed": "Could not start this run. Try again."
+  "action-run-failed": "Could not start this run. Try again.",
+  "signing-secret": {
+    "title": "Signing secret",
+    "create": "Create signing secret",
+    "create-failed": "Could not create the signing secret. Try again.",
+    "copy": "Copy signing secret",
+    "copied": "Signing secret copied to clipboard",
+    "copy-failed": "Could not copy the signing secret",
+    "required": "Requests to this webhook are refused until it has a signing secret. Create one, then add it to the service that calls this webhook.",
+    "required-from": "Add a signing secret before {{date}}. Requests without one are refused after that.",
+    "optional": "With a signing secret, only requests that prove they know it start this automation.",
+    "shown-once": "Copy it now. You can't see it again after you close this window.",
+    "how-to-send": "Send it in the {{header}} header of every request. Requests without it are refused.",
+    "ends-in": "Ends in {{hint}}",
+    "saved": "Signing secret saved",
+    "replace": "Replace",
+    "replacing": "Replacing...",
+    "replace-title": "Replace the signing secret?",
+    "replace-message": "The current secret stops working at once. Requests are refused until the service that calls this webhook has the new one.",
+    "replace-confirm": "Replace secret",
+    "needed": "Needs a signing secret",
+    "needed-details": "Requests are refused until this webhook has a signing secret. Edit the automation to create one."
+  }
 }

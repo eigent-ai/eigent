@@ -436,5 +436,27 @@
   "action-resume": "恢复",
   "action-run-queued": "已请求运行",
   "action-run-queued-elsewhere": "已发送到此空间所在的电脑。如果那里已打开 Eigent，就会运行。",
-  "action-run-failed": "无法启动此次运行。请重试。"
+  "action-run-failed": "无法启动此次运行。请重试。",
+  "signing-secret": {
+    "title": "签名密钥",
+    "create": "创建签名密钥",
+    "create-failed": "无法创建签名密钥，请重试。",
+    "copy": "复制签名密钥",
+    "copied": "签名密钥已复制到剪贴板",
+    "copy-failed": "复制签名密钥失败",
+    "required": "此 Webhook 没有签名密钥，所有请求都会被拒绝。请创建一个，然后把它填到调用此 Webhook 的服务中。",
+    "required-from": "请在 {{date}} 之前添加签名密钥。此后，没有密钥的请求会被拒绝。",
+    "optional": "设置签名密钥后，只有能证明持有该密钥的请求才能启动此自动化。",
+    "shown-once": "请立即复制。关闭此窗口后将无法再次查看。",
+    "how-to-send": "请在每个请求的 {{header}} 标头中发送它。没有它的请求会被拒绝。",
+    "ends-in": "末尾为 {{hint}}",
+    "saved": "签名密钥已保存",
+    "replace": "更换",
+    "replacing": "正在更换...",
+    "replace-title": "更换签名密钥？",
+    "replace-message": "当前密钥会立即失效。在调用此 Webhook 的服务换上新密钥之前，请求会被拒绝。",
+    "replace-confirm": "更换密钥",
+    "needed": "需要签名密钥",
+    "needed-details": "此 Webhook 没有签名密钥，请求会被拒绝。请编辑此自动化来创建一个。"
+  }
 }

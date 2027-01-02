@@ -19,6 +19,7 @@ import { Separator } from '@/components/ui/separator';
 import { Tag } from '@/components/ui/tag';
 import { errorCopy, errorPresentationReason } from '@/lib/usageErrors';
 import { cn } from '@/lib/utils';
+import { webhookNeedsSecret } from '@/lib/webhookSigningSecret';
 import { proxyFetchTriggerExecutions } from '@/service/triggerApi';
 import { ActivityType, useActivityLogStore } from '@/store/activityLogStore';
 import { useProjectRuntimeStore } from '@/store/projectRuntimeStore';
@@ -260,6 +261,7 @@ export function AutomationDashboardView({
   );
 
   const isActive = trigger.status === TriggerStatus.Active;
+  const needsSecret = webhookNeedsSecret(trigger);
   const maxFailures =
     Number(trigger.config?.max_failure_count) || DEFAULT_MAX_FAILURES;
   const leadingUnfinished = runs.findIndex(
@@ -367,19 +369,23 @@ export function AutomationDashboardView({
               </DsText>
             )}
           </div>
-          {(isScheduled || needsAuth || !isActive) && <Separator />}
+          {(isScheduled || needsAuth || needsSecret || !isActive) && (
+            <Separator />
+          )}
           <DsText as="p" role="meta" className="text-ds-ink-muted-default">
             {needsAuth
               ? t('triggers.verification-required')
-              : !isActive
-                ? t('triggers.detail-paused')
-                : nextRun
-                  ? t('triggers.next-run-at', {
-                      time: formatRunTime(nextRun, i18n.language),
-                    })
-                  : isScheduled
-                    ? t('triggers.no-upcoming-executions')
-                    : null}
+              : needsSecret
+                ? t('triggers.signing-secret.needed-details')
+                : !isActive
+                  ? t('triggers.detail-paused')
+                  : nextRun
+                    ? t('triggers.next-run-at', {
+                        time: formatRunTime(nextRun, i18n.language),
+                      })
+                    : isScheduled
+                      ? t('triggers.no-upcoming-executions')
+                      : null}
           </DsText>
         </section>
         <section

@@ -436,5 +436,27 @@
   "action-resume": "Reanudar",
   "action-run-queued": "Ejecución solicitada",
   "action-run-queued-elsewhere": "Enviado al ordenador donde está este espacio. Se ejecuta si Eigent está abierto allí.",
-  "action-run-failed": "No se pudo iniciar esta ejecución. Inténtalo de nuevo."
+  "action-run-failed": "No se pudo iniciar esta ejecución. Inténtalo de nuevo.",
+  "signing-secret": {
+    "title": "Secreto de firma",
+    "create": "Crear secreto de firma",
+    "create-failed": "No se pudo crear el secreto de firma. Inténtalo de nuevo.",
+    "copy": "Copiar secreto de firma",
+    "copied": "Secreto de firma copiado al portapapeles",
+    "copy-failed": "No se pudo copiar el secreto de firma",
+    "required": "Las solicitudes a este Webhook se rechazan hasta que tenga un secreto de firma. Crea uno y añádelo al servicio que llama a este Webhook.",
+    "required-from": "Añade un secreto de firma antes del {{date}}. Después, las solicitudes sin él se rechazarán.",
+    "optional": "Con un secreto de firma, solo las solicitudes que demuestran conocerlo inician esta automatización.",
+    "shown-once": "Cópialo ahora. No podrás volver a verlo después de cerrar esta ventana.",
+    "how-to-send": "Envíalo en el encabezado {{header}} de cada solicitud. Las solicitudes sin él se rechazan.",
+    "ends-in": "Termina en {{hint}}",
+    "saved": "Secreto de firma guardado",
+    "replace": "Reemplazar",
+    "replacing": "Reemplazando...",
+    "replace-title": "¿Reemplazar el secreto de firma?",
+    "replace-message": "El secreto actual deja de funcionar de inmediato. Las solicitudes se rechazan hasta que el servicio que llama a este Webhook tenga el nuevo.",
+    "replace-confirm": "Reemplazar secreto",
+    "needed": "Necesita un secreto de firma",
+    "needed-details": "Las solicitudes se rechazan hasta que este Webhook tenga un secreto de firma. Edita la automatización para crear uno."
+  }
 }

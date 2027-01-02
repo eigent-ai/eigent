@@ -436,5 +436,27 @@
   "action-resume": "恢復",
   "action-run-queued": "已請求執行",
   "action-run-queued-elsewhere": "已傳送到此空間所在的電腦。如果那裡已開啟 Eigent，就會執行。",
-  "action-run-failed": "無法啟動此次執行。請重試。"
+  "action-run-failed": "無法啟動此次執行。請重試。",
+  "signing-secret": {
+    "title": "簽名密鑰",
+    "create": "建立簽名密鑰",
+    "create-failed": "無法建立簽名密鑰，請重試。",
+    "copy": "複製簽名密鑰",
+    "copied": "簽名密鑰已複製到剪貼板",
+    "copy-failed": "複製簽名密鑰失敗",
+    "required": "此 Webhook 沒有簽名密鑰，所有請求都會被拒絕。請建立一個，然後把它填到呼叫此 Webhook 的服務中。",
+    "required-from": "請在 {{date}} 之前新增簽名密鑰。此後，沒有密鑰的請求會被拒絕。",
+    "optional": "設定簽名密鑰後，只有能證明持有該密鑰的請求才能啟動此自動化。",
+    "shown-once": "請立即複製。關閉此視窗後將無法再次查看。",
+    "how-to-send": "請在每個請求的 {{header}} 標頭中傳送它。沒有它的請求會被拒絕。",
+    "ends-in": "末尾為 {{hint}}",
+    "saved": "簽名密鑰已儲存",
+    "replace": "更換",
+    "replacing": "正在更換...",
+    "replace-title": "更換簽名密鑰？",
+    "replace-message": "目前的密鑰會立即失效。在呼叫此 Webhook 的服務換上新密鑰之前，請求會被拒絕。",
+    "replace-confirm": "更換密鑰",
+    "needed": "需要簽名密鑰",
+    "needed-details": "此 Webhook 沒有簽名密鑰，請求會被拒絕。請編輯此自動化來建立一個。"
+  }
 }

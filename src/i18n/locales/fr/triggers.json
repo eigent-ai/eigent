@@ -436,5 +436,27 @@
   "action-resume": "Reprendre",
   "action-run-queued": "Exécution demandée",
   "action-run-queued-elsewhere": "Envoyé à l’ordinateur où se trouve cet espace. L’exécution démarre si Eigent y est ouvert.",
-  "action-run-failed": "Impossible de démarrer cette exécution. Réessayez."
+  "action-run-failed": "Impossible de démarrer cette exécution. Réessayez.",
+  "signing-secret": {
+    "title": "Secret de signature",
+    "create": "Créer un secret de signature",
+    "create-failed": "Impossible de créer le secret de signature. Réessayez.",
+    "copy": "Copier le secret de signature",
+    "copied": "Secret de signature copié dans le presse-papiers",
+    "copy-failed": "Impossible de copier le secret de signature",
+    "required": "Les requêtes vers ce Webhook sont refusées tant qu’il n’a pas de secret de signature. Créez-en un, puis ajoutez-le au service qui appelle ce Webhook.",
+    "required-from": "Ajoutez un secret de signature avant le {{date}}. Ensuite, les requêtes sans secret seront refusées.",
+    "optional": "Avec un secret de signature, seules les requêtes qui prouvent qu’elles le connaissent lancent cette automatisation.",
+    "shown-once": "Copiez-le maintenant. Vous ne pourrez plus le voir après avoir fermé cette fenêtre.",
+    "how-to-send": "Envoyez-le dans l’en-tête {{header}} de chaque requête. Les requêtes sans ce secret sont refusées.",
+    "ends-in": "Se termine par {{hint}}",
+    "saved": "Secret de signature enregistré",
+    "replace": "Remplacer",
+    "replacing": "Remplacement...",
+    "replace-title": "Remplacer le secret de signature ?",
+    "replace-message": "Le secret actuel cesse de fonctionner immédiatement. Les requêtes sont refusées jusqu’à ce que le service qui appelle ce Webhook ait le nouveau.",
+    "replace-confirm": "Remplacer le secret",
+    "needed": "Secret de signature requis",
+    "needed-details": "Les requêtes sont refusées tant que ce Webhook n’a pas de secret de signature. Modifiez l’automatisation pour en créer un."
+  }
 }
