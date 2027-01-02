@@ -169,3 +169,58 @@ def test_memory_review_list_drops_own_published_copy(tmp_path, monkeypatch):
         item = journal.get_memory_reconciliation_item("memrecon_1")
         assert item is not None
         assert item.status == "accepted_local"
+
+
+def test_memory_review_list_survives_a_failed_close(tmp_path, monkeypatch):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        service = LightweightMemoryService(journal)
+        monkeypatch.setattr(
+            "app.controller.memory_controller.get_lightweight_memory_service",
+            lambda: service,
+        )
+
+        async def account_owner():
+            return "account-1"
+
+        monkeypatch.setattr(
+            "app.controller.memory_controller."
+            "current_authenticated_account_owner_id",
+            account_owner,
+        )
+
+        def broken_close(*args, **kwargs):
+            raise RuntimeError("close failed")
+
+        monkeypatch.setattr(
+            journal,
+            "close_redundant_memory_reconciliation_items",
+            broken_close,
+        )
+        with journal._write_transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO memory_reconciliation_items(
+                    reconciliation_id, account_owner_id, scope_type,
+                    scope_id, memory_id, local_entry_json,
+                    cloud_entry_json, status, created_at
+                ) VALUES ('memrecon_1', 'account-1', 'user', 'user-1',
+                          'memory-1', '{}', '{}', 'pending', 1)
+                """
+            )
+        app = FastAPI()
+        register_routers(app)
+        app.dependency_overrides[require_local_control_principal] = (
+            lambda: None
+        )
+
+        with TestClient(app) as client:
+            listed = client.get(
+                "/memory/reconciliation",
+                params={"scope_type": "user", "scope_id": "user-1"},
+            )
+
+        # Real conflicts must still reach the review card.
+        assert listed.status_code == 200
+        assert [
+            item["reconciliation_id"] for item in listed.json()["items"]
+        ] == ["memrecon_1"]

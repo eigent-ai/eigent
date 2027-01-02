@@ -1081,3 +1081,61 @@ def test_close_redundant_reviews_keeps_local_and_real_conflicts(journal):
         )
         == 0
     )
+
+
+def test_close_redundant_review_when_entry_was_already_kept(journal):
+    # 1.0.15: the user pressed "Keep this device" on one card, then got a
+    # second card for the same entry. Only one accepted_local row per entry
+    # fits the unique key, so the second one must not be marked the same way.
+    _add_extracted_memory(journal, "memory-own", "Prefer short replies.")
+    [published] = _published_entries(journal)
+    row = journal._connection.execute(
+        "SELECT * FROM memory_entries WHERE memory_id = 'memory-own'"
+    ).fetchone()
+    local = {
+        "kind": row["kind"],
+        "content": row["content"],
+        "priority": row["priority"],
+        "token_count": row["token_count"],
+        "created_by": row["created_by"],
+        "source_trust": row["source_trust"],
+        "sensitivity": row["sensitivity"],
+        "source_refs": json.loads(row["source_refs_json"]),
+        "deleted_at": None,
+    }
+    with journal._write_transaction() as connection:
+        for reconciliation_id, status in (
+            ("memrecon_kept", "accepted_local"),
+            ("memrecon_again", "pending"),
+        ):
+            connection.execute(
+                """
+                INSERT INTO memory_reconciliation_items(
+                    reconciliation_id, account_owner_id, scope_type,
+                    scope_id, memory_id, local_entry_json,
+                    cloud_entry_json, status, created_at
+                ) VALUES (?, 'account-1', 'user', 'user-1', 'memory-own',
+                          ?, ?, ?, 1)
+                """,
+                (
+                    reconciliation_id,
+                    json.dumps(local),
+                    json.dumps(published),
+                    status,
+                ),
+            )
+
+    assert (
+        journal.close_redundant_memory_reconciliation_items(
+            "user", "user-1", account_owner_id="account-1"
+        )
+        == 1
+    )
+    assert _pending_reviews(journal) == []
+    kept = journal.list_memory_reconciliation_items(
+        "user", "user-1", account_owner_id="account-1", status="accepted_local"
+    )
+    assert [item.reconciliation_id for item in kept] == ["memrecon_kept"]
+    # The next takeover does not bring the card back.
+    assert _merge_baseline(journal, [published]) == 0
+    assert _pending_reviews(journal) == []

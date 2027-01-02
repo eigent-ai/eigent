@@ -19668,21 +19668,56 @@ class SQLiteRunJournal:
         with self._write_transaction() as connection:
             for reconciliation_id, version in redundant:
                 # Close only if the local entry is still the one compared.
-                updated = connection.execute(
+                item = connection.execute(
                     """
-                    UPDATE memory_reconciliation_items
-                    SET status = 'accepted_local', resolved_at = ?
-                    WHERE reconciliation_id = ? AND status = 'pending'
-                      AND EXISTS (
-                        SELECT 1 FROM memory_entries AS entry
-                        WHERE entry.memory_id =
-                              memory_reconciliation_items.memory_id
-                          AND entry.version = ?
-                      )
+                    SELECT item.account_owner_id, item.scope_type,
+                           item.scope_id, item.memory_id
+                    FROM memory_reconciliation_items AS item
+                    JOIN memory_entries AS entry
+                      ON entry.memory_id = item.memory_id
+                     AND entry.version = ?
+                    WHERE item.reconciliation_id = ?
+                      AND item.status = 'pending'
                     """,
-                    (timestamp, reconciliation_id, version),
-                )
-                closed += int(updated.rowcount == 1)
+                    (version, reconciliation_id),
+                ).fetchone()
+                if item is None:
+                    continue
+                already_kept = connection.execute(
+                    """
+                    SELECT 1 FROM memory_reconciliation_items
+                    WHERE account_owner_id = ? AND scope_type = ?
+                      AND scope_id = ? AND memory_id = ?
+                      AND status = 'accepted_local'
+                    """,
+                    (
+                        item["account_owner_id"],
+                        item["scope_type"],
+                        item["scope_id"],
+                        item["memory_id"],
+                    ),
+                ).fetchone()
+                if already_kept is not None:
+                    # Only one accepted_local row per entry fits the unique
+                    # key, and the user already kept this entry once. This
+                    # item only repeats that choice: drop it.
+                    connection.execute(
+                        """
+                        DELETE FROM memory_reconciliation_items
+                        WHERE reconciliation_id = ? AND status = 'pending'
+                        """,
+                        (reconciliation_id,),
+                    )
+                else:
+                    connection.execute(
+                        """
+                        UPDATE memory_reconciliation_items
+                        SET status = 'accepted_local', resolved_at = ?
+                        WHERE reconciliation_id = ? AND status = 'pending'
+                        """,
+                        (timestamp, reconciliation_id),
+                    )
+                closed += 1
         return closed
 
     def list_memory_sync_snapshots(
