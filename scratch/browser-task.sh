@@ -17,8 +17,10 @@ CAP=cap-$RANDOM$RANDOM$RANDOM$RANDOM
 export EIGENT_LOCAL_CONTROL_CAPABILITY_FOR_TEST=$CAP
 export EIGENT_MODEL_PLATFORM=openai-compatible-model EIGENT_MODEL_TYPE=mock-model
 export EIGENT_MODEL_API_KEY=sk-test EIGENT_MODEL_API_URL=http://127.0.0.1:18080/v1
-NODE_BIN=$(dirname "$(find "$(dirname "$(dirname "$PY")")" -path '*nodejs_wheel*' -name node -type f 2>/dev/null | head -1)" 2>/dev/null)
-[ -n "$NODE_BIN" ] && export PATH="$NODE_BIN:$PATH"
+# As electron/main/init.ts does: the npm/npx wrappers in ~/.eigent/bin, then nodejs_wheel/bin.
+NODE_BIN=$(ls -d "$(dirname "$(dirname "$PY")")"/lib/python3*/site-packages/nodejs_wheel/bin 2>/dev/null | head -1)
+export PATH="$HOME/.eigent/bin:${NODE_BIN:+$NODE_BIN:}$PATH"
+echo "PATH starts: $(echo "$PATH" | cut -d: -f1-2); npm: $(command -v npm) $(npm --version 2>&1 | tail -1)"
 verify() {
   codesign --verify --deep --strict --verbose=2 "$APP" > "$OUT/codesign-$1.txt" 2>&1; local rc=$?
   echo ">>> codesign $1: exit $rc; $(grep -c 'file added' "$OUT/codesign-$1.txt") added, $(grep -c 'file modified' "$OUT/codesign-$1.txt") modified"
@@ -69,10 +71,13 @@ fi
 echo "-- model calls"; python3 -c "
 import json
 for l in open('$OUT/mock.jsonl'):
-    d = json.loads(l); print(' ', d['reply'], '| results:', [r[:80] for r in d['tool_results']][-1:])" | tail -6
+    d = json.loads(l); print(' ', d['reply'], '| results:', [r[:300] for r in d['tool_results']][-1:])" | tail -6
 echo "-- files added to the bundle since the Task began"
 find "$APP" -newer "$OUT/marker" -type f | sed "s#$APP/##" | head -20
 echo "-- ~/.eigent/browser_logs"; ls -l "$HOME/.eigent/browser_logs" 2>/dev/null | tail -n +2
+for f in "$HOME"/.eigent/browser_logs/*"$(date +%Y%m%d)"*; do [ -f "$f" ] && { echo "   $(basename "$f"): $(wc -c < "$f") bytes"; head -c 300 "$f" | tr '\n' ' ' | cut -c1-300; echo; }; done 2>/dev/null | tail -8
+echo "-- browser_log folders inside the bundle"; find "$APP" -name 'browser_log*' 2>/dev/null | head
+[ -f "$OUT/backend.log" ] && { echo "-- backend errors"; grep -iE 'error|traceback' "$OUT/backend.log" | grep -viE 'no error|error_' | cut -c1-200 | tail -5; }
 echo "-- ~/.eigent/backend_cwd"; find "$HOME/.eigent/backend_cwd" 2>/dev/null | head -10
 verify "after-$LABEL"
 [ -n "$BRAIN" ] && kill "$BRAIN" 2>/dev/null
