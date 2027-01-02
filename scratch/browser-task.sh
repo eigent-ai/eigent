@@ -53,7 +53,7 @@ fi
 cd "$RUNNER_TEMP/space-$LABEL"
 python3 "$S/approver.py" "$OUT/cli.out" "$APORT" > "$OUT/approver.log" 2>&1 &
 APID=$!
-EIGENT_LOCAL_CONTROL_CAPABILITY=$CAP timeout 300 "$PY" -I "$BACKEND/eigent_cli/__main__.py" run \
+EIGENT_LOCAL_CONTROL_CAPABILITY=$CAP perl -e 'alarm shift; exec @ARGV' 300 "$PY" -I "$BACKEND/eigent_cli/__main__.py" run \
   "Open http://127.0.0.1:18181/index.html and tell me its title." \
   --space "$RUNNER_TEMP/space-$LABEL" $([ "$SHAPE" = cli ] && echo --exit-when-waiting || echo --keep-waiting) \
   > "$OUT/cli.out" 2>&1
