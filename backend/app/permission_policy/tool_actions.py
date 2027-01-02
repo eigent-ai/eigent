@@ -927,8 +927,18 @@ def _external_tool_obvious_risk_tags(
 
 _TEXT_COMMANDS = frozenset({"echo", "printf"})
 _REDIRECTION = re.compile(r"\d*&?[<>]+&?")
-_URL_WORD = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
+# A file: address names a local file, so it is checked like a path. The AWS
+# CLI reads file:// and fileb:// followed by a path, relative or with "~".
+_URL_WORD = re.compile(r"^(?!fileb?:)[a-z][a-z0-9+.-]*://", re.I)
+_FILE_ADDRESS = re.compile(r"^fileb?:(?://)?", re.I)
 _DRIVE_PREFIX = re.compile(r"^[A-Za-z]:")
+# curl expands {a,b} sets and [a-z] or [1-9] ranges in an address. More
+# names than this are not listed one by one, and the command is refused.
+_URL_GLOB_LIMIT = 256
+_URL_GLOB_RANGE = re.compile(
+    r"^(?:(?P<first>[A-Za-z])-(?P<last>[A-Za-z])"
+    r"|(?P<low>\d+)-(?P<high>\d+))(?::(?P<step>\d+))?$"
+)
 
 
 def _segment_operands(
@@ -976,6 +986,92 @@ def _is_url_word(word: str) -> bool:
     if _WINDOWS_SHELL and _DRIVE_PREFIX.match(word):
         return False
     return bool(_URL_WORD.match(word))
+
+
+def _url_glob_range(body: str) -> list[str] | None:
+    """The names one curl ``[a-z]`` or ``[001-100:2]`` range makes.
+
+    An empty list when there are too many, None when curl would refuse it.
+    """
+
+    match = _URL_GLOB_RANGE.match(body)
+    if match is None:
+        return None
+    step = int(match["step"] or 1)
+    if step < 1:
+        return None
+    if match["first"]:
+        start, end = ord(match["first"]), ord(match["last"])
+        if end < start or (end - start) // step >= _URL_GLOB_LIMIT:
+            return [] if end >= start else None
+        return [chr(code) for code in range(start, end + 1, step)]
+    start, end = int(match["low"]), int(match["high"])
+    if end < start or (end - start) // step >= _URL_GLOB_LIMIT:
+        return [] if end >= start else None
+    width = len(match["low"]) if match["low"].startswith("0") else 0
+    return [str(number).zfill(width) for number in range(start, end + 1, step)]
+
+
+def _url_glob_names(address: str) -> list[str] | None:
+    """Each name curl's URL globbing makes of an address.
+
+    None when there are more than ``_URL_GLOB_LIMIT``. An address curl
+    would refuse to expand is returned as written.
+    """
+
+    names = [""]
+    index = 0
+    while index < len(address):
+        character = address[index]
+        end = -1
+        if character in "{[":
+            end = address.find("}" if character == "{" else "]", index + 1)
+        if end < 0:
+            choices = [character]
+            index += 1
+        else:
+            body = address[index + 1 : end]
+            choices = (
+                body.split(",") if character == "{" else _url_glob_range(body)
+            )
+            if choices is None:
+                return [address]
+            if not choices:
+                return None
+            index = end + 1
+        if len(names) * len(choices) > _URL_GLOB_LIMIT:
+            return None
+        names = [name + choice for name in names for choice in choices]
+    return names
+
+
+def _operand_targets(operand: str) -> tuple[str, ...] | None:
+    """The files one terminal word may name, or None if too many to check.
+
+    Besides the word itself: what follows each ``@``, as in curl's
+    ``@name``, ``-d@name`` and ``field@name``; and for a ``file:`` address,
+    the path after it and each name curl's globbing makes of it.
+    """
+
+    targets = [] if operand.startswith("-") else [operand]
+    targets.extend(
+        operand[index + 1 :]
+        for index, character in enumerate(operand)
+        if character == "@"
+    )
+    for target in tuple(targets):
+        prefix = _FILE_ADDRESS.match(target)
+        if prefix is None:
+            continue
+        spellings = (target, target[prefix.end() :])
+        targets.append(spellings[1])
+        if "{" in target or "[" in target:
+            for spelling in spellings:
+                names = _url_glob_names(spelling)
+                if names is None:
+                    return None
+                targets.extend(names)
+    return tuple(target for target in dict.fromkeys(targets) if target)
 
 
 def _is_protected_operand(
@@ -1045,14 +1141,18 @@ def _protected_command_target(
             operand = word.split("=", 1)[-1].strip("()<>;'\" ")
             if _WINDOWS_SHELL:
                 operand = windows_operand(operand)
-            if (
-                not operand
-                or _is_url_word(operand)
-                or (operand.startswith("-") and not redirected)
-            ):
+            if not operand or _is_url_word(operand):
                 continue
-            if _is_protected_operand(
-                operand, directory, redirected=redirected
+            if redirected:
+                if _is_protected_operand(operand, directory, redirected=True):
+                    return True
+                continue
+            targets = _operand_targets(operand)
+            if targets is None:
+                return True
+            if any(
+                _is_protected_operand(target, directory, redirected=False)
+                for target in targets
             ):
                 return True
         directory = _changed_directory(segment, directory)
