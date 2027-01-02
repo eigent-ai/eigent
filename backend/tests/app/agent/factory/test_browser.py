@@ -51,6 +51,55 @@ def test_electron_browser_pool_allocates_by_target_not_shared_port():
     assert pool.acquire_browser(browsers, "session-3", "task-1") == browsers[0]
 
 
+def test_electron_pool_skips_targets_an_earlier_task_used():
+    """Warm follow-ups reuse the first request's list of WebViews.
+
+    A WebView an earlier Task opened a page in no longer has its marker URL,
+    so the browser guard can't find it; the pool must hand out another one.
+    """
+    pool = CdpBrowserPoolManager()
+    browsers = [
+        {
+            "port": 9222,
+            "managedBy": "electron",
+            "targetUrl": f"about:blank#eigent-browser-toolkit={n}",
+        }
+        for n in (1, 2)
+    ]
+    module = "app.agent.factory.browser"
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value={"about:blank#eigent-browser-toolkit=2"},
+    ) as listed:
+        assert pool.acquire_browser(browsers, "s-1", "task-2") == browsers[1]
+        assert pool.acquire_browser(browsers, "s-2", "task-2") is None
+    listed.assert_called_with("http://localhost:9222")
+
+
+def test_electron_pool_keeps_the_list_when_targets_cannot_be_listed():
+    pool = CdpBrowserPoolManager()
+    browsers = [
+        {
+            "port": 9222,
+            "managedBy": "electron",
+            "targetUrl": "about:blank#eigent-browser-toolkit=1",
+        },
+        # Not an Electron WebView: never filtered.
+        {"port": 9333, "isExternal": True},
+    ]
+    module = "app.agent.factory.browser"
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value=None,
+    ):
+        assert pool.acquire_browser(browsers, "s-1", "task-1") == browsers[0]
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value=set(),
+    ):
+        assert pool.acquire_browser(browsers, "s-2", "task-1") == browsers[1]
+
+
 def test_browser_agent_creation(sample_chat_data):
     """Test browser_agent creates agent with search tools."""
     options = Chat(**sample_chat_data)

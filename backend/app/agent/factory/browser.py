@@ -44,7 +44,10 @@ from app.component.environment import env
 from app.hands.interface import IHands
 from app.model.chat import Chat
 from app.service.task import Agents
-from app.utils.browser_launcher import normalize_cdp_url
+from app.utils.browser_launcher import (
+    normalize_cdp_url,
+    unused_eigent_embedded_browser_target_urls,
+)
 from app.utils.file_utils import get_working_directory
 
 
@@ -70,6 +73,28 @@ def _get_browser_endpoint(browser: dict) -> str:
         return endpoint
 
     return f"http://localhost:{_get_browser_port(browser)}"
+
+
+def _electron_target_url(browser: dict) -> str | None:
+    if browser.get("managedBy") != "electron":
+        return None
+    target_url = str(browser.get("targetUrl") or "").strip()
+    return target_url or None
+
+
+def _unused_electron_targets(
+    cdp_browsers: list[dict],
+) -> dict[str, set[str] | None]:
+    """Marker URLs still unused per Electron endpoint (None: can't tell)."""
+    endpoints = {
+        _get_browser_endpoint(browser)
+        for browser in cdp_browsers
+        if _electron_target_url(browser)
+    }
+    return {
+        endpoint: unused_eigent_embedded_browser_target_urls(endpoint)
+        for endpoint in endpoints
+    }
 
 
 class CdpBrowserPoolManager:
@@ -109,11 +134,28 @@ class CdpBrowserPoolManager:
         Returns:
             Browser configuration dict or None if all occupied.
         """
+        unused_targets = _unused_electron_targets(cdp_browsers)
         with self._lock:
             for browser in cdp_browsers:
                 try:
                     port = _get_browser_port(browser)
                 except (TypeError, ValueError):
+                    continue
+                target_url = _electron_target_url(browser)
+                unused_here = (
+                    unused_targets.get(_get_browser_endpoint(browser))
+                    if target_url
+                    else None
+                )
+                if unused_here is not None and target_url not in unused_here:
+                    # An earlier Task in this Session opened a page in this
+                    # WebView, so its marker URL is gone and the browser
+                    # guard could not find it. Warm follow-ups reuse the
+                    # first request's list; take a WebView still unused.
+                    logger.info(
+                        "Skipping an Eigent browser target an earlier Task "
+                        f"already used: {target_url}"
+                    )
                     continue
                 browser_key = self._browser_key(browser)
                 if browser_key and browser_key not in self._occupied_browsers:

@@ -187,6 +187,42 @@ def has_eigent_embedded_browser_target(
     )
 
 
+def unused_eigent_embedded_browser_target_urls(
+    cdp_url: str,
+) -> set[str] | None:
+    """Return the marker URLs of Eigent WebViews no page has been opened in.
+
+    A WebView keeps its marker URL only until a browser session navigates it,
+    so a descriptor from an earlier request whose URL is gone here belongs to
+    a page that an earlier Task already used. Returns None when the endpoint
+    cannot be listed, so callers keep their previous behaviour.
+    """
+
+    normalized, host, _ = normalize_cdp_url(cdp_url)
+    if not is_local_cdp_host(host):
+        return None
+    try:
+        import httpx
+
+        response = httpx.get(f"{normalized}/json/list", timeout=2.0)
+        if response.status_code != 200:
+            return None
+        targets = response.json()
+    except Exception:
+        return None
+    if not isinstance(targets, list):
+        return None
+    return {
+        str(target.get("url"))
+        for target in targets
+        if isinstance(target, dict)
+        and target.get("type") in {"page", "webview"}
+        and str(target.get("url") or "").startswith(
+            EIGENT_EMBEDDED_BROWSER_TARGET_PREFIX
+        )
+    }
+
+
 def _is_camel_blank_target_url(url: str) -> bool:
     """Mirror the upstream Browser Toolkit's generic blank-page matcher."""
     return (
