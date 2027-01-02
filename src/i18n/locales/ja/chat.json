@@ -630,5 +630,7 @@
   "image-open": "{{name}} を開く",
   "image-open-in-preview": "プレビューで開く",
   "image-viewer-fit": "ウィンドウに合わせる",
-  "image-zoom-level": "拡大率"
+  "image-zoom-level": "拡大率",
+  "eigent-newer-than-app": "❌ このアプリは接続先の Eigent より古いため、そこでタスクを開始できません。このアプリを更新してから、もう一度お試しください。",
+  "eigent-older-than-app": "❌ このアプリの接続先の Eigent はこのアプリより古いため、そこでタスクを開始できません。その Eigent を更新してから、もう一度お試しください。"
 }

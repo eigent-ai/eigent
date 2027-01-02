@@ -634,5 +634,7 @@
   "image-open": "{{name}} öffnen",
   "image-open-in-preview": "In der Vorschau öffnen",
   "image-viewer-fit": "An Fenster anpassen",
-  "image-zoom-level": "Zoomstufe"
+  "image-zoom-level": "Zoomstufe",
+  "eigent-newer-than-app": "❌ Diese App ist älter als das Eigent, mit dem sie verbunden ist, und kann dort keine Aufgaben starten. Aktualisiere diese App und versuche es dann noch einmal.",
+  "eigent-older-than-app": "❌ Das Eigent, mit dem diese App verbunden ist, ist älter als diese App, daher kann sie dort keine Aufgaben starten. Aktualisiere dieses Eigent und versuche es dann noch einmal."
 }

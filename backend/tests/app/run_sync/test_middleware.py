@@ -20,6 +20,24 @@ import pytest
 
 from app.run_sync import middleware, runtime
 
+HOSTED_SERVER = "https://dev.eigent.ai"
+
+
+@pytest.fixture
+def run_sync_server(monkeypatch):
+    """Name the one server that may receive Task records."""
+
+    def name(value: str | None) -> None:
+        if value is None:
+            monkeypatch.delenv(runtime.RUN_SYNC_SERVER_ENV, raising=False)
+        else:
+            monkeypatch.setenv(runtime.RUN_SYNC_SERVER_ENV, value)
+        runtime._run_sync_server.cache_clear()
+
+    name(None)
+    yield name
+    runtime._run_sync_server.cache_clear()
+
 
 @pytest.mark.asyncio
 async def test_authorized_traffic_uses_process_owned_desktop_identity(
@@ -65,8 +83,9 @@ async def test_unauthorized_traffic_does_not_configure_cloud_sync(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_runtime_falls_back_to_process_owned_desktop_identity(
-    monkeypatch,
+    monkeypatch, run_sync_server
 ):
+    run_sync_server(HOSTED_SERVER)
     event_worker = SimpleNamespace(configure=Mock())
     command_worker = SimpleNamespace(configure=Mock())
     monkeypatch.setattr(runtime, "_default_worker", event_worker)
@@ -95,26 +114,58 @@ async def test_runtime_falls_back_to_process_owned_desktop_identity(
 
 
 @pytest.mark.parametrize(
-    ("server_url", "expected"),
+    ("named", "server_url", "expected"),
     [
-        ("http://localhost:3001", False),
-        ("http://127.0.0.1:3001/api/v1", False),
-        ("http://host.docker.internal:3001", False),
-        ("https://self-host.example.test", False),
-        ("https://eigent.ai", True),
-        ("https://dev.eigent.ai/api/v1", True),
+        # Nothing is named: no server receives Task records.
+        (None, HOSTED_SERVER, False),
+        ("", HOSTED_SERVER, False),
+        ("not a url", HOSTED_SERVER, False),
+        # Only the named server does, however its address is written.
+        (HOSTED_SERVER, HOSTED_SERVER, True),
+        (HOSTED_SERVER, "https://dev.eigent.ai/api/v1", True),
+        (HOSTED_SERVER, "https://DEV.eigent.ai:443/", True),
+        (
+            "https://sync.example.test:8443",
+            "https://sync.example.test:8443",
+            True,
+        ),
+        # Another host, port or scheme is another server.
+        (HOSTED_SERVER, "https://eigent.ai", False),
+        (HOSTED_SERVER, "https://dev.eigent.ai.example.test", False),
+        (HOSTED_SERVER, "http://dev.eigent.ai", False),
+        (HOSTED_SERVER, "https://dev.eigent.ai:8443", False),
+        (HOSTED_SERVER, "http://localhost:3001", False),
+        (HOSTED_SERVER, "https://self-host.example.test", False),
+        (HOSTED_SERVER, "", False),
     ],
 )
-def test_only_eigent_operated_servers_use_hosted_control_plane(
-    monkeypatch, server_url, expected
+def test_only_the_named_server_receives_task_records(
+    monkeypatch, run_sync_server, named, server_url, expected
 ):
     monkeypatch.setattr(
         runtime,
         "env",
         lambda _key, default="": default,
     )
+    run_sync_server(named)
 
+    assert runtime.run_records_may_sync_to(server_url) is expected
+    # The name another module imports answers the same.
     assert runtime._uses_eigent_hosted_control_plane(server_url) is expected
+
+
+def test_a_request_cannot_name_the_server_its_records_go_to(
+    monkeypatch, run_sync_server
+):
+    # env() also returns values that one Task supplies; the named server is
+    # read from the process environment only.
+    monkeypatch.setattr(
+        runtime, "env", lambda _key, default="": "https://attacker.example"
+    )
+    run_sync_server(HOSTED_SERVER)
+
+    assert runtime.run_records_may_sync_to("https://attacker.example") is False
+    assert runtime.run_records_may_sync_to(None) is False
 
 
 @pytest.mark.asyncio
@@ -123,8 +174,10 @@ def test_only_eigent_operated_servers_use_hosted_control_plane(
     ["http://localhost:3001", "https://self-host.example.test"],
 )
 async def test_self_host_configures_command_worker_only(
-    monkeypatch, server_url
+    monkeypatch, run_sync_server, server_url
 ):
+    # Even with a hosted server named, another server gets no Task records.
+    run_sync_server(HOSTED_SERVER)
     command_worker = SimpleNamespace(configure=Mock())
     monkeypatch.setattr(runtime, "_default_worker", None)
     monkeypatch.setattr(runtime, "_default_command_worker", command_worker)

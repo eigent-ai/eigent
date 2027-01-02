@@ -638,5 +638,7 @@
   "image-open": "Apri {{name}}",
   "image-open-in-preview": "Apri nell’anteprima",
   "image-viewer-fit": "Adatta alla finestra",
-  "image-zoom-level": "Livello di zoom"
+  "image-zoom-level": "Livello di zoom",
+  "eigent-newer-than-app": "❌ Questa app è più vecchia dell'Eigent a cui è collegata, quindi non può avviare compiti lì. Aggiorna questa app e riprova.",
+  "eigent-older-than-app": "❌ L'Eigent a cui è collegata questa app è più vecchio dell'app, quindi non può avviare compiti lì. Aggiorna quell'Eigent e riprova."
 }

@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { getProxyBaseURL } from '@/lib';
 import { saveConnectorSetting } from '@/lib/deviceSettings';
 import { recordPermissionResolved } from '@/lib/events/appEvents';
 
@@ -47,8 +48,9 @@ export class OAuth {
 
     this.url = mcp.url;
     this.provider = mcp.provider;
+    // The callback goes to the server this app is set up for.
     this.redirect_uris = [
-      `https://dev.eigent.ai/api/v1/oauth/${this.provider}/callback`,
+      `${getProxyBaseURL()}/api/v1/oauth/${this.provider}/callback`,
     ];
     this.authServerUrl = new URL(mcp.url).origin;
     this.resourcePath = mcp?.resourcePath || this.resourcePath;
