@@ -50,6 +50,22 @@ _PARAMETER_BY_TRANSPORT = {
 }
 # Compatibility only. New registrations belong in the catalog, never here.
 _OPENAI_REASONING_MODEL_PREFIXES = ("codex", "gpt-5", "o1", "o3", "o4")
+# Gemini model ids are typed by the user and change with every release, so an
+# exact catalog entry cannot cover them. Gemini's OpenAI-compatible endpoint
+# accepts `reasoning_effort` low/medium/high on its thinking models (2.5 and
+# later). Gemini 1.x and 2.0 do not think, so they keep the provider default.
+_GEMINI_MODEL_PREFIX = "gemini-"
+_GEMINI_NON_THINKING_PREFIXES = ("gemini-1", "gemini-2.0")
+
+
+def _is_gemini_thinking_model(platform: str, model: str) -> bool:
+    if platform != "gemini":
+        return False
+    # The Gemini API also accepts the resource form `models/<id>`.
+    model = model.removeprefix("models/")
+    return model.startswith(_GEMINI_MODEL_PREFIX) and not model.startswith(
+        _GEMINI_NON_THINKING_PREFIXES
+    )
 
 
 class ModelCapabilityMetadata(BaseModel):
@@ -235,6 +251,22 @@ class ModelCapabilityRegistry:
                 and not is_cloud
             ):
                 transport = "responses"
+            parameter = _PARAMETER_BY_TRANSPORT[transport]
+        elif (
+            _is_gemini_thinking_model(platform, model)
+            and not is_cloud
+            # Gemini has no Responses endpoint; effort rides Chat Completions.
+            and transport == "chat_completions"
+        ):
+            supported = (
+                ThinkingEffort.LOW,
+                ThinkingEffort.MEDIUM,
+                ThinkingEffort.HIGH,
+            )
+            mapping = {effort: effort.value for effort in supported}
+            # Gemini 3 thinks at its highest level unless told otherwise;
+            # keep Default close to that instead of lowering it to medium.
+            default = ThinkingEffort.HIGH
             parameter = _PARAMETER_BY_TRANSPORT[transport]
         else:
             supported = ()

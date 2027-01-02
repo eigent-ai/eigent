@@ -291,3 +291,66 @@ def test_invalid_catalog_does_not_fall_back_to_prefixes():
                 "models": [_metadata(), _metadata()],
             }
         )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-3-flash",
+        "Gemini-3.1-Pro ",
+        "models/gemini-2.5-flash",
+    ],
+)
+def test_gemini_thinking_models_are_recognised_by_name(model):
+    capability = ModelCapabilityRegistry().resolve(
+        model_platform="gemini", model_type=model
+    )
+    assert capability.source == "legacy_adapter"
+    assert capability.transport == "chat_completions"
+    assert capability.provider_parameter_name == "reasoning_effort"
+    assert capability.supported_efforts == (
+        ThinkingEffort.LOW,
+        ThinkingEffort.MEDIUM,
+        ThinkingEffort.HIGH,
+    )
+    assert capability.default_effort is ThinkingEffort.HIGH
+    for effort in (ThinkingEffort.LOW, ThinkingEffort.MEDIUM):
+        resolved = capability.resolve(effort, allow_dynamic_remap=False)
+        assert resolved.provider_value == effort.value
+        assert not resolved.remapped
+
+
+@pytest.mark.parametrize("effort", [ThinkingEffort.XHIGH, ThinkingEffort.MAX])
+def test_gemini_runs_a_higher_effort_at_high(effort):
+    capability = ModelCapabilityRegistry().resolve(
+        model_platform="gemini", model_type="gemini-2.5-pro"
+    )
+    resolved = capability.resolve(effort, allow_dynamic_remap=True)
+    assert resolved.requested is effort
+    assert resolved.effective is ThinkingEffort.HIGH
+    assert resolved.provider_value == "high"
+    assert resolved.remapped
+
+
+@pytest.mark.parametrize(
+    "platform,model,kwargs",
+    [
+        ("gemini", "gemini-2.0-flash", {}),
+        ("gemini", "gemini-1.5-pro", {}),
+        ("gemini", "gemma-3-27b-it", {}),
+        # Gemini has no Responses endpoint for the effort to ride on.
+        ("gemini", "gemini-2.5-pro", {"api_mode": "responses"}),
+        # Eigent Cloud keeps its own checks.
+        ("gemini", "gemini-2.5-pro", {"is_cloud": True}),
+        # Only the Gemini provider is matched by name.
+        ("openai-compatible-model", "gemini-2.5-pro", {}),
+    ],
+)
+def test_other_gemini_routes_stay_at_provider_default(platform, model, kwargs):
+    capability = ModelCapabilityRegistry().resolve(
+        model_platform=platform, model_type=model, **kwargs
+    )
+    assert capability.supported_efforts == ()
+    assert capability.snapshot()["status"] == "unknown_model"

@@ -13,7 +13,8 @@ Resolution uses the first applicable source:
 1. A provider/model-scoped `extra_params.model_capability` override.
 1. An exact provider/model entry in the catalog, except for Codex subscription
    authentication, which retains its existing adapter mapping.
-1. The Codex subscription adapter or the legacy OpenAI/Azure adapter rules.
+1. The Codex subscription adapter, the legacy OpenAI/Azure adapter rules, or
+   the Gemini name rule.
 1. An unknown-model result when no capability has been registered.
 
 The built-in catalog is
@@ -50,7 +51,16 @@ Legacy OpenAI/Azure prefix rules remain compatibility fallbacks. New models shou
 use a catalog entry or override. Because a prefix match only infers the supported
 efforts, such a model runs a requested effort outside them at the nearest
 supported one (for example `xhigh` at `high`) and records both the requested and
-the effective effort, instead of failing admission. The existing Codex subscription mapping of
+the effective effort, instead of failing admission.
+
+Gemini model ids are typed by the user and change with each release, so the
+`gemini` provider is also matched by name rather than by catalog entry. A model
+whose id starts with `gemini-` (optionally as `models/gemini-…`) supports `low`,
+`medium`, and `high`, sent as `reasoning_effort` over Google's OpenAI-compatible
+Chat Completions endpoint. `xhigh` and `max` run at `high`, and Default runs at
+`high`, which matches Gemini 3's own default. Gemini 1.x and 2.0 models, which do
+not think, Responses transport, Eigent Cloud, and Gemini ids served through
+other providers stay unknown models at their provider default. The existing Codex subscription mapping of
 `max` to `xhigh` is unchanged. The historical product alias `ultra` normalizes to
 the product effort `max`; `ultra` is not forwarded as a provider value.
 
