@@ -14,6 +14,7 @@
 
 import os
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -46,7 +47,7 @@ def test_managed_space_changes_enter_durable_project_output_lane(
     for path in (generated_report, internal_todo, internal_terminal_log):
         os.utime(path, (30, 30))
 
-    monkeypatch.setattr(artifacts, "get_eigent_root", lambda: eigent_root)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
     snapshot = SimpleNamespace(
         task_id="run-1",
         project_id="project-1",

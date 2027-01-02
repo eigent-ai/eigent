@@ -15,21 +15,24 @@ uv run python main.py
 
 ### Environment Variables (Standalone)
 
-| Variable                           | Default             | Description                                                                               |
-| ---------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
-| `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                            |
-| `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                    |
-| `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)               |
-| `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                     |
-| `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                            |
-| `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                         |
-| `EIGENT_DEPLOYMENT_TYPE`           | (auto)              | `local` / `cloud_vm` / `sandbox` / `docker`; determines Hands capabilities (see ADR-0006) |
-| `EIGENT_HANDS_MODE`                | -                   | Set to `remote` to enable `RemoteHands` (remote cluster resource mode)                    |
-| `EIGENT_HANDS_CLUSTER_CONFIG_FILE` | -                   | Path to `RemoteHands` config file (TOML); **recommended**                                 |
-| `EIGENT_HANDS_TERMINAL`            | -                   | Override terminal hand: `1`/`true`/`yes` or `0`/`false`/`no`                              |
-| `EIGENT_HANDS_BROWSER`             | -                   | Override browser hand                                                                     |
-| `EIGENT_HANDS_FILESYSTEM`          | -                   | Override filesystem scope: `full` / `workspace_only`                                      |
-| `EIGENT_HANDS_MCP`                 | -                   | Override MCP mode: `all` / `allowlist`                                                    |
+| Variable                           | Default             | Description                                                                                               |
+| ---------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                                            |
+| `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                                    |
+| `EIGENT_BRAIN_AUTH_PROVIDER`       | -                   | `signed_token` to check a signed token; see [Signed access tokens](#signed-access-tokens)                 |
+| `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)                               |
+| `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                                     |
+| `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                                            |
+| `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                                         |
+| `EIGENT_DEPLOYMENT_TYPE`           | (auto)              | `local` / `cloud_vm` / `sandbox` / `docker`; determines Hands capabilities (see ADR-0006)                 |
+| `EIGENT_SPACE_ROOT`                | -                   | Away from `local`, a Space may use a folder inside this one; any other folder is refused                  |
+| `EIGENT_SPACE_FOLDERS`             | -                   | Away from `local`, set to `true` when the disk is kept: a Space keeps one folder that Eigent makes for it |
+| `EIGENT_HANDS_MODE`                | -                   | Set to `remote` to enable `RemoteHands` (remote cluster resource mode)                                    |
+| `EIGENT_HANDS_CLUSTER_CONFIG_FILE` | -                   | Path to `RemoteHands` config file (TOML); **recommended**                                                 |
+| `EIGENT_HANDS_TERMINAL`            | -                   | Override terminal hand: `1`/`true`/`yes` or `0`/`false`/`no`                                              |
+| `EIGENT_HANDS_BROWSER`             | -                   | Override browser hand                                                                                     |
+| `EIGENT_HANDS_FILESYSTEM`          | -                   | Override filesystem scope: `full` / `workspace_only`                                                      |
+| `EIGENT_HANDS_MCP`                 | -                   | Override MCP mode: `all` / `allowlist`                                                                    |
 
 ### Network access
 
@@ -85,6 +88,242 @@ Task's shell commands, can still read it from the process that launched the
 Brain (on Windows, the venv's `python.exe` launcher) or, on Linux, from
 `/proc/<pid>/environ`. Restart to change it.
 The desktop app and `eigent brain start` do not use this variable.
+
+### Signed access tokens
+
+Instead of one shared token, a standalone Brain can check a signed token (a
+JWT) that a sign-in service of yours issues to each person. The Brain keeps
+only the public keys, so it holds no secret, and each token says who is
+calling and expires on its own.
+
+```bash
+export EIGENT_BRAIN_AUTH_PROVIDER=signed_token
+export EIGENT_BRAIN_TOKEN_ISSUER=https://signin.example.com
+export EIGENT_BRAIN_TOKEN_AUDIENCE=my-brain
+export EIGENT_BRAIN_TOKEN_KEYS_URL=https://signin.example.com/keys.json
+uv run python main.py
+```
+
+| Variable                        | Description                                                                      |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `EIGENT_BRAIN_AUTH_PROVIDER`    | `signed_token`, or another provider; see [Replaceable parts](#replaceable-parts) |
+| `EIGENT_BRAIN_TOKEN_ISSUER`     | Required. The issuer (`iss`) that a token must name                              |
+| `EIGENT_BRAIN_TOKEN_AUDIENCE`   | Required. The audience (`aud`) that a token must name: this Brain                |
+| `EIGENT_BRAIN_TOKEN_KEYS_FILE`  | Public keys in a file: a JSON Web Key Set, one JWK, or a PEM public key          |
+| `EIGENT_BRAIN_TOKEN_KEYS_URL`   | Or an `https` address that serves a JSON Web Key Set                             |
+| `EIGENT_BRAIN_TOKEN_ALGORITHMS` | Optional. Accepted signature algorithms, comma-separated                         |
+| `EIGENT_BRAIN_TOKEN_CLAIMS`     | Optional. Other claim names, for example `tenant_id=tid,role=groups`             |
+
+- **Token.** Clients send it in `X-Eigent-Brain-Token`, like the shared token.
+  It must be signed with one of the public keys and carry `exp`, the issuer
+  and the audience above, `sub` (the person) and `tenant_id` (the account the
+  person acts for). `role` and `channel` are optional. Only public-key
+  algorithms are accepted: ES256, ES384, ES512, EdDSA, PS256, PS384, PS512,
+  RS256, RS384 and RS512.
+- **Refusals.** `401` with a `detail.code` of `brain_access_token_required`,
+  `brain_access_token_invalid` or `brain_access_token_expired`. `503` with
+  `brain_access_keys_unavailable` while the keys cannot be read.
+- **Keys.** The Brain reads the keys again every five minutes, and at once
+  when a token names a key it does not know, so keys can be replaced without
+  a restart. Give it one of the file and the address, not both.
+- **Whose data.** A request works on the files and settings of the person
+  its token names. The `email` and `user_id` that a request carries, in the
+  query or in a JSON body, and the `X-User-ID` header are replaced with that
+  person. A `channel` in the token replaces `X-Channel`.
+- **Whose Tasks.** A Session or a Space belongs to the person who first uses
+  it, with everything in it. For anybody else, requests that name one of its
+  ids get `404`, and lists leave it out. The same goes for Sessions from
+  before the provider was set: they belong to nobody. Two people cannot work
+  in one Space yet. Connectors that are signed in on this computer and the
+  browser's cookies are still shared by everybody who uses the Brain.
+  `POST /v1/brain/shutdown` answers `403`.
+- **Whose files.** A Task's tools refuse paths in another person's folders
+  under `~/eigent` and `~/.eigent`, and files that another person uploaded.
+  With the `local` sandbox a command can still get around that, because every
+  command runs as the same system user. When several people use one Brain, set
+  `EIGENT_SANDBOX_PROVIDER=container` as well.
+- **Host names.** The Brain answers requests addressed to `localhost`,
+  `127.0.0.1` and `::1`. List every other name that clients or a reverse proxy
+  use for it in `EIGENT_BRAIN_ALLOWED_HOSTS`, separated by commas
+  (`brain.example.com`, `*.example.com`, or `*` for any). Other requests get
+  `400` with `brain_host_not_allowed`.
+- **Web pages.** A web page may call the Brain only when its origin is in
+  `EIGENT_CORS_ORIGINS`, or when the Brain served the page itself. Other pages
+  get `403` with `brain_origin_not_allowed`, and with no origin listed the
+  Brain sends no CORS headers. Clients that are not web pages are not
+  affected.
+- **Shared token.** `EIGENT_BRAIN_ACCESS_TOKEN` is not used while a provider
+  is set, and file links need the signed token too.
+- **Folders.** Away from `local`, each caller works in the folders that Eigent
+  makes for them (`EIGENT_SPACE_FOLDERS`). `EIGENT_SPACE_ROOT` is not used
+  while a provider is set, because it is one folder for everybody.
+- **Starting.** With a setting that cannot be used, the Brain does not start.
+  Any listening address is allowed, because every request needs a token.
+
+The desktop app and `eigent brain start` do not use these variables.
+
+### Replaceable parts
+
+Some parts of the Brain can be replaced by a setting. Each has an interface, a
+setting that names the provider to use, and a default that keeps the behaviour
+described above.
+
+| Part                          | Setting                             | Default | Built in               |
+| ----------------------------- | ----------------------------------- | ------- | ---------------------- |
+| Who may call the Brain        | `EIGENT_BRAIN_AUTH_PROVIDER`        | `none`  | `none`, `signed_token` |
+| Where files are kept          | `EIGENT_STORAGE_PROVIDER`           | `local` | `local`                |
+| Sandbox for a Session's tools | `EIGENT_SANDBOX_PROVIDER`           | `local` | `local`, `container`   |
+| Backup of the run records     | `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`  | `none`                 |
+
+- **Adding a provider.** Put it in a module of its own that defines
+  `register_providers(registry)` and calls
+  `registry.register("sandbox", "my-name", MyProvider)`. Name the module in
+  `EIGENT_PROVIDER_MODULES` (a comma-separated list of importable module
+  names), and select the provider with the setting of its kind. No existing
+  file changes.
+- **When settings are read.** Once, when the Brain starts, from the environment
+  it was started with (including `~/.eigent/.env`). A Task, a request or a saved
+  connector value cannot change which provider runs. Restart to change one.
+- **A wrong setting stops the Brain at start.** An unknown provider name, or a
+  module that cannot be loaded, is an error that names the setting. The Brain
+  never falls back to the default without saying so.
+
+### Where files are kept
+
+One path resolver (`app/file_access/path_resolver.py`) decides every folder the
+Brain uses. A storage provider sits behind it and says where the files in those
+folders really live. It is asked when a Task's folders are fixed, after a tool
+that may have changed files, and when the Task stops.
+
+The built-in provider, `local`, keeps files in those folders and does nothing
+more. Another one implements `IStorageProvider`
+(`app/file_access/interface.py`) and is registered as kind `storage`. If it
+fails while it saves or closes, the Task's result does not change; the failure
+is in the Brain's log.
+
+### Run a Session's commands in a container
+
+With `EIGENT_SANDBOX_PROVIDER=local` (the default) a Session's tools run as the
+Brain's own process, as they always have.
+
+With `EIGENT_SANDBOX_PROVIDER=container` the terminal tool runs each Session's
+commands in a container of its own, started through a container command line
+such as `docker`.
+
+| Variable                                | Default   | Description                                                             |
+| --------------------------------------- | --------- | ----------------------------------------------------------------------- |
+| `EIGENT_SANDBOX_CONTAINER_IMAGE`        | -         | Required. The image commands run in; it supplies every tool they need   |
+| `EIGENT_SANDBOX_CONTAINER_RUNTIME`      | `docker`  | The container command line, for example `podman`                        |
+| `EIGENT_SANDBOX_CONTAINER_SHELL`        | `sh`      | The shell in the image that runs a command, for example `bash`          |
+| `EIGENT_SANDBOX_CONTAINER_NETWORK`      | `default` | `default` leaves the runtime's network on; `none` gives no network      |
+| `EIGENT_SANDBOX_CONTAINER_IDLE_SECONDS` | `900`     | How long a container is kept after its Session's last Task has finished |
+| `EIGENT_SANDBOX_CONTAINER_USER`         | -         | Who commands run as, for example `root`; see below for the default      |
+
+- **What a command can see.** Only the folders the container was given, each at
+  the same path as on the Brain's machine. Today that is the Session's working
+  folder. The Brain's environment variables are not passed in.
+- **Who a command runs as.** On Linux, the Brain's own user, so files a command
+  makes in the Space folder belong to that user. Where the container runtime
+  already takes care of that (macOS, or a runtime that runs without root), and
+  for a Brain that runs as root, the image's default user.
+- **The image.** The first Task fetches it when the machine does not have it,
+  and fails if that takes more than five minutes. Fetch a large image first.
+- **What still runs in the Brain's own process.** Everything except terminal
+  commands: file tools, the browser, and MCP servers.
+- **This is not a security boundary.** It limits which folders a command sees.
+  It sets no CPU or memory limits, does not filter the network beyond on or
+  off, and does not block the addresses a cloud host reserves for its own
+  services. Do not rely on it to separate people who do not trust each other.
+- **Limits.**
+  - The Brain must run on Linux or macOS and be able to run the container
+    command line. It does not start with this setting on Windows.
+  - Commands that need a Workspace's protected environment values are refused.
+  - A Space that works in a separate checkout for each agent gets one container
+    for each checkout, because a running container cannot be given more
+    folders. `git` does not work inside those containers: the checkout points
+    at a repository folder that the container cannot see.
+  - A Brain that did not stop normally leaves its containers behind. They are
+    removed when it next starts a container. Stopping it normally removes all
+    of them.
+  - If the container cannot be started, the terminal tool fails with the
+    reason. Commands are never run outside the container instead.
+
+### Back up the run records
+
+The run records (Sessions, Tasks and their history) are one database file on the
+machine's own disk, `~/.eigent/run-journal.sqlite3`. A backup provider can copy
+it out and bring it back:
+
+- At start, when the machine has no run records, the provider is asked for the
+  last saved copy before the records are opened. Records that exist are never
+  replaced. If the restore fails, the Brain does not start.
+- After run events are saved, the provider is told, and it can ask for a
+  consistent copy of the file while the Brain keeps writing.
+- Before the records are closed, the provider gets a last chance to copy.
+
+The built-in provider, `none`, does nothing. The database file itself stays on
+a local disk: do not point `EIGENT_RUN_JOURNAL_PATH` at a network mount.
+
+### Run the Brain in a container
+
+`backend/Dockerfile` builds an image that runs the Brain with no window. Build
+it from the repository root:
+
+```bash
+docker build -f backend/Dockerfile -t eigent-brain .
+
+docker run -d --name eigent-brain \
+  -p 5001:5001 \
+  -v eigent-data:/data \
+  -e EIGENT_BRAIN_ACCESS_TOKEN="$(openssl rand -hex 32)" \
+  -e EIGENT_MODEL_PLATFORM=openai \
+  -e EIGENT_MODEL_TYPE=gpt-5.2 \
+  -e EIGENT_MODEL_API_KEY=sk-... \
+  eigent-brain
+
+curl http://localhost:5001/health
+```
+
+- **Settings.** All of them come from the environment. Nothing is read from a
+  file in the image.
+- **State.** Everything the Brain keeps is under `/data` (the image sets
+  `HOME=/data`, and the Brain writes to `~/.eigent`). Mount a volume there.
+  Only the Brain's process id file is written elsewhere, in the image's own
+  `runtime` folder.
+- **Access.** The image listens on every address, so it does not start without
+  `EIGENT_BRAIN_ACCESS_TOKEN`. See [Network access](#network-access).
+- **Folders.** A Space works in a folder inside `EIGENT_SPACE_ROOT`, which the
+  image sets to `/data`. Make the folder first, for example
+  `docker exec eigent-brain mkdir /data/my-project`, or mount one of yours at
+  `/data/my-project`. The image runs as user id 10001, which must be able to
+  write there. Any other folder is refused, and so is the Brain's own
+  `/data/.eigent`.
+- **What it can do.** Inside a container the Brain limits file access to its
+  workspace folder and has no browser. The image has `git` and Python. It has
+  no Node.js, so MCP servers started with `npx` do not run in it.
+- **Not included.** The container sandbox above needs a container command line
+  on the Brain's machine, and this image has none.
+
+| Variable                            | Default in the image                | Description                                                                         |
+| ----------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------- |
+| `EIGENT_BRAIN_ACCESS_TOKEN`         | - (required)                        | Token every client sends                                                            |
+| `EIGENT_BRAIN_HOST`                 | `0.0.0.0`                           | Listening address                                                                   |
+| `EIGENT_BRAIN_PORT`                 | `5001`                              | Listening port                                                                      |
+| `HOME`                              | `/data`                             | The one folder that holds state                                                     |
+| `EIGENT_WORKSPACE`                  | `/data/.eigent/workspace`           | Working folder for Sessions                                                         |
+| `EIGENT_SPACE_ROOT`                 | `/data`                             | A Space may only use a folder inside this one                                       |
+| `EIGENT_SPACE_FOLDERS`              | `true`                              | A Space with no folder of its own keeps one that Eigent makes, with version history |
+| `EIGENT_RUN_JOURNAL_PATH`           | `/data/.eigent/run-journal.sqlite3` | The run records; keep it on a local disk                                            |
+| `EIGENT_MODEL_PLATFORM`             | -                                   | Model provider for Tasks started with no app                                        |
+| `EIGENT_MODEL_TYPE`                 | -                                   | Model name                                                                          |
+| `EIGENT_MODEL_API_KEY`              | -                                   | Model key                                                                           |
+| `EIGENT_MODEL_API_URL`              | -                                   | Only for compatible or local endpoints                                              |
+| `EIGENT_CLI_ACCESS`                 | -                                   | Set to `1` to let `eigent` inside the container reach it                            |
+| `EIGENT_CORS_ORIGINS`               | (any origin)                        | Web origins allowed to call the Brain                                               |
+| `EIGENT_DEPLOYMENT_TYPE`            | (detected: container)               | See the table at the top of this file                                               |
+| `EIGENT_PROVIDER_MODULES`           | -                                   | Extra provider modules; see [Replaceable parts](#replaceable-parts)                 |
+| `EIGENT_SANDBOX_PROVIDER`           | `local`                             | See [Replaceable parts](#replaceable-parts)                                         |
+| `EIGENT_RUN_RECORD_BACKUP_PROVIDER` | `none`                              | See [Back up the run records](#back-up-the-run-records)                             |
 
 ### Command-line client (`eigent`)
 

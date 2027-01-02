@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import allow_cli_token, require_local_control_principal
 from app.auth.cli_access import cli_scope_enabled
+from app.auth.record_access import own_sessions
 from app.permission_policy import (
     PermissionPolicyService,
     literal_resource_pattern,
@@ -576,9 +577,11 @@ async def project_attention():
     rows = await asyncio.to_thread(
         get_default_run_journal().list_project_attention
     )
+    own = await asyncio.to_thread(own_sessions, [row[0] for row in rows])
     return [
         {"project_id": project_id, "state": state}
         for project_id, state in rows
+        if project_id in own
     ]
 
 

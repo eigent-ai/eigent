@@ -123,11 +123,13 @@ async def test_document_agent_builds_terminal_toolkit_off_the_event_loop(
         patch(f"{_mod}.ExcelToolkit"),
         patch(f"{_mod}.NoteTakingToolkit"),
         patch(f"{_mod}.ScreenshotToolkit"),
+        patch(f"{_mod}.SearchToolkit") as mock_search_toolkit,
         patch(f"{_mod}.SkillToolkit"),
         patch(f"{_mod}.TerminalToolkit", side_effect=slow_terminal_toolkit),
         patch(f"{_mod}.ToolkitMessageIntegration"),
     ):
         mock_human_toolkit.get_can_use_tools.return_value = []
+        mock_search_toolkit.get_can_use_tools.return_value = []
         stop = asyncio.Event()
         ticker = asyncio.ensure_future(heartbeat(stop))
         try:

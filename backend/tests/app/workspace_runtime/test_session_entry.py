@@ -34,7 +34,10 @@ from app.workspace_runtime.routing import (
     claim_managed_in_transaction,
 )
 from tests.app.workspace_runtime import test_registration
-from tests.app.workspace_runtime.test_store import PRE_V42_TERMINAL_COLUMNS
+from tests.app.workspace_runtime.test_store import (
+    PRE_V42_TERMINAL_COLUMNS,
+    PRE_V44_OWNER_COLUMNS,
+)
 
 registered_deployment = test_registration.deployment
 
@@ -340,6 +343,7 @@ def test_v39_upgrade_preserves_existing_rows_and_adds_only_local_routing(
         patch("app.run_journal.store.MIGRATION_V40", ""),
         patch("app.run_journal.store._MIGRATION_V41", ""),
         patch("app.run_journal.store._MIGRATION_V43", ""),
+        patch("app.run_journal.store._MIGRATION_V44", PRE_V44_OWNER_COLUMNS),
         patch(
             "app.run_journal.store._MIGRATION_V42",
             PRE_V42_TERMINAL_COLUMNS,
@@ -367,7 +371,7 @@ def test_v39_upgrade_preserves_existing_rows_and_adds_only_local_routing(
                 )
             }
     with SQLiteRunJournal(path) as current:
-        assert current.schema_version == SCHEMA_VERSION == 43
+        assert current.schema_version == SCHEMA_VERSION
         assert before == {
             table: [
                 tuple(row)
@@ -389,6 +393,6 @@ def test_v39_upgrade_preserves_existing_rows_and_adds_only_local_routing(
         )
     with SQLiteRunJournal(path) as reopened:
         assert (
-            reopened.schema_version == 43
+            reopened.schema_version == SCHEMA_VERSION
             and reopened.get_run("old").status == "completed"
         )

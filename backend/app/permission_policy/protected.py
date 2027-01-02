@@ -263,6 +263,75 @@ def _spellings(raw: str) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(spellings))
 
 
+def _inside(path: Path, root: Path) -> tuple[str, ...] | None:
+    try:
+        return path.relative_to(root.expanduser().resolve()).parts
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def is_somebody_elses_path(
+    path: Path, workspace_root: str | Path | None = None
+) -> bool:
+    """Whether a resolved path is in the folders of another person.
+
+    Eigent keeps each person's files in a folder of their own. On a Brain that
+    knows its callers, a Task may use only the folder of the person it works
+    for. The logs of everybody's commands are nobody's. A Brain for one person
+    has no other people.
+    """
+
+    from app.auth.brain_auth import get_brain_auth_provider
+
+    if not get_brain_auth_provider().identifies_callers:
+        return False
+    from app.auth.request_owner import owner_key
+    from app.file_access.path_resolver import (
+        current_path_scope,
+        get_path_resolver,
+        owner_key as folder_name,
+    )
+    from app.run_journal.runtime import get_default_run_journal
+    from app.utils.record_owner import current_record_owner
+    from app.utils.workspace_paths import get_workspace_root
+
+    resolver = get_path_resolver()
+    files, data = resolver.new_files_root(), resolver.app_data_root()
+    own = set()
+    scope = current_path_scope()
+    if scope.user_id is not None:
+        own.add(folder_name(scope.email, scope.user_id))
+    caller = current_record_owner()
+    if caller is not None:
+        own.add(folder_name("", owner_key(caller)))
+    if not own and workspace_root is not None:
+        # Nobody is named; a Task works in a folder of its person's.
+        root = Path(workspace_root).expanduser().resolve()
+        for parts in (_inside(root, files), _inside(root, data)):
+            own.update((parts or ())[:1])
+
+    parts = _inside(path, get_workspace_root())
+    if parts and (parts[1:2] == ("uploads",) or (path / "uploads").is_dir()):
+        # What somebody sent, in a folder named by its sender.
+        return caller is None or not get_default_run_journal().owns_record(
+            "upload", parts[0], caller, claim=False
+        )
+    parts = _inside(path, files)
+    if parts is not None:
+        return not parts or parts[0] not in own
+    parts = _inside(path, data)
+    if parts is not None:
+        return (
+            not parts
+            or parts[0] == "terminal"
+            or any(
+                part.startswith("user_") and part not in own
+                for part in parts[:2]
+            )
+        )
+    return False
+
+
 def is_protected_path(
     path: str | os.PathLike[str], workspace_root: str | Path | None = None
 ) -> bool:
@@ -288,6 +357,8 @@ def is_protected_path(
             if _private_location(str(candidate)) or _private_location(
                 str(resolved)
             ):
+                return True
+            if is_somebody_elses_path(resolved, base):
                 return True
             if (
                 candidate.name.casefold().endswith(

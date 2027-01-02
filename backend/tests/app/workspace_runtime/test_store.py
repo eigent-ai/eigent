@@ -40,6 +40,10 @@ ALTER TABLE runs ADD COLUMN terminal_detail TEXT;
 ALTER TABLE run_attempts ADD COLUMN terminal_reason TEXT;
 ALTER TABLE run_attempts ADD COLUMN terminal_detail TEXT;
 """
+PRE_V44_OWNER_COLUMNS = """
+ALTER TABLE runs ADD COLUMN owner_tenant_id TEXT;
+ALTER TABLE runs ADD COLUMN owner_user_id TEXT;
+"""
 
 
 @pytest.fixture
@@ -373,6 +377,7 @@ def test_migrates_real_v35_database_without_changing_legacy_rows(tmp_path):
         patch("app.run_journal.store.MIGRATION_V40", ""),
         patch("app.run_journal.store._MIGRATION_V41", ""),
         patch("app.run_journal.store._MIGRATION_V43", ""),
+        patch("app.run_journal.store._MIGRATION_V44", PRE_V44_OWNER_COLUMNS),
         patch(
             "app.run_journal.store._MIGRATION_V42",
             PRE_V42_TERMINAL_COLUMNS,
@@ -466,6 +471,7 @@ def test_v36_upgrade_keeps_pending_publication_and_temp_receipt(tmp_path):
         patch("app.run_journal.store.MIGRATION_V40", ""),
         patch("app.run_journal.store._MIGRATION_V41", ""),
         patch("app.run_journal.store._MIGRATION_V43", ""),
+        patch("app.run_journal.store._MIGRATION_V44", PRE_V44_OWNER_COLUMNS),
         patch(
             "app.run_journal.store._MIGRATION_V42",
             PRE_V42_TERMINAL_COLUMNS,

@@ -32,6 +32,8 @@ import time
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
+from app.file_access.path_resolver import get_path_resolver
+
 logger = logging.getLogger("browser_launcher")
 
 # Default CDP port (must match browser_port in Chat model)
@@ -552,8 +554,8 @@ def _ensure_browser_on_port(port: int) -> _LaunchOutcome:
         )
         return _LaunchOutcome.FAILED
 
-    user_data_dir = os.path.expanduser(
-        f"~/.eigent/browser_profiles/cdp_brain_{port}"
+    user_data_dir = str(
+        get_path_resolver().browser_profiles_root() / f"cdp_brain_{port}"
     )
     proc = _launch_browser(executable, port, user_data_dir)
     if not proc:

@@ -12,54 +12,83 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import re
+"""Folders of Spaces, Sessions and Tasks, named by the account that owns them.
+
+Every function here asks the path resolver; none builds a path itself.
+"""
+
 from pathlib import Path
 
 from app.component.environment import env
+from app.file_access.path_resolver import (
+    PathScope,
+    get_path_resolver,
+    owner_key,
+    sanitize_email,
+    sanitize_identity,
+    task_dir_name,
+)
+
+__all__ = [
+    "SPACE_FOLDER_HOLDS_APP_DATA",
+    "SPACE_FOLDER_IS_HOME",
+    "camel_log_root",
+    "get_eigent_root",
+    "get_workspace_root",
+    "legacy_camel_log_root",
+    "legacy_task_root",
+    "project_root",
+    "project_task_root",
+    "project_workdir_root",
+    "run_output_root",
+    "runtime_owner_key",
+    "runtime_owner_root",
+    "runtime_task_root",
+    "sanitize_email",
+    "sanitize_identity",
+    "scratch_space_root",
+    "space_folder_conflict",
+    "task_dir_name",
+    "workspace_state_root",
+]
+
+
+def _scope(
+    email: str,
+    user_id: str | int | None = None,
+    *,
+    space_id: str | None = None,
+    project_id: str | None = None,
+    task_id: str | None = None,
+) -> PathScope:
+    return PathScope(
+        email=email,
+        user_id=user_id,
+        space_id=space_id,
+        project_id=project_id,
+        task_id=task_id,
+    )
 
 
 def get_workspace_root() -> Path:
-    return Path(env("EIGENT_WORKSPACE", "~/.eigent/workspace")).expanduser()
+    return Path(
+        env("EIGENT_WORKSPACE", str(get_path_resolver().upload_root()))
+    ).expanduser()
 
 
 def get_eigent_root() -> Path:
-    eigent = Path.home() / "eigent"
-    if eigent.exists():
-        return eigent
-    dot_eigent = Path.home() / ".eigent"
-    if dot_eigent.exists():
-        return dot_eigent
-    return eigent
-
-
-def sanitize_email(email: str) -> str:
-    return re.sub(r'[\\/*?:"<>|\s]', "_", email.split("@")[0]).strip(".")
-
-
-def sanitize_identity(value: str | int | None) -> str:
-    if value is None:
-        return ""
-    return re.sub(r'[\\/*?:"<>|\s]', "_", str(value)).strip(".")
+    return get_path_resolver().files_root()
 
 
 def runtime_owner_key(email: str, user_id: str | int | None = None) -> str:
-    user_key = sanitize_identity(user_id)
-    if user_key:
-        return f"user_{user_key}"
-    return sanitize_email(email)
-
-
-def task_dir_name(task_id: str) -> str:
-    return f"task_{str(task_id).removeprefix('task_')}"
+    return owner_key(email, user_id)
 
 
 def project_root(
     email: str, project_id: str, user_id: str | int | None = None
 ) -> Path:
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"project_{project_id}"
+    return get_path_resolver().session_files_root(
+        _scope(email, user_id, project_id=project_id)
     )
 
 
@@ -69,16 +98,16 @@ def project_task_root(
     task_id: str,
     user_id: str | int | None = None,
 ) -> Path:
-    return project_root(email, project_id, user_id) / task_dir_name(task_id)
+    return get_path_resolver().task_files_root(
+        _scope(email, user_id, project_id=project_id, task_id=task_id)
+    )
 
 
 def legacy_task_root(
     email: str, task_id: str, user_id: str | int | None = None
 ) -> Path:
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / task_dir_name(task_id)
+    return get_path_resolver().legacy_task_files_root(
+        _scope(email, user_id, task_id=task_id)
     )
 
 
@@ -88,32 +117,21 @@ def camel_log_root(
     task_id: str,
     user_id: str | int | None = None,
 ) -> Path:
-    return (
-        Path.home()
-        / ".eigent"
-        / runtime_owner_key(email, user_id)
-        / f"project_{project_id}"
-        / task_dir_name(task_id)
-        / "camel_logs"
+    return get_path_resolver().task_log_root(
+        _scope(email, user_id, project_id=project_id, task_id=task_id)
     )
 
 
 def legacy_camel_log_root(
     email: str, task_id: str, user_id: str | int | None = None
 ) -> Path:
-    return (
-        Path.home()
-        / ".eigent"
-        / runtime_owner_key(email, user_id)
-        / task_dir_name(task_id)
-        / "camel_logs"
+    return get_path_resolver().legacy_task_log_root(
+        _scope(email, user_id, task_id=task_id)
     )
 
 
 def runtime_owner_root(email: str, user_id: str | int | None = None) -> Path:
-    return (
-        Path.home() / ".eigent" / runtime_owner_key(email, user_id) / "runtime"
-    )
+    return get_path_resolver().runtime_root(_scope(email, user_id))
 
 
 def runtime_task_root(
@@ -122,22 +140,28 @@ def runtime_task_root(
     task_id: str,
     user_id: str | int | None = None,
 ) -> Path:
-    return (
-        runtime_owner_root(email, user_id)
-        / f"project_{project_id}"
-        / task_dir_name(task_id)
+    return get_path_resolver().task_runtime_root(
+        _scope(email, user_id, project_id=project_id, task_id=task_id)
     )
 
 
 def scratch_space_root(
-    email: str, space_id: str, user_id: str | int | None = None
+    email: str, space_id: str | None, user_id: str | int | None = None
 ) -> Path:
-    """Folder Eigent makes for a blank Space on this computer."""
-    safe_space_id = sanitize_identity(space_id).removeprefix("space_")
-    return (
-        get_eigent_root()
-        / runtime_owner_key(email, user_id)
-        / f"space_{safe_space_id or 'scratch'}"
+    """The folder Eigent makes for a Space that has no folder of its own."""
+
+    return get_path_resolver().space_root(
+        _scope(email, user_id, space_id=space_id)
+    )
+
+
+def made_space_roots(
+    email: str, space_id: str | None, user_id: str | int | None = None
+) -> list[Path]:
+    """Where Eigent can have made that folder, the current place first."""
+
+    return get_path_resolver().made_space_roots(
+        _scope(email, user_id, space_id=space_id)
     )
 
 
@@ -161,7 +185,7 @@ def space_folder_conflict(
     """
 
     resolved = Path(folder).expanduser().resolve()
-    if resolved == Path.home().resolve():
+    if resolved == get_path_resolver().home().resolve():
         return SPACE_FOLDER_IS_HOME
     runtime = runtime_owner_root(email, user_id)
     # Runtime storage compares its unresolved absolute path; also compare the
@@ -179,16 +203,14 @@ def run_output_root(
     run_id: str,
     user_id: str | int | None = None,
 ) -> Path:
-    return (
-        Path.home()
-        / ".eigent"
-        / runtime_owner_key(email, user_id)
-        / "spaces"
-        / space_id
-        / "projects"
-        / project_id
-        / "runs"
-        / run_id
+    return get_path_resolver().task_output_root(
+        _scope(
+            email,
+            user_id,
+            space_id=space_id,
+            project_id=project_id,
+            task_id=run_id,
+        )
     )
 
 
@@ -198,22 +220,10 @@ def project_workdir_root(
     project_id: str,
     user_id: str | int | None = None,
 ) -> Path:
-    return (
-        Path.home()
-        / ".eigent"
-        / runtime_owner_key(email, user_id)
-        / "spaces"
-        / space_id
-        / "projects"
-        / project_id
-        / "workdir"
+    return get_path_resolver().session_workdir_root(
+        _scope(email, user_id, space_id=space_id, project_id=project_id)
     )
 
 
 def workspace_state_root(email: str, user_id: str | int | None = None) -> Path:
-    return (
-        Path.home()
-        / ".eigent"
-        / "workspaces"
-        / runtime_owner_key(email, user_id)
-    )
+    return get_path_resolver().workspace_state_root(_scope(email, user_id))

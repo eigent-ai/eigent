@@ -47,6 +47,13 @@ from camel.toolkits.terminal_toolkit.terminal_toolkit import _to_plain
 
 from app.agent.toolkit.abstract_toolkit import AbstractToolkit
 from app.component.environment import env
+from app.file_access.path_resolver import get_path_resolver
+from app.hands.sandbox import acquire_session_sandbox
+from app.hands.sandbox_interface import (
+    ISandbox,
+    SandboxError,
+    SandboxPathError,
+)
 from app.permission_policy.protected import is_protected_environment_key
 from app.run_journal import (
     OutboxLeaseLostError,
@@ -190,12 +197,7 @@ def is_control_plane_environment_key(name: str) -> bool:
 
 def get_terminal_base_venv_path() -> str:
     """Get the path to the terminal base venv created during app installation."""
-    return os.path.join(
-        os.path.expanduser("~"),
-        ".eigent",
-        "venvs",
-        f"terminal_base-{APP_VERSION}",
-    )
+    return str(get_path_resolver().terminal_base_venv_root(APP_VERSION))
 
 
 # A Task venv reads terminal_base's packages through this .pth file instead of
@@ -625,8 +627,12 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             Callable[[], AbstractContextManager[dict[str, str]]] | None
         ) = None,
         register_with_task_lock: bool = True,
+        sandbox: ISandbox | None = None,
     ):
         self.api_task_id = api_task_id
+        self._sandbox: ISandbox | None = None
+        self._sandboxes: list[ISandbox] = []
+        self._sandbox_commands: dict[str, str] = {}
         self._runtime_env_provider = runtime_env_provider
         self._runtime_env_overlay: dict[str, str] | None = None
         self._active_runtime_secret_values: tuple[str, ...] = ()
@@ -645,11 +651,21 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
 
         # Get base directory from environment
         base_dir = env(
-            "file_save_path", os.path.expanduser("~/.eigent/terminal/")
+            "file_save_path", str(get_path_resolver().terminal_root())
         )
 
         if working_directory is None:
             working_directory = base_dir
+        # Where this Session's commands run. None keeps them in the Brain's
+        # own process. A sandbox that cannot be created raises here: the
+        # terminal never falls back to running commands outside it.
+        if sandbox is None:
+            sandbox = acquire_session_sandbox(
+                api_task_id, folders=[os.path.abspath(working_directory)]
+            )
+        if sandbox is not None and not sandbox.in_process:
+            self._sandbox = sandbox
+            self._sandboxes.append(sandbox)
         self._agent_venv_dir = os.path.join(base_dir, self.agent_name)
         context = run_context_for_task(api_task_id)
         self._environment_context = context
@@ -664,10 +680,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             # Toolkit construction must not mutate a checkout another writer
             # owns, or delete another agent's live output log.
             session_logs_dir = str(
-                Path.home()
-                / ".eigent"
-                / "terminal"
-                / "session-logs"
+                get_path_resolver().terminal_session_logs_root()
                 / uuid.uuid4().hex
             )
 
@@ -680,17 +693,21 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             },
         )
 
-        super().__init__(
-            timeout=timeout,
-            working_directory=working_directory,
-            use_docker_backend=use_docker_backend,
-            docker_container_name=docker_container_name,
-            session_logs_dir=session_logs_dir,
-            safe_mode=safe_mode,
-            allowed_commands=allowed_commands,
-            clone_current_env=True,
-            install_dependencies=[],
-        )
+        try:
+            super().__init__(
+                timeout=timeout,
+                working_directory=working_directory,
+                use_docker_backend=use_docker_backend,
+                docker_container_name=docker_container_name,
+                session_logs_dir=session_logs_dir,
+                safe_mode=safe_mode,
+                allowed_commands=allowed_commands,
+                clone_current_env=True,
+                install_dependencies=[],
+            )
+        except BaseException:
+            self._close_sandbox()
+            raise
 
         # Auto-register with TaskLock for cleanup when task ends.
         # construct_terminal_toolkit registers on the event loop instead.
@@ -758,6 +775,12 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         """Apply CAMEL safe-mode checks to the user command, not our shim."""
 
         original_command = _original_isolated_local_command(command)
+        sandboxed = getattr(self, "_sandbox_commands", {}).get(
+            command if original_command is None else original_command
+        )
+        if sandboxed is not None:
+            is_safe, message = super()._sanitize_command(sandboxed)
+            return (True, command) if is_safe else (False, message)
         if original_command is None:
             return super()._sanitize_command(command)
         is_safe, sanitized = super()._sanitize_command(original_command)
@@ -800,7 +823,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         Returns:
             str: JSON diagnostics, bounded gap samples and next-step guidance.
         """
-        if self.use_docker_backend:
+        if (
+            self.use_docker_backend
+            or getattr(self, "_sandbox", None) is not None
+        ):
             return json.dumps(
                 {
                     "status": "unavailable",
@@ -925,6 +951,11 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             return (
                 "Error: Docker terminal execution is unavailable when this "
                 "Workspace injects protected environment values."
+            )
+        if getattr(self, "_sandbox", None) is not None:
+            return (
+                "Error: Terminal commands that need this Workspace's "
+                "protected environment values cannot run in a sandbox yet."
             )
         if self.safe_mode:
             is_safe, sanitized = self._sanitize_command(command)
@@ -1116,6 +1147,12 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         self._preflight_venv_selection: (
             tuple[str, tuple[str, str] | None] | None
         ) = None
+        if getattr(self, "_sandbox", None) is not None:
+            # The sandbox brings its own tools; a venv built on this machine
+            # would not run inside it.
+            self._cloned_env_ready = False
+            self.cloned_env_path = None
+            return
         # Only an environment that was selected can later be rebuilt after a
         # release; a missing base or failed clone keeps falling back silently.
         self._cloned_env_ready = False
@@ -1687,10 +1724,44 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             self, "use_docker_backend", False
         )
         isolate_local_session = managed_local_session and os.name != "nt"
+        sandbox_command = command
+        sandbox_tag = None
+        command_sandbox = None
+        if (
+            getattr(self, "_sandbox", None) is not None
+            and runtime_env_provider is None
+        ):
+            sandbox_tag = uuid.uuid4().hex
+            try:
+                command_sandbox = self._sandbox_for(str(self.working_dir))
+                sandbox_command = command_sandbox.shell_command(
+                    command,
+                    cwd=str(self.working_dir),
+                    env=self._sandbox_environment(command_sandbox),
+                    tag=sandbox_tag,
+                )
+            except SandboxError as error:
+                # Nothing was started, so the Workspace has nothing to settle.
+                self._active_workspace_execution = None
+                if (
+                    prepared is not None
+                    and mutation_service is not None
+                    and request_id is not None
+                ):
+                    mutation_service.complete_broad_write(
+                        prepared,
+                        operation_request_id=request_id,
+                        actor_id=self.agent_name,
+                        trigger="terminal.execute",
+                    )
+                raise ToolInvocationNotDispatchedError(
+                    "Terminal command was not started because it cannot "
+                    f"run in this Session's sandbox: {error}"
+                ) from error
         command_for_spawn = (
-            _isolated_local_command(command)
+            _isolated_local_command(sandbox_command)
             if isolate_local_session
-            else command
+            else sandbox_command
         )
 
         if runtime_env_provider is None:
@@ -1729,12 +1800,27 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     getattr(self, "_preview_log_processes", {}).pop(
                         previous.get("log_file"), None
                     )
-                result = super().shell_exec(
-                    id=id,
-                    command=command_for_spawn,
-                    block=False if managed_local_session else block,
-                    timeout=timeout,
-                )
+                if sandbox_tag is not None:
+                    # Lets the safe-mode check and the process label read
+                    # the command itself instead of the sandbox wrapper.
+                    self._sandbox_commands[sandbox_command] = command
+                try:
+                    result = super().shell_exec(
+                        id=id,
+                        command=command_for_spawn,
+                        block=False if managed_local_session else block,
+                        timeout=timeout,
+                    )
+                finally:
+                    if sandbox_tag is not None:
+                        self._sandbox_commands.pop(sandbox_command, None)
+                if sandbox_tag is not None:
+                    self._record_sandbox_command(
+                        id,
+                        command_sandbox,
+                        sandbox_tag,
+                        original_command=command,
+                    )
                 if isolate_local_session:
                     self._record_local_process_group(
                         id, original_command=command
@@ -1912,6 +1998,9 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             history = session.get("command_history") or []
             command = history[0] if history else ""
             command = _original_isolated_local_command(command) or command
+            command = getattr(self, "_sandbox_commands", {}).get(
+                command, command
+            )
             command = " ".join(command.strip().split())
             process_id = terminal_processes.register(
                 project_id=context.project_id,
@@ -2108,6 +2197,91 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                     raise
             return result
 
+    def _sandbox_for(self, directory: str) -> ISandbox:
+        """The Session's sandbox that can see ``directory``.
+
+        A command can run in a folder the terminal was not built with,
+        such as an agent's own checkout. A running sandbox cannot be
+        given more folders, so the Session gets another one for it.
+        """
+
+        for sandbox in self._sandboxes:
+            try:
+                sandbox.to_sandbox_path(directory)
+            except SandboxPathError:
+                continue
+            return sandbox
+        sandbox = acquire_session_sandbox(
+            self.api_task_id, folders=[directory]
+        )
+        if sandbox is None or sandbox.in_process:
+            raise SandboxPathError(
+                f"{directory} is not in a folder this sandbox was given"
+            )
+        self._sandboxes.append(sandbox)
+        return sandbox
+
+    def _sandbox_environment(self, sandbox: ISandbox) -> dict[str, str]:
+        """What a command sees inside the sandbox.
+
+        Nothing of this machine's environment is passed in, only the
+        working directory and the Run's own folders the sandbox can see.
+        """
+
+        directory = sandbox.to_sandbox_path(str(self.working_dir))
+        environment = {
+            "EIGENT_AGENT_PROCESS": "1",
+            "PYTHONUNBUFFERED": "1",
+            "CAMEL_WORKDIR": directory,
+            "file_save_path": directory,
+        }
+        context = run_context_for_task(self.api_task_id)
+        if context is not None:
+            for key, value in runtime_storage(context).environment().items():
+                try:
+                    environment[key] = sandbox.to_sandbox_path(value)
+                except SandboxPathError:
+                    continue
+        return environment
+
+    def _record_sandbox_command(
+        self,
+        session_id: str,
+        sandbox: ISandbox,
+        tag: str,
+        *,
+        original_command: str,
+    ) -> None:
+        """Remember how to end the command inside the sandbox."""
+
+        session_lock = getattr(self, "_session_lock", None)
+        if session_lock is None:
+            return
+        with session_lock:
+            session = self.shell_sessions.get(session_id)
+            if session is None:
+                return
+            session["eigent_sandbox"] = sandbox
+            session["eigent_sandbox_tag"] = tag
+            history = session.get("command_history")
+            if history:
+                history[0] = original_command
+
+    def _close_sandbox(self) -> None:
+        """End this terminal's use of the Session's sandboxes, once."""
+
+        sandboxes = getattr(self, "_sandboxes", None)
+        while sandboxes:
+            sandbox = sandboxes.pop()
+            try:
+                sandbox.close()
+            except Exception:
+                logger.warning(
+                    "Failed to release the terminal's sandbox",
+                    extra={"api_task_id": self.api_task_id},
+                    exc_info=True,
+                )
+
     def _record_local_process_group(
         self,
         session_id: str,
@@ -2177,6 +2351,12 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         a bounded terminate/kill of the recorded process.
         """
 
+        sandbox = session.get("eigent_sandbox")
+        sandbox_tag = session.get("eigent_sandbox_tag")
+        if sandbox_tag is not None and sandbox is not None:
+            # Ending only the local process that is attached to the sandbox
+            # would leave the command running inside it.
+            sandbox.stop_commands(sandbox_tag)
         process = session.get("process")
         process_group = session.get("eigent_process_group")
         if os.name == "nt" and process is not None:
@@ -2672,6 +2852,7 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
                 getattr(self, "_workspace_checkpoint_watchers", ())
             )
         lingering = tuple(lingering) + active_watchers
+        self._close_sandbox()
         if lingering:
             raise RuntimeError(f"Terminal sessions did not stop: {lingering}")
 

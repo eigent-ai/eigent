@@ -30,10 +30,12 @@ from fastapi.responses import StreamingResponse
 
 from app.agent.utils import current_time_str
 from app.auth import (
+    owner_of,
     require_local_control_if_configured,
     require_local_control_principal,
 )
 from app.auth.local_control import LocalControlPrincipal
+from app.auth.record_access import own_sessions
 from app.component import code
 from app.component.device_settings import (
     fill_search_settings,
@@ -1314,9 +1316,8 @@ async def _prepare_chat_run(
             status_code=422,
             detail="Session model does not match the Run binding",
         )
-    # TODO(brain-auth): Phase B should derive canonical user_id from
-    # request.state.brain_auth, then verify/replace Chat.email before any
-    # workspace snapshot, artifact path, or task lock is resolved.
+    # Before any workspace snapshot, artifact path or task lock is resolved.
+    data.email, data.user_id = owner_of(request, data.email, data.user_id)
     chat_logger.info(
         "Starting new chat session",
         extra={
@@ -2339,6 +2340,10 @@ async def pending_follow_ups_by_source(
             get_default_run_journal().list_pending_follow_up_requests_by_source,
             source=source,
         )
+        own = await asyncio.to_thread(
+            own_sessions, [record.project_id for record in records]
+        )
+        records = [record for record in records if record.project_id in own]
     except Exception as exc:
         _raise_follow_up_http_error(exc)
     return {"items": [_follow_up_response(record) for record in records]}

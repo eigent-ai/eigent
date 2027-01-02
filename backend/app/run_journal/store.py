@@ -133,6 +133,11 @@ from app.run_policy import (
     ToolSafetyClass,
     automatic_tool_replay_allowed,
 )
+from app.utils.record_owner import (
+    RecordOwner,
+    current_record_owner,
+    record_owners_required,
+)
 from app.workload import (
     DEFAULT_PRODUCTION_WORKLOAD_PROFILE,
     PRODUCT_MODEL_DOCUMENT_RETENTION_SECONDS,
@@ -157,7 +162,7 @@ from app.workspace_runtime.schema import (
     MIGRATION_V40,
 )
 
-SCHEMA_VERSION = 43
+SCHEMA_VERSION = 44
 
 # Pending-only markers; never a terminal execution outcome.
 _WARM_ADMISSION_PREFIX = "warm_admission_preparing:"
@@ -2603,6 +2608,32 @@ PRAGMA foreign_keys = ON;
 """
 
 
+_MIGRATION_V44 = """
+BEGIN IMMEDIATE;
+
+-- Whose Run it is, where the Brain knows its callers. Both stay NULL on a
+-- Brain for one person and on every Run recorded before this version.
+ALTER TABLE runs ADD COLUMN owner_tenant_id TEXT;
+ALTER TABLE runs ADD COLUMN owner_user_id TEXT;
+
+-- Whose a Session or a Space is, on such a Brain. Empty on a Brain for one
+-- person.
+CREATE TABLE IF NOT EXISTS record_owners (
+    kind TEXT NOT NULL CHECK (kind IN ('session', 'space', 'upload')),
+    record_id TEXT NOT NULL,
+    owner_tenant_id TEXT NOT NULL,
+    owner_user_id TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY (kind, record_id)
+);
+
+INSERT OR IGNORE INTO run_journal_migrations(version, applied_at)
+VALUES (44, CAST(strftime('%s', 'now') AS REAL));
+PRAGMA user_version = 44;
+COMMIT;
+"""
+
+
 def _sql_run_terminal_cause(event_type: str, payload_json: str) -> str | None:
     # A malformed historical payload leaves the cause unknown rather than
     # failing the migration.
@@ -2622,6 +2653,10 @@ class RunJournalError(RuntimeError):
 
 class RunNotFoundError(RunJournalError):
     pass
+
+
+class RunOwnerRequiredError(RunJournalError):
+    """A Run would be recorded without an owner on a Brain that needs one."""
 
 
 class OptimisticConcurrencyError(RunJournalError):
@@ -8344,12 +8379,14 @@ class SQLiteRunJournal:
         now: float | None = None,
     ) -> RunRecord:
         timestamp = now if now is not None else time.time()
+        owner = self._new_run_owner(connection, run_id, project_id)
         connection.execute(
             """
             INSERT OR IGNORE INTO runs(
                 run_id, project_id, status, version, active_attempt_id,
-                deadline_at, timeout_policy_version, created_at, updated_at
-            ) VALUES (?, ?, ?, 0, NULL, ?, ?, ?, ?)
+                deadline_at, timeout_policy_version, created_at, updated_at,
+                owner_tenant_id, owner_user_id
+            ) VALUES (?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
@@ -8359,6 +8396,8 @@ class SQLiteRunJournal:
                 timeout_policy_version,
                 timestamp,
                 timestamp,
+                owner.tenant_id if owner else None,
+                owner.user_id if owner else None,
             ),
         )
         row = connection.execute(
@@ -8383,6 +8422,201 @@ class SQLiteRunJournal:
                 f"run_id {run_id!r} was reused with a different deadline"
             )
         return self._run_from_row(row)
+
+    @staticmethod
+    def _new_run_owner(
+        connection: sqlite3.Connection, run_id: str, project_id: str
+    ) -> RecordOwner | None:
+        """Who a Run that is about to be recorded belongs to.
+
+        The caller of the request that starts it; for a Run that the Brain
+        starts later by itself (a queued message), whoever started the
+        Session. None on a Brain for one person.
+        """
+
+        owner = current_record_owner()
+        if owner is not None:
+            return owner
+        starter = connection.execute(
+            """
+            SELECT owner_tenant_id, owner_user_id FROM runs
+            WHERE project_id = ? AND owner_user_id IS NOT NULL
+            ORDER BY created_at, rowid LIMIT 1
+            """,
+            (project_id,),
+        ).fetchone()
+        if starter is not None:
+            return RecordOwner(
+                tenant_id=starter["owner_tenant_id"],
+                user_id=starter["owner_user_id"],
+            )
+        if record_owners_required() and (
+            connection.execute(
+                "SELECT 1 FROM runs WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            is None
+        ):
+            raise RunOwnerRequiredError(
+                f"run_id {run_id!r} has no owner to be recorded for"
+            )
+        return None
+
+    def get_run_owner(self, run_id: str) -> RecordOwner | None:
+        """The owner recorded for a Run, or None when it has none."""
+
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT owner_tenant_id, owner_user_id FROM runs "
+                "WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        if row is None or row["owner_user_id"] is None:
+            return None
+        return RecordOwner(
+            tenant_id=row["owner_tenant_id"], user_id=row["owner_user_id"]
+        )
+
+    def owns_record(
+        self, kind: str, record_id: str, owner: RecordOwner, *, claim: bool
+    ) -> bool:
+        """Whether ``owner`` may use a Session, a Space or an upload folder.
+
+        One that nobody has used yet is free, and with ``claim`` it becomes
+        the owner's. One that was used without an owner is nobody's.
+        """
+
+        mine = (owner.tenant_id, owner.user_id)
+        with self._lock:
+            known = self._record_owner(kind, record_id)
+        if known is None and claim:
+            with self._write_transaction() as connection:
+                # Two first requests can arrive together; one of them wins.
+                known = self._record_owner(kind, record_id)
+                if known is None:
+                    connection.execute(
+                        "INSERT INTO record_owners VALUES (?, ?, ?, ?, ?)",
+                        (kind, record_id, *mine, time.time()),
+                    )
+        return known is None or known == mine
+
+    def _record_owner(
+        self, kind: str, record_id: str
+    ) -> tuple[str | None, str | None] | None:
+        """The owner; a pair of None for nobody's; None for a free one."""
+
+        connection = self._connection
+        row = connection.execute(
+            "SELECT owner_tenant_id, owner_user_id FROM record_owners "
+            "WHERE kind = ? AND record_id = ?",
+            (kind, record_id),
+        ).fetchone()
+        if row is None and kind == "session":
+            # A Session that the Brain named itself: whoever started it.
+            row = connection.execute(
+                "SELECT owner_tenant_id, owner_user_id FROM runs "
+                "WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1",
+                (record_id,),
+            ).fetchone()
+        if row is not None:
+            return row["owner_tenant_id"], row["owner_user_id"]
+        if any(
+            connection.execute(
+                # Names from the database's own schema, never from a caller.
+                f"SELECT 1 FROM {table} WHERE {condition} LIMIT 1",  # nosec B608
+                (record_id,),
+            ).fetchone()
+            for table, condition in self._tables_naming(kind)
+        ):
+            return None, None
+        return None
+
+    def _tables_naming(self, kind: str) -> list[tuple[str, str]]:
+        """Every table that can hold something of a Session or a Space."""
+
+        column = {"session": "project_id", "space": "space_id"}.get(kind)
+        if column is None:
+            return []
+        scope = "project" if kind == "session" else "space"
+        found = []
+        for row in self._connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall():
+            table = row["name"]
+            columns = {
+                item["name"]
+                for item in self._connection.execute(
+                    f"PRAGMA table_info({table})"
+                ).fetchall()
+            }
+            if column in columns:
+                found.append((table, f"{column} = ?"))
+            if {"scope_type", "scope_id"} <= columns:
+                found.append(
+                    (table, f"scope_type = '{scope}' AND scope_id = ?")
+                )
+        return found
+
+    def record_parents(
+        self, kind: str, record_id: str
+    ) -> list[tuple[str, str]]:
+        """The Session, Space or person that another record belongs to."""
+
+        by_project = {
+            "task": (
+                "SELECT project_id FROM runs WHERE run_id = ?",
+                "SELECT project_id FROM follow_up_requests "
+                "WHERE request_id = ?",
+                "SELECT project_id FROM execution_requests "
+                "WHERE request_id = ?",
+            ),
+            "command": (
+                "SELECT project_id FROM remote_command_inbox "
+                "WHERE command_id = ?",
+                "SELECT project_id FROM follow_up_requests "
+                "WHERE source_command_id = ?",
+            ),
+        }
+        by_scope = {
+            "memory": (
+                "SELECT scope_type, scope_id FROM memory_entries "
+                "WHERE memory_id = ?"
+            ),
+            "reconciliation": (
+                "SELECT scope_type, scope_id FROM memory_reconciliation_items "
+                "WHERE reconciliation_id = ?"
+            ),
+        }
+        parents: list[tuple[str, str]] = []
+        with self._lock:
+            for query in by_project.get(kind, ()):
+                parents.extend(
+                    ("session", str(row["project_id"]))
+                    for row in self._connection.execute(
+                        query, (record_id,)
+                    ).fetchall()
+                )
+            if kind in by_scope:
+                names = {"project": "session", "user": "person"}
+                parents.extend(
+                    (
+                        names.get(row["scope_type"], row["scope_type"]),
+                        str(row["scope_id"]),
+                    )
+                    for row in self._connection.execute(
+                        by_scope[kind], (record_id,)
+                    ).fetchall()
+                )
+            if kind == "proposal":
+                parents.extend(
+                    ("space", str(row["space_id"]))
+                    for row in self._connection.execute(
+                        "SELECT space_id FROM "
+                        "workspace_bundle_install_proposals "
+                        "WHERE proposal_id = ?",
+                        (record_id,),
+                    ).fetchall()
+                )
+        return parents
 
     def get_run(self, run_id: str) -> RunRecord | None:
         with self._lock:
@@ -11243,22 +11477,28 @@ class SQLiteRunJournal:
                     "SELECT * FROM runs WHERE run_id = ?", (event.run_id,)
                 ).fetchone()
                 if run is None:
+                    owner = self._new_run_owner(
+                        connection, event.run_id, project_id
+                    )
                     connection.execute(
                         """
                         INSERT INTO runs(
                             run_id, project_id, status, version,
                             active_attempt_id, deadline_at,
                             timeout_policy_version, created_at, updated_at,
-                            origin, resume_blocked_reason
+                            origin, resume_blocked_reason,
+                            owner_tenant_id, owner_user_id
                         ) VALUES (?, ?, 'interrupted', 0, NULL, NULL, 'v1',
                                   ?, ?, 'cloud_restore',
-                                  'cloud_restore_workspace_missing')
+                                  'cloud_restore_workspace_missing', ?, ?)
                         """,
                         (
                             event.run_id,
                             project_id,
                             event.created_at,
                             event.created_at,
+                            owner.tenant_id if owner else None,
+                            owner.user_id if owner else None,
                         ),
                     )
                     run = connection.execute(
@@ -11407,16 +11647,20 @@ class SQLiteRunJournal:
                 if row is None:
                     # A canonical Run without events is not executable either;
                     # retain it so the UI can show that recovery is incomplete.
+                    owner = self._new_run_owner(
+                        connection, replica.run_id, project_id
+                    )
                     connection.execute(
                         """
                         INSERT INTO runs(
                             run_id, project_id, status, version,
                             active_attempt_id, deadline_at,
                             timeout_policy_version, created_at, updated_at,
-                            origin, resume_blocked_reason
+                            origin, resume_blocked_reason,
+                            owner_tenant_id, owner_user_id
                         ) VALUES (?, ?, ?, ?, NULL, NULL, 'v1', ?, ?,
                                   'cloud_restore',
-                                  'cloud_restore_workspace_missing')
+                                  'cloud_restore_workspace_missing', ?, ?)
                         """,
                         (
                             replica.run_id,
@@ -11425,6 +11669,8 @@ class SQLiteRunJournal:
                             max(0, replica.expected_next_run_sequence - 1),
                             replica.updated_at,
                             replica.updated_at,
+                            owner.tenant_id if owner else None,
+                            owner.user_id if owner else None,
                         ),
                     )
                     continue
@@ -14949,8 +15195,9 @@ class SQLiteRunJournal:
                 INSERT INTO runs(
                     run_id, project_id, status, version, active_attempt_id,
                     deadline_at, timeout_policy_version, created_at, updated_at,
-                    parent_run_id, timeout_policy_json
-                ) VALUES (?, ?, 'interrupted', 0, NULL, ?, ?, ?, ?, ?, ?)
+                    parent_run_id, timeout_policy_json,
+                    owner_tenant_id, owner_user_id
+                ) VALUES (?, ?, 'interrupted', 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     new_run_id,
@@ -14966,6 +15213,8 @@ class SQLiteRunJournal:
                         separators=(",", ":"),
                         sort_keys=True,
                     ),
+                    source["owner_tenant_id"],
+                    source["owner_user_id"],
                 ),
             )
             connection.execute(
@@ -21816,6 +22065,20 @@ ADD COLUMN source TEXT NOT NULL DEFAULT 'local'
             self._connection.executescript(migration)
         if version < 43:
             self._connection.executescript(_MIGRATION_V43)
+        if version < 44:
+            run_columns = {
+                row["name"]
+                for row in self._connection.execute(
+                    "PRAGMA table_info(runs)"
+                ).fetchall()
+            }
+            migration = _MIGRATION_V44
+            for column in ("owner_tenant_id", "owner_user_id"):
+                if column in run_columns:
+                    migration = migration.replace(
+                        f"ALTER TABLE runs ADD COLUMN {column} TEXT;\n", ""
+                    )
+            self._connection.executescript(migration)
 
     @contextmanager
     def _write_transaction(self) -> Iterator[sqlite3.Connection]:
