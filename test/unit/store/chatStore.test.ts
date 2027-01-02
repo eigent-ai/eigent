@@ -213,6 +213,7 @@ import {
   AgentStep,
   ChatTaskStatus,
   SessionMode,
+  type SessionModeType,
 } from '../../../src/types/constants';
 import completedRunDisplay from '../../fixtures/completed-run-display.json';
 import completedSingleAgentDisplay from '../../fixtures/completed-single-agent-display.json';
@@ -1465,6 +1466,7 @@ describe('ChatStore - Core Functionality', () => {
         replay = false,
         resume = false,
         triggerExecutionId = undefined as string | undefined,
+        sessionMode = SessionMode.SINGLE_AGENT as SessionModeType,
       } = {}) => {
         const caller = createChatStoreInstance();
         const owner = separateOwner ? createChatStoreInstance() : caller;
@@ -1551,7 +1553,7 @@ describe('ChatStore - Core Functionality', () => {
           resume ? undefined : ([file('submitted.txt')] as any),
           undefined,
           'project-1',
-          SessionMode.SINGLE_AGENT,
+          sessionMode,
           replay
             ? undefined
             : {
@@ -2063,6 +2065,63 @@ describe('ChatStore - Core Functionality', () => {
             vi.mocked(fetchGet).mockReset();
             if (originalFetch)
               vi.mocked(fetchGet).mockImplementation(originalFetch);
+          }
+        }
+      );
+
+      it.each([
+        [SessionMode.WORKFORCE, true],
+        [SessionMode.SINGLE_AGENT, false],
+      ] as const)(
+        'sends Eigent browser targets for a %s Task with no browser words: %s',
+        async (mode, expectTargets) => {
+          const invoke = vi.fn(async (channel: string) => {
+            if (channel === 'get-browser-port') return 9222;
+            if (channel === 'get-embedded-browser-runtime')
+              return {
+                port: 9222,
+                targetAvailable: true,
+                targets: [
+                  {
+                    url: 'about:blank#eigent-browser-toolkit=workforce',
+                    webContentsId: 9,
+                  },
+                ],
+              };
+            if (channel === 'get-env-path') return '';
+            return undefined;
+          });
+          injectHost({ ipcRenderer: { invoke } } as any);
+          try {
+            const startup = beginStartup({ sessionMode: mode });
+            startup.releaseReady();
+            const stream = await startup.getStream();
+            const body = JSON.parse(stream.body);
+            // The Workforce always has the built-in Browser Agent worker,
+            // so the prompt alone must not decide whether it gets a browser.
+            expect(body.cdp_browsers).toEqual(
+              expectTargets
+                ? [
+                    expect.objectContaining({
+                      managedBy: 'electron',
+                      targetUrl: 'about:blank#eigent-browser-toolkit=workforce',
+                    }),
+                  ]
+                : []
+            );
+            if (expectTargets)
+              expect(invoke).toHaveBeenCalledWith(
+                'get-embedded-browser-runtime'
+              );
+            else
+              expect(invoke).not.toHaveBeenCalledWith(
+                'get-embedded-browser-runtime'
+              );
+            await stream.onopen(response());
+            await startup.admission;
+            startup.finishStream();
+          } finally {
+            injectHost(null);
           }
         }
       );

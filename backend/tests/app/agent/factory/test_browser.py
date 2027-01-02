@@ -51,6 +51,55 @@ def test_electron_browser_pool_allocates_by_target_not_shared_port():
     assert pool.acquire_browser(browsers, "session-3", "task-1") == browsers[0]
 
 
+def test_electron_pool_skips_targets_an_earlier_task_used():
+    """Warm follow-ups reuse the first request's list of WebViews.
+
+    A WebView an earlier Task opened a page in no longer has its marker URL,
+    so the browser guard can't find it; the pool must hand out another one.
+    """
+    pool = CdpBrowserPoolManager()
+    browsers = [
+        {
+            "port": 9222,
+            "managedBy": "electron",
+            "targetUrl": f"about:blank#eigent-browser-toolkit={n}",
+        }
+        for n in (1, 2)
+    ]
+    module = "app.agent.factory.browser"
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value={"about:blank#eigent-browser-toolkit=2"},
+    ) as listed:
+        assert pool.acquire_browser(browsers, "s-1", "task-2") == browsers[1]
+        assert pool.acquire_browser(browsers, "s-2", "task-2") is None
+    listed.assert_called_with("http://localhost:9222")
+
+
+def test_electron_pool_keeps_the_list_when_targets_cannot_be_listed():
+    pool = CdpBrowserPoolManager()
+    browsers = [
+        {
+            "port": 9222,
+            "managedBy": "electron",
+            "targetUrl": "about:blank#eigent-browser-toolkit=1",
+        },
+        # Not an Electron WebView: never filtered.
+        {"port": 9333, "isExternal": True},
+    ]
+    module = "app.agent.factory.browser"
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value=None,
+    ):
+        assert pool.acquire_browser(browsers, "s-1", "task-1") == browsers[0]
+    with patch(
+        f"{module}.unused_eigent_embedded_browser_target_urls",
+        return_value=set(),
+    ):
+        assert pool.acquire_browser(browsers, "s-2", "task-1") == browsers[1]
+
+
 def test_browser_agent_creation(sample_chat_data):
     """Test browser_agent creates agent with search tools."""
     options = Chat(**sample_chat_data)
@@ -290,4 +339,52 @@ def test_electron_browser_agent_propagates_exact_owned_target(
             )
     finally:
         browser_factory._cdp_pool_manager.release_by_task(options.task_id)
+        task_locks.pop(options.task_id, None)
+
+
+def test_electron_browser_agent_without_owned_target_says_why(
+    sample_chat_data,
+):
+    """The app must send a target; if it does not, the log says so."""
+    sample_chat_data["cdp_browsers"] = []
+    options = Chat(**sample_chat_data)
+
+    from app.service.task import task_locks
+
+    task_locks[options.task_id] = MagicMock()
+    module = "app.agent.factory.browser"
+    try:
+        with (
+            patch.dict(os.environ, {"EIGENT_RUNTIME": "electron"}),
+            patch(f"{module}.agent_model", return_value=MagicMock()),
+            patch(
+                f"{module}.get_working_directory",
+                return_value="/tmp/test_workdir",
+            ),
+            patch("asyncio.create_task"),
+            patch(f"{module}.logger") as logger,
+            patch(f"{module}.HumanToolkit") as human,
+            patch(f"{module}.HybridBrowserToolkit") as browser_toolkit,
+            patch(f"{module}.TerminalToolkit") as terminal,
+            patch(f"{module}.NoteTakingToolkit") as notes,
+            patch(f"{module}.ScreenshotToolkit") as screenshots,
+            patch(f"{module}.SearchToolkit") as search,
+            patch(f"{module}.ToolkitMessageIntegration"),
+        ):
+            human.get_can_use_tools.return_value = []
+            terminal.return_value.shell_exec = MagicMock()
+            notes.return_value.get_tools.return_value = []
+            screenshots.return_value.get_tools.return_value = []
+            search.return_value = MagicMock()
+
+            browser_agent(options)
+
+            # Electron never falls back to the shared CDP port.
+            browser_toolkit.assert_not_called()
+            warnings = [call.args[0] for call in logger.warning.call_args_list]
+            assert any(
+                "No Eigent embedded browser target was sent" in message
+                for message in warnings
+            ), warnings
+    finally:
         task_locks.pop(options.task_id, None)

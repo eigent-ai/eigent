@@ -25,6 +25,7 @@ from app.utils.browser_launcher import (
     _is_supported_cdp_version,
     has_eigent_embedded_browser_target,
     normalize_cdp_url,
+    unused_eigent_embedded_browser_target_urls,
 )
 
 
@@ -111,6 +112,52 @@ def test_embedded_browser_target_rejects_main_renderer_only(monkeypatch):
     monkeypatch.setattr("httpx.get", lambda *args, **kwargs: _Response())
 
     assert not has_eigent_embedded_browser_target("http://127.0.0.1:9222")
+
+
+@pytest.mark.unit
+def test_unused_embedded_targets_leave_out_pages_already_opened(monkeypatch):
+    class _Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return [
+                {"type": "page", "url": "http://localhost:5173/"},
+                # A WebView an earlier Task opened a page in.
+                {"type": "page", "url": "https://www.python.org/"},
+                {
+                    "type": "page",
+                    "url": "about:blank#eigent-browser-toolkit=2",
+                },
+                {
+                    "type": "other",
+                    "url": "about:blank#eigent-browser-toolkit=3",
+                },
+            ]
+
+    monkeypatch.setattr("httpx.get", lambda *args, **kwargs: _Response())
+
+    assert unused_eigent_embedded_browser_target_urls(
+        "http://127.0.0.1:9222"
+    ) == {"about:blank#eigent-browser-toolkit=2"}
+
+
+@pytest.mark.unit
+def test_unused_embedded_targets_are_unknown_when_not_listed(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr("httpx.get", refuse)
+
+    assert (
+        unused_eigent_embedded_browser_target_urls("http://127.0.0.1:9222")
+        is None
+    )
+    # Never list a browser on another machine.
+    assert (
+        unused_eigent_embedded_browser_target_urls("http://10.0.0.5:9222")
+        is None
+    )
 
 
 @pytest.mark.unit

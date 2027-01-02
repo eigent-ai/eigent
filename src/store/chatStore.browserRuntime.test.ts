@@ -108,4 +108,17 @@ describe('browser request intent', () => {
       )
     ).toBe(false);
   });
+
+  it.each([
+    'Summarize this paragraph',
+    'Open python.org in the browser and read the heading',
+    undefined,
+  ])(
+    'reserves a browser for every Workforce request (%s), because its built-in Browser Agent needs one',
+    (prompt) => {
+      expect(
+        shouldEnsureBrowserForRequest([], SessionMode.WORKFORCE, prompt)
+      ).toBe(true);
+    }
+  );
 });
