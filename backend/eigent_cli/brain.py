@@ -63,6 +63,22 @@ def backend_dir() -> Path:
     return folder
 
 
+def working_dir(backend: Path) -> Path:
+    """The folder the Brain runs in.
+
+    Anything written to a relative path lands there. An installed app's
+    backend folder is inside the app (the signed bundle on macOS), so the
+    Brain runs under ~/.eigent instead, as the desktop app starts it. A
+    source checkout keeps its backend folder.
+    """
+
+    if (backend.parent / "vite.config.ts").is_file():
+        return backend
+    folder = Path.home() / ".eigent" / "backend_cwd"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def log_path() -> Path:
     return cli_dir() / "brain.log"
 
@@ -187,9 +203,18 @@ def spawn(port: int) -> subprocess.Popen[bytes]:
     else:
         options["start_new_session"] = True
     with open(log_path(), "ab") as log:
+        # By its full path: Python puts the script's folder, not the working
+        # folder, first on sys.path, as before.
         return subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-            [sys.executable, "-E", "-s", "-X", "utf8", "main.py"],
-            cwd=str(folder),
+            [
+                sys.executable,
+                "-E",
+                "-s",
+                "-X",
+                "utf8",
+                str(folder / "main.py"),
+            ],
+            cwd=str(working_dir(folder)),
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=log,

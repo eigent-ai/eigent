@@ -35,6 +35,7 @@ vi.mock('electron-log', () => ({
 import {
   ensureBackendVenvAtUserPath,
   ensureTerminalVenvAtUserPath,
+  getBackendWorkingDir,
   getPrebuiltTerminalVenvPath,
   getTerminalVenvPath,
   getUvSyncProjectPath,
@@ -317,6 +318,25 @@ describe('copying the prebuilt venvs on the first launch of a version', () => {
 
       expect(getUvSyncProjectPath()).toBe(
         path.join(appState.appPath, 'backend')
+      );
+    });
+
+    it('runs the backend outside the bundle', () => {
+      const workingDir = getBackendWorkingDir();
+
+      expect(workingDir).toBe(path.join(home, '.eigent', 'backend_cwd'));
+      expect(fs.statSync(workingDir).isDirectory()).toBe(true);
+      expect(path.relative(resources, workingDir).startsWith('..')).toBe(true);
+    });
+
+    it('runs the backend in its own folder in a source checkout', () => {
+      appState.isPackaged = false;
+
+      expect(getBackendWorkingDir()).toBe(
+        path.join(appState.appPath, 'backend')
+      );
+      expect(fs.existsSync(path.join(home, '.eigent', 'backend_cwd'))).toBe(
+        false
       );
     });
   });

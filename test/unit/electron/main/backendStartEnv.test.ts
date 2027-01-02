@@ -22,7 +22,11 @@ const state = vi.hoisted(() => ({
   isPackaged: true,
   root: '',
   failPreflight: false,
-  commands: [] as { command: string; env: Record<string, string> }[],
+  commands: [] as {
+    command: string;
+    env: Record<string, string>;
+    cwd?: string;
+  }[],
   uvEnv: {
     UV_PYTHON_INSTALL_DIR: '/Eigent.app/prebuilt/uv_python',
     UV_PROJECT_ENVIRONMENT: '/home/.eigent/venvs/backend-9.9.9',
@@ -41,8 +45,12 @@ vi.mock('child_process', () => {
     if (fails) state.failPreflight = false;
     done(fails ? new Error('broken venv') : null, { stdout: '', stderr: '' });
   };
-  const spawn = (command: string, args: string[], { env }: Options) => {
-    state.commands.push({ command: [command, ...args].join(' '), env });
+  const spawn = (
+    command: string,
+    args: string[],
+    { env, cwd }: Options & { cwd?: string }
+  ) => {
+    state.commands.push({ command: [command, ...args].join(' '), env, cwd });
     return Object.assign(new EventEmitter(), { pid: 1, killed: false });
   };
   return { exec, spawn, default: { exec, spawn } };
@@ -80,6 +88,8 @@ vi.mock('../../../../electron/main/utils/process', () => ({
   findNodejsWheelBinPath: () => null,
   findNodejsWheelNpmPath: () => null,
   getBackendPath: () => state.root,
+  getBackendWorkingDir: () =>
+    state.isPackaged ? `${state.root}/home/.eigent/backend_cwd` : state.root,
   getBinaryPath: async () => '/bin/uv',
   getBundledGitPath: () => null,
   getCachePath: (name: string) => `${state.root}/cache/${name}`,
@@ -121,9 +131,19 @@ describe('the environment the backend starts with', () => {
     await startBackend(undefined, { EXTRA: 'yes' });
 
     const { command, env } = backendSpawn();
-    expect(command).toContain('/venv/bin/python -m uvicorn');
+    expect(command).toContain('/venv/bin/python -P -m uvicorn main:api');
     expect(env).toMatchObject({ EXTRA: 'yes', EIGENT_APP_VERSION: '9.9.9' });
     expect(uvSettingsIn(env)).toEqual([]);
+  });
+
+  it('runs the backend outside the app, with its code on sys.path', async () => {
+    await startBackend();
+
+    const { command, cwd } = backendSpawn();
+    expect(cwd).toBe(`${state.root}/home/.eigent/backend_cwd`);
+    expect(command).toContain(
+      `-P -m uvicorn main:api --app-dir ${state.root} `
+    );
   });
 
   it('keeps the uv settings of the user', async () => {
