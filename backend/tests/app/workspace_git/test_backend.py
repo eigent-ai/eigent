@@ -206,7 +206,7 @@ def _committed_blob(
 def test_read_blob_range_reads_a_whole_blob_without_stopping_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    # HQ-271: Task review read whole files and stopped Git while it was
+    # Task review read whole files and stopped Git while it was
     # exiting; on Windows that stop gave exit code 1 and the read failed.
     backend = GitBackend()
     content = b"approval test ok\r\n"
