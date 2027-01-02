@@ -363,6 +363,50 @@ def test_run_gives_the_folder_and_files_as_typed(remote):
     ]
 
 
+@pytest.mark.parametrize(
+    "space",
+    ["/srv/work/repo", "C:\\Users\\me\\work", "\\\\server\\share\\work"],
+)
+def test_a_full_path_of_either_system_is_sent_as_typed(remote, space):
+    # That Eigent may run on Windows while this computer does not.
+    assert run(["--url", URL, "run", "hi", "--space", space, "--detach"]) == 0
+    assert remote.tasks[0]["space_root_path"] == space
+
+
+@pytest.mark.parametrize(
+    "option, value",
+    [
+        ("--space", "."),
+        ("--space", "work/repo"),
+        ("--space", "C:work"),
+        ("--attach", "notes.txt"),
+        ("--attach", "./notes.txt"),
+    ],
+)
+def test_a_relative_path_is_refused_before_anything_is_sent(
+    remote, capsys, option, value
+):
+    # That Eigent would read it from its own working folder, usually its
+    # program folder, and the Task would work there.
+    args = ["--url", URL, "run", "hi", "--detach"]
+    if option == "--space":
+        args += ["--space", value]
+    else:
+        args += ["--space", "/srv/work", "--attach", value]
+
+    assert run(args) == 2
+    assert remote.requests == []
+    assert "not a full path" in capsys.readouterr().err
+
+
+def test_send_refuses_a_relative_attachment(remote, capsys):
+    code = run(["--url", URL, "send", "cli-1", "hi", "--attach", "notes.txt"])
+
+    assert code == 2
+    assert remote.requests == []
+    assert "not a full path" in capsys.readouterr().err
+
+
 def test_run_never_starts_a_background_eigent_for_an_address(
     remote, monkeypatch, capsys
 ):
@@ -397,6 +441,11 @@ def test_approve_is_decided_by_that_eigent(remote, capsys):
         "scope": "once",
     }
     assert remote.decisions[0]["action_digest"] == "d" * 64
+    # Recorded as a command line decision, as the Eigent on this computer
+    # records it, not as answered in the desktop app.
+    assert remote.decisions[0]["actor_type"] == "system"
+    assert remote.decisions[0]["actor_id"] == "cli"
+    assert "source" not in remote.decisions[0]
     assert "Approved." in capsys.readouterr().out
 
 

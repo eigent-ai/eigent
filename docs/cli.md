@@ -191,7 +191,11 @@ Set `EIGENT_BRAIN_URL` to use the same address for every command.
   not end up in your shell history, and `eigent` never prints it. It is sent
   only to the address you gave, and only after an Eigent has answered there.
 - **Folders and files.** `--space` and `--attach` name a folder and files on
-  that machine, not on this one.
+  that machine, not on this one. Give full paths, like `/srv/work/repo` or
+  `C:\Users\you\work`: `eigent` refuses a relative one, which that Eigent would
+  read from its own program folder.
+- **Decisions.** Answers and approvals given this way show as given from the
+  command line, as they do next to the app.
 - **Encryption.** Use an `https` address. With a plain `http` address on
   another machine, `eigent` warns that the token and your Tasks can be read on
   the network.

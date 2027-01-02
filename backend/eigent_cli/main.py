@@ -21,7 +21,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import click
@@ -327,6 +327,11 @@ def _decide(
         "decision": decision,
         "expected_version": int(interaction.get("version") or 0),
     }
+    if client.by_address:
+        # The Eigent on this computer records the command line's decisions
+        # this way itself. One reached by address takes them as sent, so say
+        # it here, or the decision shows as answered in the desktop app.
+        body.update(actor_type="system", actor_id="cli")
     if interaction.get("interaction_type") == "approval":
         body["action_digest"] = interaction.get("action_digest")
     path = (
@@ -884,7 +889,8 @@ def _approval_command(approved: bool):
 
     command.__doc__ = (
         "Approve one routine file write inside the workspace. "
-        "Other actions need Desktop approval."
+        "Other actions need Desktop approval. With --url, approve the "
+        "action a Task is waiting on."
         if approved
         else "Deny the action a Task is waiting on."
     )
@@ -1085,9 +1091,30 @@ _attach_option = click.option(
 )
 
 
+def _path_there(value: str, *, option: str) -> str:
+    """A path on the machine of an Eigent reached by address.
+
+    It cannot be checked from here, but it must be a full path: that Eigent
+    would read a relative one from its own working folder, which is usually
+    its program folder.
+    """
+
+    if (
+        PurePosixPath(value).is_absolute()
+        or PureWindowsPath(value).is_absolute()
+    ):
+        return value
+    raise click.BadParameter(
+        f"{value!r} is not a full path. With --url, give the full path on "
+        "the machine of that Eigent, like /srv/work/repo or "
+        "C:\\Users\\you\\work.",
+        param_hint=option,
+    )
+
+
 def _attachments(ctx: Context, paths: tuple[str, ...]) -> list[str]:
     if ctx.by_address():
-        return list(paths)
+        return [_path_there(path, option="--attach") for path in paths]
     return [
         _local_path(path, folder=False, option="--attach") for path in paths
     ]
@@ -1174,7 +1201,7 @@ def run_task(
                 "a Session with --session ID."
             )
         body["space_root_path"] = (
-            space
+            _path_there(space, option="--space")
             if ctx.by_address()
             else str(Path(_local_path(space, folder=True, option="--space")))
         )
