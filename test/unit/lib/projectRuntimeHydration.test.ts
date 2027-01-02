@@ -179,3 +179,66 @@ describe('ensureProjectRuntimeLoaded for a Session known to run elsewhere', () =
     expect(mocks.proxyFetchGet).toHaveBeenCalledOnce();
   });
 });
+
+// HQ-275: the Session page reads the history itself when a Session is still
+// waiting a second after it was opened. When the opener's own history read is
+// slower than that, both reads come back, and only the first may load it.
+describe('ensureProjectRuntimeLoaded with two callers at once', () => {
+  const task = { id: 2, task_id: 'task-2', question: 'Hello' };
+  let chat: object | null;
+  const projectStore = () => ({
+    getProjectById: () => ({ id: 'session-1', metadata: {} }),
+    peekActiveChatStore: () => chat,
+    historyLoadIncompleteProjectIds: {},
+    appendInitChatStore: vi.fn(),
+    loadProjectFromHistory: vi.fn(async () => {
+      chat = {};
+    }),
+    mergeProjectHistory: vi.fn(),
+    setProjectNavLead: vi.fn(),
+    updateProject: vi.fn(),
+  });
+
+  beforeEach(() => {
+    chat = null;
+    mocks.route = { route: 'legacy' };
+    mocks.knownRoute = null;
+    mocks.proxyFetchGet.mockReset();
+  });
+
+  it('does not load a Session again that another caller loaded meanwhile', async () => {
+    let answerSlowRead: (value: unknown) => void = () => undefined;
+    mocks.proxyFetchGet
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerSlowRead = resolve;
+        })
+      )
+      .mockResolvedValue({ tasks: [task], last_prompt: 'Hello' });
+    const store = projectStore();
+
+    const slow = ensureProjectRuntimeLoaded(store as any, 'session-1');
+    await ensureProjectRuntimeLoaded(store as any, 'session-1');
+    expect(store.loadProjectFromHistory).toHaveBeenCalledOnce();
+
+    answerSlowRead({ tasks: [task], last_prompt: 'Hello' });
+    await slow;
+    expect(store.loadProjectFromHistory).toHaveBeenCalledOnce();
+  });
+
+  it('still reloads a Session whose earlier load did not finish', async () => {
+    chat = {};
+    mocks.proxyFetchGet.mockResolvedValue({
+      tasks: [task],
+      last_prompt: 'Hello',
+    });
+    const store = {
+      ...projectStore(),
+      historyLoadIncompleteProjectIds: { 'session-1': true },
+    };
+
+    await ensureProjectRuntimeLoaded(store as any, 'session-1');
+
+    expect(store.loadProjectFromHistory).toHaveBeenCalledOnce();
+  });
+});

@@ -62,6 +62,7 @@ export async function ensureProjectRuntimeLoaded(
   const project = projectStore.getProjectById(projectId);
   const needsRemoteHistoryHydration =
     project?.metadata?.remoteHistoryHydrationPending === true;
+  const hadChatStore = Boolean(projectStore.peekActiveChatStore(projectId));
   const loaded =
     projectStore.peekActiveChatStore(projectId) &&
     !projectStore.historyLoadIncompleteProjectIds[projectId] &&
@@ -131,6 +132,11 @@ export async function ensureProjectRuntimeLoaded(
       await mergePromise;
       return;
     }
+
+    // Another caller (a second click, or the Session page's fallback) may
+    // have loaded this Session while this call read its history. Loading it
+    // again would rebuild a Session that is already on screen.
+    if (!hadChatStore && projectStore.peekActiveChatStore(projectId)) return;
 
     const loadPromise = projectStore.loadProjectFromHistory(
       taskIdsList,
