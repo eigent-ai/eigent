@@ -13,7 +13,9 @@
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import asyncio
+import ntpath
 import os
+import posixpath
 import shlex
 import signal
 import subprocess
@@ -30,7 +32,9 @@ from app.agent.toolkit.terminal_toolkit import (
     TerminalToolkit,
     _isolated_local_command,
     _original_isolated_local_command,
+    _restore_activated_command_for_log,
     _restore_isolated_commands_for_log,
+    _without_venv_activation,
 )
 from app.service.task import TaskLock, task_locks
 
@@ -283,6 +287,97 @@ class TestTerminalToolkit:
 
         assert restored == f"--- Starting ---\n> {command}\nok\n"
         assert _original_isolated_local_command(launched) == command
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            'python -c "import pandas as pd; print(pd.__version__)"',
+            'python -c "\nimport sys\nprint(sys.prefix)\n"',
+        ],
+    )
+    def test_windows_venv_activation_is_removed_from_the_echo(self, command):
+        # Windows has no launcher, so only the activation goes.
+        venv = r"C:\Users\me\.eigent\task\toolchains\agents\b6f\.venv"
+        activate = ntpath.join(venv, "Scripts", "activate.bat")
+        header = "--- Starting non-blocking session at Thu Dec 31 2026 ---\n"
+
+        restored = _restore_activated_command_for_log(
+            f'{header}> call "{activate}" && {command}\n',
+            (venv,),
+            path_module=ntpath,
+        )
+
+        assert restored == f"{header}> {command}\n"
+
+    def test_protected_bundle_echo_loses_its_activation(self):
+        venv = "/Users/me/my tasks/.venv"
+        activate = shlex.quote(posixpath.join(venv, "bin", "activate"))
+        header = "--- Executing protected Bundle command at Thu Dec 31 ---\n"
+
+        restored = _restore_activated_command_for_log(
+            f"{header}> . {activate} && make test\n--- Output ---\nok\n",
+            (venv,),
+            path_module=posixpath,
+        )
+
+        assert restored == f"{header}> make test\n--- Output ---\nok\n"
+
+    def test_only_the_task_venv_activation_is_removed_once(self):
+        venv = r"C:\eigent\task\.venv"
+        ours = f'call "{ntpath.join(venv, "Scripts", "activate.bat")}" && '
+        theirs = 'call "C:\\work\\env\\Scripts\\activate.bat" && pytest'
+
+        def strip(command):
+            return _without_venv_activation(
+                command, (None, venv), path_module=ntpath
+            )
+
+        assert strip(ours + theirs) == theirs
+        assert strip(ours + ours + "pytest") == ours + "pytest"
+        assert strip(theirs) == theirs
+        assert _without_venv_activation(ours + "pytest", ()) == (
+            ours + "pytest"
+        )
+
+    def test_echo_and_events_show_the_command_without_activation(
+        self, tmp_path
+    ):
+        task_id = "test-activation-echo"
+        queue = asyncio.Queue()
+        task_locks[task_id] = TaskLock(id=task_id, queue=queue, human_input={})
+        try:
+            toolkit = TerminalToolkit(task_id)
+            venv = tmp_path / "task" / ".venv"
+            toolkit.cloned_env_path = str(venv)
+            # Built the way CAMEL's shell_exec builds it on this system.
+            if os.name == "nt":
+                activate = os.path.join(venv, "Scripts", "activate.bat")
+                launched = f'call "{activate}" && python -V'
+            else:
+                activate = os.path.join(venv, "bin", "activate")
+                launched = f'. "{activate}" && python -V'
+            log = tmp_path / "session.log"
+            header = "--- Starting non-blocking session at Thu Dec 31 ---\n"
+
+            toolkit._write_to_log(str(log), f"{header}> {launched}\n")
+            # Process output is never rewritten, even when it looks alike.
+            toolkit._write_to_log(
+                str(log), f"> {launched}\n", preserve_chunk=True
+            )
+
+            assert log.read_text(encoding="utf-8") == (
+                f"{header}> python -V\n\n> {launched}\n"
+            )
+            events = []
+            while not queue.empty():
+                events.append(queue.get_nowait())
+            assert [(e.data, e.command_echo) for e in events] == [
+                (header, True),
+                ("> python -V\n", True),
+                (f"> {launched}\n", False),
+            ]
+        finally:
+            task_locks.pop(task_id, None)
 
     @pytest.mark.skipif(os.name == "nt", reason="POSIX process groups only")
     def test_process_group_force_kill_reaps_direct_child(self, monkeypatch):

@@ -137,6 +137,8 @@ _SHELL_QUOTED_WORD = r"""'[^']*'(?:"'"'[^']*')*"""
 _COMMAND_ECHO_PATTERN = re.compile(
     r"(?:--- Starting non-blocking session at [^\n]* ---\n)?> "
 )
+# Any echo, including the protected Bundle path's "--- Executing ... ---".
+_ECHO_OPENING = re.compile(r"(?:--- (?:Starting|Executing) [^\n]* ---\n)?> ")
 # CAMEL activates the Task's venv in front of every local command, so the
 # launcher follows `. "<venv>/bin/activate" && ` in the echo.
 _VENV_ACTIVATION_PREFIX = r'\. (?:"[^"\n]*"|' + _SHELL_QUOTED_WORD + r") && "
@@ -602,6 +604,58 @@ def _restore_isolated_commands_for_log(content: str) -> str:
         lambda match: "> " + shlex.split(match["command"])[0],
         content,
         flags=re.MULTILINE,
+    )
+
+
+def _venv_activation_prefixes(
+    venv_paths: tuple[str | None, ...], *, path_module=os.path
+) -> tuple[str, ...]:
+    """What CAMEL or the protected Bundle path puts in front of a command."""
+
+    prefixes: list[str] = []
+    for venv in dict.fromkeys(path for path in venv_paths if path):
+        batch = path_module.join(venv, "Scripts", "activate.bat")
+        script = path_module.join(venv, "bin", "activate")
+        prefixes += [
+            f'call "{batch}" && ',
+            f'. "{script}" && ',
+            f". {shlex.quote(script)} && ",
+        ]
+    return tuple(prefixes)
+
+
+def _without_venv_activation(
+    command: str, venv_paths: tuple[str | None, ...], *, path_module=os.path
+) -> str:
+    """Return a command as the agent wrote it, without its venv activation.
+
+    Only the Task's own venv counts, and only once, so a command that
+    activates an environment itself still shows that it does.
+    """
+
+    for prefix in _venv_activation_prefixes(
+        venv_paths, path_module=path_module
+    ):
+        if command.startswith(prefix):
+            return command[len(prefix) :]
+    return command
+
+
+def _restore_activated_command_for_log(
+    content: str, venv_paths: tuple[str | None, ...], *, path_module=os.path
+) -> str:
+    """Keep the venv activation out of the echo that opens a log write.
+
+    On macOS and Linux it goes with the process-group launcher. Windows has
+    no launcher, so `call "<venv>\\Scripts\\activate.bat" && ` stayed in the
+    echo, in the timeline row and in the terminal panel.
+    """
+
+    echo = _ECHO_OPENING.match(content)
+    if echo is None:
+        return content
+    return content[: echo.end()] + _without_venv_activation(
+        content[echo.end() :], venv_paths, path_module=path_module
     )
 
 
@@ -1418,6 +1472,10 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         # ANSI controls can split one secret into fragments. Normalize first,
         # then scrub the exact runtime values before logging or SSE emission.
         content = _restore_isolated_commands_for_log(content)
+        if not preserve_chunk:
+            content = _restore_activated_command_for_log(
+                content, self._activation_venv_paths()
+            )
         content = self._scrub_runtime_output(_plain_output(content))
         # CAMEL's line-oriented writer appends a newline for every call. Local
         # readers now deliver arbitrary chunks, so write the normalized chunk
@@ -1443,6 +1501,13 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
         process_id = getattr(self, "_preview_log_processes", {}).get(log_file)
         if process_id:
             terminal_processes.append(process_id, content)
+
+    def _activation_venv_paths(self) -> tuple[str | None, ...]:
+        """The venvs a command may have been activated in, read without setup."""
+        return (
+            getattr(self, "cloned_env_path", None),
+            getattr(self, "initial_env_path", None),
+        )
 
     def _update_terminal_output(
         self,
@@ -1911,7 +1976,11 @@ class TerminalToolkit(BaseTerminalToolkit, AbstractToolkit):
             checkpoint = get_current_tool_checkpoint()
             history = session.get("command_history") or []
             command = history[0] if history else ""
-            command = _original_isolated_local_command(command) or command
+            command = _original_isolated_local_command(
+                command
+            ) or _without_venv_activation(
+                command, self._activation_venv_paths()
+            )
             command = " ".join(command.strip().split())
             process_id = terminal_processes.register(
                 project_id=context.project_id,
