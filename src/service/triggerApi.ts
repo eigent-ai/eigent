@@ -37,6 +37,7 @@ import {
   TriggerStatus,
   TriggerType,
   TriggerUpdate,
+  WebhookSecret,
 } from '@/types';
 import { parseSummary } from './runStateReconciliation';
 import { reconcileRunUsage } from './runUsageReconciliation';
@@ -271,6 +272,23 @@ export const proxyDeactivateTrigger = async (
     console.error('Failed to deactivate trigger:', error);
     throw error;
   }
+};
+
+/**
+ * Give a webhook a new signing secret. The server returns it this once, and an
+ * earlier secret stops working at once.
+ */
+export const proxyCreateWebhookSecret = async (
+  triggerId: number
+): Promise<WebhookSecret> => {
+  const res = await proxyFetchPost(
+    `/api/v1/trigger/${triggerId}/webhook-secret`
+  );
+  // Some refusals arrive as a normal answer.
+  if (!res?.webhook_secret) {
+    throw new Error('The server returned no signing secret');
+  }
+  return res;
 };
 
 /** Create a tracked manual run; the caller starts it with startRequestedExecution. */

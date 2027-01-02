@@ -150,6 +150,14 @@ export type Trigger = {
   trigger_type: TriggerType;
   status: TriggerStatus;
   webhook_url?: string;
+  /** Left out by servers without webhook signing secrets. */
+  has_webhook_secret?: boolean;
+  /** The secret's last characters. */
+  webhook_secret_hint?: string | null;
+  /** Whether requests must prove the secret; refused when there is none. */
+  webhook_signature_required?: boolean;
+  /** Without a secret: when requests stop being accepted, if that is set. */
+  webhook_unsigned_calls_until?: string | null;
   custom_cron_expression?: string;
   listener_type?: ListenerType;
   webhook_method?: RequestType;
@@ -168,6 +176,13 @@ export type Trigger = {
   updated_at?: string;
   execution_count?: number;
   config?: Record<string, any>;
+};
+
+/** A webhook's signing secret. The server returns it only when it is made. */
+export type WebhookSecret = {
+  trigger_id: number;
+  webhook_secret: string;
+  webhook_secret_hint?: string | null;
 };
 
 export type TriggerInput = {

@@ -52,7 +52,12 @@ import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import type { AutomationDraftV1 } from '@/lib/automationDraft';
 import { confirmScheduleTimezone } from '@/lib/triggerScheduleCompatibility';
 import {
+  supportsWebhookSecret,
+  webhookSecretChanges,
+} from '@/lib/webhookSigningSecret';
+import {
   proxyCreateTrigger,
+  proxyCreateWebhookSecret,
   proxyDeleteTrigger,
   proxySaveAutomationSessionName,
   proxyUpdateTrigger,
@@ -67,6 +72,7 @@ import {
   TriggerInput,
   TriggerStatus,
   TriggerType,
+  WebhookSecret,
 } from '@/types';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
@@ -91,6 +97,7 @@ import DynamicTriggerConfig, {
 } from './DynamicTriggerConfig';
 import { SchedulePicker, type ScheduleConfig } from './SchedulePicker';
 import { TriggerTaskInput } from './TriggerTaskInput';
+import { WebhookSigningSecret } from './WebhookSigningSecret';
 
 /** Prefills a new schedule automation, e.g. from an example card. */
 export type TriggerDraft = {
@@ -141,6 +148,11 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [isWebhookSuccessOpen, setIsWebhookSuccessOpen] = useState(false);
   const [createdWebhookUrl, setCreatedWebhookUrl] = useState<string>('');
+  const [createdWebhook, setCreatedWebhook] = useState<{
+    trigger: Trigger;
+    secret: WebhookSecret | null;
+  } | null>(null);
+  const [isSecretShown, setIsSecretShown] = useState(false);
   const [nameError, setNameError] = useState<string>('');
   const [taskPromptError, setTaskPromptError] = useState<string>('');
   const [formData, setFormData] = useState<TriggerInput>({
@@ -234,6 +246,8 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
       setTaskPromptError('');
       setShowScheduleErrors(false);
       setTaskDraftReviewed(false);
+      setCreatedWebhook(null);
+      setIsSecretShown(false);
 
       // If editing an existing trigger, populate the form with its data
       if (selectedTrigger) {
@@ -391,6 +405,7 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
       }
 
       let response: Trigger;
+      let webhookSecret: WebhookSecret | null = null;
 
       if (selectedTrigger) {
         // Editing existing trigger
@@ -556,6 +571,18 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
           triggerName: response.name,
         });
 
+        if (supportsWebhookSecret(response) && !response.has_webhook_secret) {
+          try {
+            webhookSecret = await proxyCreateWebhookSecret(response.id);
+            const changes = webhookSecretChanges(webhookSecret);
+            response = { ...response, ...changes };
+            updateTrigger(response.id, changes);
+          } catch (error) {
+            // The Automation is saved; the next dialog offers to try again.
+            console.warn('Failed to create the signing secret:', error);
+          }
+        }
+
         toast.success(t('triggers.created-successfully'));
       }
 
@@ -571,6 +598,8 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
         response.webhook_url
       ) {
         setCreatedWebhookUrl(response.webhook_url);
+        setCreatedWebhook({ trigger: response, secret: webhookSecret });
+        setIsSecretShown(Boolean(webhookSecret));
         setIsWebhookSuccessOpen(true);
       }
     } catch (error) {
@@ -580,6 +609,16 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
       submitInFlightRef.current = false;
       setIsLoading(false);
     }
+  };
+
+  const handleWebhookSuccessOpenChange = (open: boolean) => {
+    setIsWebhookSuccessOpen(open);
+    if (!open) setCreatedWebhook(null);
+  };
+
+  // A new secret is shown only once; don't lose it to a stray click.
+  const keepOpenWhileSecretShown = (event: Event) => {
+    if (isSecretShown) event.preventDefault();
   };
 
   const handleCopyWebhookUrl = async () => {
@@ -876,6 +915,12 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
                   )}
                   {selectedApp === 'webhook' && (
                     <div className="space-y-4">
+                      {selectedTrigger && (
+                        <WebhookSigningSecret
+                          trigger={selectedTrigger}
+                          onSecretShown={() => setIsSecretShown(true)}
+                        />
+                      )}
                       <div className="space-y-2">
                         <Label className="font-bold">
                           {t('triggers.webhook-method')}
@@ -1050,6 +1095,7 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
           showCloseButton={true}
           onClose={handleClose}
           onCloseAutoFocus={onCloseAutoFocus}
+          onInteractOutside={keepOpenWhileSecretShown}
           aria-describedby={undefined}
           className="h-[min(90vh,100dvh)] max-h-[min(90vh,100dvh)] min-h-0"
         >
@@ -1064,12 +1110,12 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
       {/* Webhook Success Dialog */}
       <Dialog
         open={isWebhookSuccessOpen}
-        onOpenChange={setIsWebhookSuccessOpen}
+        onOpenChange={handleWebhookSuccessOpenChange}
       >
         <DialogContent
           size="md"
           showCloseButton={true}
-          onClose={() => setIsWebhookSuccessOpen(false)}
+          onInteractOutside={keepOpenWhileSecretShown}
           aria-describedby={undefined}
         >
           <DialogHeader
@@ -1077,91 +1123,104 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
             title={t('triggers.webhook-created-title')}
           />
 
-          {/* Automation details section */}
-          <div className="flex flex-col items-center justify-center gap-2 p-4">
-            <motion.div
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, transform: 'scale(0.95)' }
-              }
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, transform: 'scale(1)' }
-              }
-              transition={{
-                duration: shouldReduceMotion ? 0.16 : 0.24,
-                ease: [0.23, 1, 0.32, 1],
-              }}
-              className="flex h-16 w-16 items-center justify-center rounded-full bg-ds-bg-status-completed-subtle-default shadow-sm"
-            >
-              <DsIcon
-                icon={WebhookIcon}
-                recipe="illustration"
-                illustrationSize={32}
-                className="text-ds-icon-status-completed-default-default"
-              />
-            </motion.div>
-            <motion.div
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, transform: 'translateY(4px)' }
-              }
-              animate={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, transform: 'translateY(0px)' }
-              }
-              transition={{
-                duration: shouldReduceMotion ? 0.16 : 0.2,
-                delay: shouldReduceMotion ? 0 : 0.05,
-                ease: [0.23, 1, 0.32, 1],
-              }}
-              className="flex flex-col gap-2 px-4 pt-2"
-            >
-              <div className="text-lg font-bold text-ds-ink-default-default">
-                {formData.name}
+          <DialogContentSection className="scrollbar-overlay p-0">
+            {/* Automation details section */}
+            <div className="flex flex-col items-center justify-center gap-2 p-4">
+              <motion.div
+                initial={
+                  shouldReduceMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, transform: 'scale(0.95)' }
+                }
+                animate={
+                  shouldReduceMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, transform: 'scale(1)' }
+                }
+                transition={{
+                  duration: shouldReduceMotion ? 0.16 : 0.24,
+                  ease: [0.23, 1, 0.32, 1],
+                }}
+                className="flex h-16 w-16 items-center justify-center rounded-full bg-ds-bg-status-completed-subtle-default shadow-sm"
+              >
+                <DsIcon
+                  icon={WebhookIcon}
+                  recipe="illustration"
+                  illustrationSize={32}
+                  className="text-ds-icon-status-completed-default-default"
+                />
+              </motion.div>
+              <motion.div
+                initial={
+                  shouldReduceMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, transform: 'translateY(4px)' }
+                }
+                animate={
+                  shouldReduceMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, transform: 'translateY(0px)' }
+                }
+                transition={{
+                  duration: shouldReduceMotion ? 0.16 : 0.2,
+                  delay: shouldReduceMotion ? 0 : 0.05,
+                  ease: [0.23, 1, 0.32, 1],
+                }}
+                className="flex flex-col gap-2 px-4 pt-2"
+              >
+                <div className="text-lg font-bold text-ds-ink-default-default">
+                  {formData.name}
+                </div>
+                {formData.description && (
+                  <div className="line-clamp-2 text-sm text-ds-ink-muted-default">
+                    {formData.description}
+                  </div>
+                )}
+                <Badge variant="default">{formData.webhook_method}</Badge>
+              </motion.div>
+            </div>
+
+            {/* Webhook URL Section */}
+            <div className="flex flex-col p-4">
+              <div className="mb-4 flex items-center justify-start gap-2">
+                <Label className="font-semibold text-ds-ink-default-default">
+                  {t('triggers.your-webhook-url')}
+                </Label>
+                <TooltipSimple content={t('triggers.webhook-instructions')}>
+                  <DsIcon
+                    icon={CircleAlert}
+                    className="cursor-pointer text-ds-ink-default-default"
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </TooltipSimple>
               </div>
-              {formData.description && (
-                <div className="line-clamp-2 text-sm text-ds-ink-muted-default">
-                  {formData.description}
+
+              <div className="flex flex-row items-center justify-start gap-4 rounded-xl bg-ds-neutral-subtle-default p-4">
+                <div className="w-full font-mono text-sm break-all text-ds-ink-default-default">
+                  {`${import.meta.env.VITE_PROXY_URL}/api${createdWebhookUrl}`}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyWebhookUrl}
+                >
+                  <DsIcon icon={Copy} />
+                  {t('triggers.copy')}
+                </Button>
+              </div>
+            </div>
+
+            {createdWebhook &&
+              supportsWebhookSecret(createdWebhook.trigger) && (
+                <div className="p-4 pt-0">
+                  <WebhookSigningSecret
+                    trigger={createdWebhook.trigger}
+                    initialSecret={createdWebhook.secret}
+                    onSecretShown={() => setIsSecretShown(true)}
+                  />
                 </div>
               )}
-              <Badge variant="default">{formData.webhook_method}</Badge>
-            </motion.div>
-          </div>
-
-          {/* Webhook URL Section */}
-          <div className="flex flex-col p-4">
-            <div className="mb-4 flex items-center justify-start gap-2">
-              <Label className="font-semibold text-ds-ink-default-default">
-                {t('triggers.your-webhook-url')}
-              </Label>
-              <TooltipSimple content={t('triggers.webhook-instructions')}>
-                <DsIcon
-                  icon={CircleAlert}
-                  className="cursor-pointer text-ds-ink-default-default"
-                  onClick={(e) => e.stopPropagation()}
-                />
-              </TooltipSimple>
-            </div>
-
-            <div className="flex flex-row items-center justify-start gap-4 rounded-xl bg-ds-neutral-subtle-default p-4">
-              <div className="w-full font-mono text-sm break-all text-ds-ink-default-default">
-                {`${import.meta.env.VITE_PROXY_URL}/api${createdWebhookUrl}`}
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCopyWebhookUrl}
-              >
-                <DsIcon icon={Copy} />
-                {t('triggers.copy')}
-              </Button>
-            </div>
-          </div>
+          </DialogContentSection>
 
           {/* Info Tip Section */}
           {/* <div className="flex flex-col p-4">
@@ -1183,7 +1242,7 @@ export const TriggerDialog: React.FC<TriggerDialogProps> = ({
             <Button
               variant="primary"
               size="md"
-              onClick={() => setIsWebhookSuccessOpen(false)}
+              onClick={() => handleWebhookSuccessOpenChange(false)}
             >
               {t('triggers.got-it')}
             </Button>

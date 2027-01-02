@@ -436,5 +436,27 @@
   "action-resume": "Fortsetzen",
   "action-run-queued": "Ausführung angefordert",
   "action-run-queued-elsewhere": "An den Computer gesendet, auf dem dieser Space liegt. Die Ausführung startet, wenn Eigent dort geöffnet ist.",
-  "action-run-failed": "Die Ausführung konnte nicht gestartet werden. Versuche es erneut."
+  "action-run-failed": "Die Ausführung konnte nicht gestartet werden. Versuche es erneut.",
+  "signing-secret": {
+    "title": "Signierungsschlüssel",
+    "create": "Signierungsschlüssel erstellen",
+    "create-failed": "Der Signierungsschlüssel konnte nicht erstellt werden. Versuchen Sie es erneut.",
+    "copy": "Signierungsschlüssel kopieren",
+    "copied": "Signierungsschlüssel in die Zwischenablage kopiert",
+    "copy-failed": "Der Signierungsschlüssel konnte nicht kopiert werden",
+    "required": "Anfragen an diesen Webhook werden abgelehnt, bis er einen Signierungsschlüssel hat. Erstellen Sie einen und fügen Sie ihn dann dem Dienst hinzu, der diesen Webhook aufruft.",
+    "required-from": "Fügen Sie vor {{date}} einen Signierungsschlüssel hinzu. Danach werden Anfragen ohne Schlüssel abgelehnt.",
+    "optional": "Mit einem Signierungsschlüssel starten nur Anfragen diese Automatisierung, die nachweisen, dass sie ihn kennen.",
+    "shown-once": "Kopieren Sie ihn jetzt. Nach dem Schließen dieses Fensters können Sie ihn nicht mehr anzeigen.",
+    "how-to-send": "Senden Sie ihn bei jeder Anfrage im Header {{header}}. Anfragen ohne ihn werden abgelehnt.",
+    "ends-in": "Endet auf {{hint}}",
+    "saved": "Signierungsschlüssel gespeichert",
+    "replace": "Ersetzen",
+    "replacing": "Wird ersetzt...",
+    "replace-title": "Signierungsschlüssel ersetzen?",
+    "replace-message": "Der aktuelle Schlüssel funktioniert sofort nicht mehr. Anfragen werden abgelehnt, bis der Dienst, der diesen Webhook aufruft, den neuen hat.",
+    "replace-confirm": "Schlüssel ersetzen",
+    "needed": "Signierungsschlüssel erforderlich",
+    "needed-details": "Anfragen werden abgelehnt, bis dieser Webhook einen Signierungsschlüssel hat. Bearbeiten Sie die Automatisierung, um einen zu erstellen."
+  }
 }
