@@ -17,20 +17,40 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
+type ProgressInstallProps = React.ComponentPropsWithoutRef<
+  typeof ProgressPrimitive.Root
+> & {
+  /**
+   * Work is still going on. A light sweeps across the filled part, so the bar
+   * looks alive during a long step that moves it only a little.
+   */
+  working?: boolean;
+};
+
 const ProgressInstall = React.forwardRef<
   React.ElementRef<typeof ProgressPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root>
->(({ className, value, ...props }, ref) => (
+  ProgressInstallProps
+>(({ className, value, working = false, ...props }, ref) => (
   <ProgressPrimitive.Root
     ref={ref}
     className={cn(
       'relative h-3 w-full overflow-hidden rounded-full bg-ds-neutral-strong-default',
       className
     )}
+    value={value}
     {...props}
   >
     {/* Shimmer background layer */}
     <div className="progress-install-shimmer" />
+
+    {working && (value ?? 0) < 100 ? (
+      <div
+        aria-hidden
+        data-testid="progress-install-sheen"
+        className="progress-install-sheen"
+        style={{ width: `${value ?? 0}%` }}
+      />
+    ) : null}
 
     <ProgressPrimitive.Indicator
       className={cn(

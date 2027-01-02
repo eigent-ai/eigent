@@ -17,6 +17,7 @@ import {
   recordAppLaunchFailed,
   recordOnboardingStepCompleted,
 } from '@/lib/events/appEvents';
+import type { BackendStartupProgress } from '@/shared/backendStartupProgress';
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 
@@ -49,6 +50,10 @@ interface InstallationStoreState {
   isBackendReady: boolean; // Non-persisted, defaults to false on each app launch
   backendReadyRevision: number; // Advances for every readiness confirmation, including true → true
   needsBackendRestart: boolean; // Flag to indicate backend is restarting after logout
+  /** What the backend start is doing, from the main process. */
+  startupProgress: BackendStartupProgress | null;
+  /** When the current wait for the backend began (ms since the epoch). */
+  waitStartedAt: number | null;
 
   // Actions
   startInstallation: () => void;
@@ -58,6 +63,7 @@ interface InstallationStoreState {
   setBackendError: (error: string) => void;
   setWaitingBackend: () => void;
   setNeedsBackendRestart: (needs: boolean) => void;
+  setStartupProgress: (progress: BackendStartupProgress | null) => void;
   retryInstallation: () => void;
   retryBackend: () => Promise<void>;
   completeSetup: () => void;
@@ -81,6 +87,8 @@ const initialState = {
   isBackendReady: false,
   backendReadyRevision: 0,
   needsBackendRestart: false,
+  startupProgress: null as BackendStartupProgress | null,
+  waitStartedAt: null as number | null,
 };
 
 const getElectronAPI = () => createHost().electronAPI;
@@ -117,6 +125,8 @@ export const useInstallationStore = create<InstallationStoreState>()(
         progress: 100,
         isBackendReady: true,
         backendReadyRevision: state.backendReadyRevision + 1,
+        startupProgress: null,
+        waitStartedAt: null,
       })),
 
     setError: (error: string) =>
@@ -133,13 +143,24 @@ export const useInstallationStore = create<InstallationStoreState>()(
         ],
       })),
 
+    // The bar continues from where it is: on most launches nothing was
+    // installed, and waiting for the backend is the whole wait. The install
+    // screen moves it on from here with the backend's startup steps.
     setWaitingBackend: () =>
-      set({
+      set((state) => ({
         state: 'waiting-backend',
-        progress: 80,
+        progress:
+          state.progress >= 100 ? initialState.progress : state.progress,
         isBackendReady: false,
         isVisible: true,
-      }),
+        waitStartedAt:
+          state.state === 'waiting-backend' && state.waitStartedAt !== null
+            ? state.waitStartedAt
+            : Date.now(),
+      })),
+
+    setStartupProgress: (startupProgress: BackendStartupProgress | null) =>
+      set({ startupProgress }),
 
     setNeedsBackendRestart: (needs: boolean) =>
       set({
@@ -169,8 +190,11 @@ export const useInstallationStore = create<InstallationStoreState>()(
         set({
           backendError: undefined,
           state: 'waiting-backend',
-          progress: 80,
+          // The restart goes through the startup steps again.
+          progress: initialState.progress,
           isBackendReady: false,
+          startupProgress: null,
+          waitStartedAt: Date.now(),
         });
 
         // Call restart-backend via electronAPI
@@ -347,10 +371,16 @@ export const useInstallationUI = () => {
   );
   const retryBackend = useInstallationStore((state) => state.retryBackend);
   const exportLog = useInstallationStore((state) => state.exportLog);
+  const startupProgress = useInstallationStore(
+    (state) => state.startupProgress
+  );
+  const waitStartedAt = useInstallationStore((state) => state.waitStartedAt);
 
   return {
     installationState: state,
     progress,
+    startupProgress,
+    waitStartedAt,
     latestLog: logs[logs.length - 1],
     error,
     backendError,

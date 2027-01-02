@@ -17,5 +17,6 @@
   "launch-new-version": "Neue Version starten",
   "update-failed-retry": "Aktualisierung fehlgeschlagen — zum Wiederholen klicken",
   "installing-title": "Eigent wird aktualisiert",
-  "installing-description": "Eigent wird geschlossen und öffnet sich in etwa einer Minute von selbst wieder. Bitte öffnen Sie es bis dahin nicht selbst."
+  "installing-description": "Eigent wird geschlossen und öffnet sich in etwa einer Minute von selbst wieder. Bitte öffnen Sie es bis dahin nicht selbst.",
+  "installing-description-windows": "Eigent wird geschlossen und sein Installationsprogramm öffnet sich. Es entfernt diese Version und entpackt dann die neue, was einige Minuten dauern kann. Eigent öffnet sich wieder, wenn Sie das Installationsprogramm abschließen."
 }

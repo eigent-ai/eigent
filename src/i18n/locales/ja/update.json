@@ -17,5 +17,6 @@
   "launch-new-version": "新しいバージョンを起動",
   "update-failed-retry": "アップデートに失敗しました — クリックして再試行",
   "installing-title": "Eigent をアップデート中",
-  "installing-description": "Eigent はいったん終了し、約 1 分後に自動で再び開きます。それまでご自分で開かないでください。"
+  "installing-description": "Eigent はいったん終了し、約 1 分後に自動で再び開きます。それまでご自分で開かないでください。",
+  "installing-description-windows": "Eigent が終了し、インストーラーが開きます。インストーラーはこのバージョンを削除してから新しいバージョンを展開するため、数分かかることがあります。インストーラーを完了すると Eigent が再び開きます。"
 }

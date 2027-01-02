@@ -16,6 +16,10 @@ import { OnboardingSteps } from '@/components/InstallStep/OnboardingSteps';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { ProgressInstall } from '@/components/ui/progress-install';
 import { cn } from '@/lib/utils';
+import {
+  startupProgressValue,
+  type BackendStartupProgress,
+} from '@/shared/backendStartupProgress';
 import { useAuthStore } from '@/store/authStore';
 import { useInstallationUI } from '@/store/installationStore';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -23,11 +27,76 @@ import { CheckCircle2 } from 'lucide-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
+/** How often the bar moves on while the backend gives no news. */
+const STARTUP_TICK_MS = 250;
+
+/** The current time, updated every `intervalMs` while `enabled`. */
+function useNow(enabled: boolean, intervalMs: number): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!enabled) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [enabled, intervalMs]);
+  return now;
+}
+
+/** The step title and its detail line while the app waits for the backend. */
+function useStartupStepText(
+  startupProgress: BackendStartupProgress | null,
+  now: number
+): { title: string; detail: string | null } {
+  const { t, i18n } = useTranslation();
+  const formatCount = (value: number) =>
+    new Intl.NumberFormat(i18n.language).format(value);
+
+  switch (startupProgress?.step) {
+    case 'copying-runtime':
+    case 'copying-agent-tools': {
+      const title =
+        startupProgress.step === 'copying-runtime'
+          ? t('layout.install-step-copying-runtime')
+          : t('layout.install-step-copying-agent-tools');
+      const { copiedFiles, totalFiles } = startupProgress;
+      const detail =
+        totalFiles && totalFiles > 0
+          ? t('layout.install-step-copying-files', {
+              copied: formatCount(copiedFiles ?? 0),
+              total: formatCount(totalFiles),
+            })
+          : null;
+      return { title, detail };
+    }
+    case 'starting-engine': {
+      const seconds = Math.max(
+        0,
+        Math.floor((now - startupProgress.stepStartedAt) / 1000)
+      );
+      return {
+        title: t('layout.install-step-starting-engine'),
+        detail: t('layout.install-step-starting-engine-detail', { seconds }),
+      };
+    }
+    default:
+      return { title: t('layout.install-starting-up'), detail: null };
+  }
+}
+
 export const InstallDependencies: React.FC = () => {
   const shouldReduceMotion = useReducedMotion();
   const { t } = useTranslation();
-  const { progress, latestLog, isInstalling, installationState } =
-    useInstallationUI();
+  const {
+    progress,
+    latestLog,
+    isInstalling,
+    installationState,
+    startupProgress,
+    waitStartedAt,
+  } = useInstallationUI();
+  const isWaitingBackend = installationState === 'waiting-backend';
+  const now = useNow(isWaitingBackend, STARTUP_TICK_MS);
+  const startupText = useStartupStepText(startupProgress, now);
   const {
     isFirstLaunch,
     onboardingCompleted,
@@ -43,8 +112,19 @@ export const InstallDependencies: React.FC = () => {
     installationState !== 'waiting-backend' &&
     installationState !== 'idle';
 
-  const displayProgress =
-    isInstalling || installationState === 'waiting-backend' ? progress : 100;
+  // While the backend starts, the bar follows its steps from where the
+  // install left it, so it keeps moving instead of resting at one value.
+  const waitingProgress = startupProgressValue(
+    startupProgress,
+    progress,
+    now,
+    waitStartedAt ?? now
+  );
+  const displayProgress = isInstalling
+    ? progress
+    : isWaitingBackend
+      ? waitingProgress
+      : 100;
 
   const handleOnboardingComplete = () => {
     setOnboardingCompleted(true);
@@ -62,22 +142,37 @@ export const InstallDependencies: React.FC = () => {
           )}
         >
           <div className="flex w-full flex-col gap-4">
-            <ProgressInstall value={displayProgress} className="w-full" />
+            <ProgressInstall
+              value={displayProgress}
+              working={isInstalling || isWaitingBackend}
+              aria-label={t('layout.install-progress-label')}
+              className="w-full"
+            />
 
-            <div className="flex w-full flex-row items-start justify-between">
-              <div className="text-ds-text-base font-medium text-ds-ink-default-default">
+            <div className="flex w-full flex-row items-start justify-between gap-ds-control-gap">
+              <div
+                className="text-ds-text-base font-medium text-ds-ink-default-default"
+                aria-live="polite"
+              >
                 {isInstalling
                   ? t('layout.install-system-installing')
-                  : installationState === 'waiting-backend'
-                    ? t('layout.install-starting-up')
+                  : isWaitingBackend
+                    ? startupText.title
                     : installDone
                       ? t('layout.install-ready')
                       : ''}
               </div>
-              <div className="text-ds-text-base font-medium text-ds-ink-default-default">
+              <div className="text-ds-text-base font-medium text-ds-ink-default-default tabular-nums">
                 {Math.round(displayProgress ?? 0)}%
               </div>
             </div>
+
+            {/* What the current step is doing */}
+            {isWaitingBackend && startupText.detail ? (
+              <div className="text-ds-text-base leading-normal font-normal text-ds-ink-muted-default tabular-nums">
+                {startupText.detail}
+              </div>
+            ) : null}
 
             {/* Latest log line */}
             {latestLog?.data && (
