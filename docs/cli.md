@@ -123,6 +123,57 @@ arguments. A native process running under your OS account can still access
 other data as that account. Use a separate OS account or isolated environment
 for untrusted code.
 
+## Sign in to your Eigent account
+
+```bash
+eigent login
+```
+
+This opens eigent.ai in your browser. Sign in there and confirm that you want
+to sign in on this computer. The terminal then prints
+`Signed in as you@example.com`.
+
+```bash
+eigent models     # Your plan, credits and the models on your account
+eigent logout     # Sign this computer out
+```
+
+- The browser comes back to an address on this computer (`127.0.0.1`) that
+  exists only while `eigent login` is waiting. It carries a one-time code, not
+  your sign-in. The code works once, for a short time, and only for the
+  terminal that started the sign-in.
+- A sign-in lasts a week. After that, run `eigent login` again.
+- `eigent logout` ends this computer's sign-in on the Eigent server, then
+  removes it from this computer. The app and your other devices stay signed
+  in. If the server cannot be reached, the sign-in is still removed from this
+  computer, and the command tells you that it may stay active on the server
+  until it expires.
+
+### On a machine with no browser
+
+`eigent login --no-browser` prints the sign-in address and waits. Open the
+address on any device and sign in. That device's browser ends on a page it
+cannot load, because the address belongs to the machine you are signing in.
+Paste that page's address into the waiting terminal. Only the address from the
+sign-in that terminal started is accepted.
+
+For automation that already holds a sign-in token,
+`eigent login --with-token` reads the token from standard input and checks it
+with the server before saving it.
+
+### Another Eigent server
+
+`eigent login --server https://eigent.example.com` signs in to another Eigent
+service. `EIGENT_SERVER_URL` (its API) and `EIGENT_SITE_URL` (its sign-in
+website) set the same addresses.
+
+- Addresses must start with `https://`. Plain `http://` is accepted only for
+  this computer (`localhost`, `127.0.0.1` or `[::1]`).
+- A server or sign-in page other than the default is shown on screen, and
+  `eigent login` asks you to confirm it before anything is sent. With no
+  terminal to ask in, pass the server with `--server`. An environment variable
+  alone is refused.
+
 ## With no app open
 
 Tell Eigent which model to use, in `~/.eigent/.env` or your environment:
@@ -214,13 +265,21 @@ Run `eigent show TASK_ID`: a request still listed there was not decided.
 
 ## Files it keeps
 
-| File                       | What                                            |
-| -------------------------- | ----------------------------------------------- |
-| `~/.eigent/bin/eigent`     | The launcher                                    |
-| `~/.eigent/.env`           | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
-| `~/.eigent/cli/token`      | Fresh token for this instance of Eigent         |
-| `~/.eigent/cli/brain.json` | Where the Eigent on this machine listens        |
-| `~/.eigent/cli/brain.log`  | Log of a background Eigent                      |
+| File                         | What                                            |
+| ---------------------------- | ----------------------------------------------- |
+| `~/.eigent/bin/eigent`       | The launcher                                    |
+| `~/.eigent/.env`             | Settings: `EIGENT_CLI_ACCESS`, `EIGENT_MODEL_*` |
+| `~/.eigent/cli/token`        | Fresh token for this instance of Eigent         |
+| `~/.eigent/cli/account.json` | Your Eigent sign-in from `eigent login`         |
+| `~/.eigent/cli/brain.json`   | Where the Eigent on this machine listens        |
+| `~/.eigent/cli/brain.log`    | Log of a background Eigent                      |
+
+`account.json` works like a password for your Eigent account until you run
+`eigent logout` or it expires. On macOS and Linux only your user can read it
+(mode `0600`, in a folder with mode `0700`). Windows has no such file mode:
+there the file is protected by the permissions of your user profile folder,
+which normally allow your account, SYSTEM and Administrators. Like the rest of
+`~/.eigent/cli`, it is on the protected list that agent tools refuse.
 
 ## When something goes wrong
 
@@ -230,4 +289,8 @@ Run `eigent show TASK_ID`: a request still listed there was not decided.
 | "No model is configured"                             | Add the `EIGENT_MODEL_*` settings above, then `eigent brain stop` and retry |
 | "Eigent is already running ... without CLI access"   | The app is open. Turn on Command line access in Settings and restart it     |
 | "This Session was not started from the command line" | Continue that Session in the app                                            |
+| "You are not signed in"                              | `eigent login`                                                              |
+| "Your Eigent sign-in is not valid any more"          | It expired or was signed out. `eigent login` again                          |
+| "That sign-in code is not valid any more"            | `eigent login` again, and finish in the browser without a long pause        |
+| "Refusing the server address ... it is not https://" | Use your Eigent server's `https://` address                                 |
 | A Task shows as interrupted                          | Eigent stopped while it ran. `eigent resume TASK_ID`                        |
