@@ -20,6 +20,7 @@ uses the in-process service and cannot mutate RunJournal facts.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from typing import Literal
 
@@ -35,6 +36,8 @@ from app.run_journal import (
     RunNotFoundError,
 )
 from app.run_sync.runtime import current_authenticated_account_owner_id
+
+logger = logging.getLogger("memory_controller")
 
 router = APIRouter(dependencies=[Depends(require_local_control_principal)])
 
@@ -220,6 +223,21 @@ async def list_memory_reconciliation(
     service = get_lightweight_memory_service()
     try:
         account_owner_id = await current_authenticated_account_owner_id()
+        # Items made by earlier builds for this device's own published
+        # copy hold nothing to choose between: close them before listing.
+        # Best effort: a failure here must not hide real conflicts.
+        try:
+            service.journal.close_redundant_memory_reconciliation_items(
+                scope_type,
+                scope_id,
+                account_owner_id=account_owner_id,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "Could not close redundant Memory review items for %s/%s",
+                scope_type,
+                scope_id,
+            )
         items = service.journal.list_memory_reconciliation_items(
             scope_type,
             scope_id,

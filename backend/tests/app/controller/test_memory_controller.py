@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -97,3 +99,128 @@ def test_memory_routes_are_local_authenticated_and_support_user_crud(
             ("project", "project-1", 1),
             ("space", "space-1", 0),
         ]
+
+
+def test_memory_review_list_drops_own_published_copy(tmp_path, monkeypatch):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        service = LightweightMemoryService(journal)
+        monkeypatch.setattr(
+            "app.controller.memory_controller.get_lightweight_memory_service",
+            lambda: service,
+        )
+
+        async def account_owner():
+            return "account-1"
+
+        monkeypatch.setattr(
+            "app.controller.memory_controller."
+            "current_authenticated_account_owner_id",
+            account_owner,
+        )
+        journal.apply_memory_mutation(
+            mutation_id="mutation-1",
+            idempotency_key="request-1",
+            operation="add",
+            scope_type="user",
+            scope_id="user-1",
+            memory_id="memory-1",
+            actor_type="extractor",
+            reason="incremental extraction",
+            content="Reply with the colour I pick.",
+            kind="preference",
+            token_count=7,
+            created_by="extractor",
+            source_trust="user_asserted",
+            source_refs=("3f1c2a9e-1111-4c5b-9a3e-7d2e0b6f9a10",),
+        )
+        journal.bind_memory_scope_owner(
+            "user", "user-1", account_owner_id="account-1"
+        )
+        [published] = journal.list_memory_sync_snapshots("account-1")[0][
+            "entries"
+        ]
+        # A review item as 1.0.15 stored it for this device's own copy.
+        with journal._write_transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO memory_reconciliation_items(
+                    reconciliation_id, account_owner_id, scope_type,
+                    scope_id, memory_id, local_entry_json,
+                    cloud_entry_json, status, created_at
+                ) VALUES ('memrecon_1', 'account-1', 'user', 'user-1',
+                          'memory-1', '{}', ?, 'pending', 1)
+                """,
+                (json.dumps(published),),
+            )
+        app = FastAPI()
+        register_routers(app)
+        app.dependency_overrides[require_local_control_principal] = (
+            lambda: None
+        )
+
+        with TestClient(app) as client:
+            listed = client.get(
+                "/memory/reconciliation",
+                params={"scope_type": "user", "scope_id": "user-1"},
+            )
+
+        assert listed.status_code == 200
+        assert listed.json() == {"items": []}
+        item = journal.get_memory_reconciliation_item("memrecon_1")
+        assert item is not None
+        assert item.status == "accepted_local"
+
+
+def test_memory_review_list_survives_a_failed_close(tmp_path, monkeypatch):
+    with SQLiteRunJournal(tmp_path / "journal.sqlite3") as journal:
+        service = LightweightMemoryService(journal)
+        monkeypatch.setattr(
+            "app.controller.memory_controller.get_lightweight_memory_service",
+            lambda: service,
+        )
+
+        async def account_owner():
+            return "account-1"
+
+        monkeypatch.setattr(
+            "app.controller.memory_controller."
+            "current_authenticated_account_owner_id",
+            account_owner,
+        )
+
+        def broken_close(*args, **kwargs):
+            raise RuntimeError("close failed")
+
+        monkeypatch.setattr(
+            journal,
+            "close_redundant_memory_reconciliation_items",
+            broken_close,
+        )
+        with journal._write_transaction() as connection:
+            connection.execute(
+                """
+                INSERT INTO memory_reconciliation_items(
+                    reconciliation_id, account_owner_id, scope_type,
+                    scope_id, memory_id, local_entry_json,
+                    cloud_entry_json, status, created_at
+                ) VALUES ('memrecon_1', 'account-1', 'user', 'user-1',
+                          'memory-1', '{}', '{}', 'pending', 1)
+                """
+            )
+        app = FastAPI()
+        register_routers(app)
+        app.dependency_overrides[require_local_control_principal] = (
+            lambda: None
+        )
+
+        with TestClient(app) as client:
+            listed = client.get(
+                "/memory/reconciliation",
+                params={"scope_type": "user", "scope_id": "user-1"},
+            )
+
+        # Real conflicts must still reach the review card.
+        assert listed.status_code == 200
+        assert [
+            item["reconciliation_id"] for item in listed.json()["items"]
+        ] == ["memrecon_1"]
