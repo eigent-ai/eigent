@@ -1,0 +1,62 @@
+# Throwaway review run for PR #2336 (install and update progress). Uses no
+# secrets. Lives only on the scratch branch.
+name: Scratch - PR 2336 Windows review
+
+on:
+  push:
+    branches:
+      - scratch/install-progress-2336-review
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    env:
+      VITE_BASE_URL: /api
+      VITE_PROXY_URL: http://127.0.0.1:1
+      VITE_SITE_URL: http://127.0.0.1:1
+      VITE_STACK_PROJECT_ID: 00000000-0000-4000-8000-000000000000
+      VITE_STACK_PUBLISHABLE_CLIENT_KEY: pck_scratch
+      VITE_STACK_SECRET_SERVER_KEY: ssk_scratch
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 20, cache: npm }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.11' }
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with: { version: '0.9.26' }
+      - run: npm ci
+      - run: npx install-electron --no
+      - name: Build as the release does, as 1.0.16
+        run: |
+          npm version 1.0.16 --no-git-tag-version --allow-same-version
+          npm run build -- --x64
+      - name: Get the public 1.0.15 installer
+        run: |
+          curl -fsSL -o old.exe https://github.com/eigent-ai/eigent/releases/download/v1.0.15/Eigent.Setup.1.0.15.exe
+          ls -l old.exe release/*.exe
+      - name: Review run
+        shell: pwsh
+        run: |
+          $new = (Get-ChildItem release\*.exe | Select-Object -First 1).FullName
+          $mk = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache\nsis" -Recurse -Filter makensis.exe | Where-Object { $_.Directory.Name -ne 'Bin' } | Select-Object -First 1
+          if (-not $mk) { $mk = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Recurse -Filter makensis.exe | Select-Object -First 1 }
+          Write-Host "makensis: $($mk.FullName)"
+          & scratch\run.ps1 -Old (Resolve-Path old.exe) -New $new -Out scratch\out -MakeNsis $mk.FullName
+      - name: App logs
+        if: always()
+        shell: pwsh
+        run: |
+          $logs = "$env:APPDATA\Eigent\logs"
+          Get-ChildItem $logs -ErrorAction SilentlyContinue | Format-Table Name, Length, LastWriteTime
+          Get-Content "$logs\main.log" -ErrorAction SilentlyContinue | Select-String -Pattern 'AutoUpdater|Quit and install|venv|VENV|backend|Backend' | Select-Object -Last 120 | ForEach-Object { $_.Line }
+          Get-ChildItem "$env:USERPROFILE\.eigent\venvs" -ErrorAction SilentlyContinue | Format-Table Name, LastWriteTime
+          Get-ChildItem "$env:LOCALAPPDATA\eigent-updater" -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: pr-2336-review, path: scratch/out, retention-days: 2 }
