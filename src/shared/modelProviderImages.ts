@@ -26,6 +26,7 @@ import metaImage from '@/assets/model/meta.svg';
 import minimaxImage from '@/assets/model/minimax.svg';
 import modelarkImage from '@/assets/model/modelark.svg';
 import moonshotImage from '@/assets/model/moonshot.svg';
+import nodecodeImage from '@/assets/model/nodecode.svg';
 import ollamaImage from '@/assets/model/ollama.svg';
 import openaiImage from '@/assets/model/openai.svg';
 import openrouterImage from '@/assets/model/openrouter.svg';
@@ -49,6 +50,7 @@ const MODEL_PROVIDER_IMAGE_MAP: Record<string, string> = {
   gemini: geminiImage,
   meta: metaImage,
   nebius: PROVIDER_AVATAR_URLS.nebius,
+  nodecode: nodecodeImage,
   openrouter: openrouterImage,
   orcarouter: orcarouterImage,
   'tongyi-qianwen': qwenImage,

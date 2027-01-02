@@ -15,6 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import metaImage from '@/assets/model/meta.svg';
+import nodecodeImage from '@/assets/model/nodecode.svg';
 import { INIT_PROVODERS } from '@/lib/llm';
 import { getModelImage } from '@/shared/modelProviderImages';
 
@@ -42,5 +43,18 @@ describe('INIT_PROVODERS', () => {
       modelsEndpoint: '/models',
       websiteUrl: 'https://docs.tokenfactory.nebius.com/quickstart',
     });
+  });
+
+  it('includes Nodecode as an OpenAI-compatible BYOK provider', () => {
+    const provider = INIT_PROVODERS.find((item) => item.id === 'nodecode');
+
+    expect(provider).toMatchObject({
+      name: 'Nodecode',
+      apiHost: 'https://api.nodecode.ai/v1',
+      model_type: '',
+      modelsEndpoint: '/models',
+      websiteUrl: 'https://nodecode.ai/zero-data-retention',
+    });
+    expect(getModelImage('nodecode')).toBe(nodecodeImage);
   });
 });

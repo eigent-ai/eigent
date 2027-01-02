@@ -113,4 +113,42 @@ describe('provider model filtering', () => {
       { provider: 'other', models: [{ id: 'muse-spark-1.3' }] },
     ]);
   });
+
+  it('excludes non-chat kind models and maps max_output_tokens', async () => {
+    mocks.fetchPost.mockResolvedValue({
+      data: [
+        {
+          id: 'nodecode-cyber-v1',
+          kind: 'chat',
+          context_length: 1048576,
+          max_output_tokens: 131072,
+        },
+        {
+          id: 'nodecode-image-v1',
+          kind: 'image',
+          context_length: null,
+          max_output_tokens: null,
+        },
+      ],
+    });
+
+    const groups = await fetchProviderModels(
+      'https://api.nodecode.ai/v1',
+      '/models',
+      'sk-nc-test'
+    );
+
+    expect(groups).toEqual([
+      {
+        provider: 'other',
+        models: [
+          {
+            id: 'nodecode-cyber-v1',
+            contextLength: 1048576,
+            maxCompletionTokens: 131072,
+          },
+        ],
+      },
+    ]);
+  });
 });

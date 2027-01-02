@@ -212,6 +212,11 @@ class TestModelPlatformMapping:
         chat = self._create_chat("meta")
         assert chat.model_platform == "openai-compatible-model"
 
+    def test_chat_maps_nodecode_to_openai_compatible_model(self):
+        """Test Chat maps Nodecode platform alias correctly."""
+        chat = self._create_chat("nodecode")
+        assert chat.model_platform == "openai-compatible-model"
+
     def test_chat_keeps_supported_platforms_unchanged(self):
         """Test Chat keeps native camel-ai platforms unchanged."""
         chat = self._create_chat("mistral")
@@ -227,6 +232,11 @@ class TestModelPlatformMapping:
     def test_agent_model_config_maps_meta_alias(self):
         """Test AgentModelConfig also maps Meta Model API alias."""
         config = AgentModelConfig(model_platform="meta")
+        assert config.model_platform == "openai-compatible-model"
+
+    def test_agent_model_config_maps_nodecode_alias(self):
+        """Test AgentModelConfig also maps Nodecode alias."""
+        config = AgentModelConfig(model_platform="nodecode")
         assert config.model_platform == "openai-compatible-model"
 
 
