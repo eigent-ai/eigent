@@ -411,7 +411,7 @@ def test_project_git_changes_returns_lazy_authoritative_diff(
     )
     assert response.status_code == 200
     seed = space / "seed.txt"
-    seed.write_text("seed\n", encoding="utf-8")
+    seed.write_text("seed\n", encoding="utf-8", newline="\n")
     service.git.commit_paths(space, (seed,), message="seed")
     service.journal.ensure_run(
         run_id="run-review",
@@ -437,9 +437,9 @@ def test_project_git_changes_returns_lazy_authoritative_diff(
         expected_project_head=admission.project.integration_head,
     )
     run_seed = workspace.run_worktree / "seed.txt"
-    run_seed.write_text("updated\n", encoding="utf-8")
+    run_seed.write_text("updated\n", encoding="utf-8", newline="\n")
     note = workspace.run_worktree / "note.md"
-    note.write_text("new note\n", encoding="utf-8")
+    note.write_text("new note\n", encoding="utf-8", newline="\n")
     # Image previews have a larger budget than text diffs. This mirrors the
     # real regression: a valid 2.45 MB PNG was rejected by the 2 MB text cap.
     image_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * (2_456_112 - 8)
@@ -657,7 +657,7 @@ def test_run_workspace_api_stays_lazy_until_explicit_materialization(git_api):
     )
     assert response.status_code == 200
     seed = space / "seed.txt"
-    seed.write_text("seed\n", encoding="utf-8")
+    seed.write_text("seed\n", encoding="utf-8", newline="\n")
     service.git.commit_paths(space, (seed,), message="seed")
     service.journal.ensure_run(
         run_id="run-1",
@@ -773,7 +773,7 @@ def test_run_workspace_api_stays_lazy_until_explicit_materialization(git_api):
         Path(run.worktree_path) / "notes/progress.md"
     ).read_text() == "saved from Run workspace"
     run_seed = Path(run.worktree_path) / "seed.txt"
-    run_seed.write_text("agent edit\n", encoding="utf-8")
+    run_seed.write_text("agent edit\n", encoding="utf-8", newline="\n")
     response = client.post(
         "/api/v1/spaces/space-1/git/checkpoints",
         headers=_headers(),

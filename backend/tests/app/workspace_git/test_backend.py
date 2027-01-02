@@ -175,3 +175,100 @@ def test_own_repository_ref_write_never_reaches_a_parent(tmp_path: Path):
     with pytest.raises(GitCommandError):
         backend.update_eigent_ref(inner, ref, head, own_repository_only=True)
     assert backend.ref_oid(outer, ref) is None
+
+
+class _WindowsTerminatePopen(subprocess.Popen):
+    """Popen whose terminate() ends Git the way Windows does: exit code 1."""
+
+    terminated = 0
+
+    def terminate(self) -> None:
+        type(self).terminated += 1
+        if self.poll() is not None:
+            return
+        self.kill()
+        self.wait()
+        self.returncode = 1
+
+
+def _committed_blob(
+    backend: GitBackend, root: Path, name: str, content: bytes
+) -> str:
+    backend.init_repository(root)
+    target = root / name
+    target.write_bytes(content)
+    commit = backend.commit_paths(root, (target,), message=name)
+    oid = backend.blob_oid_at_path(root, commit, name)
+    assert oid is not None
+    return oid
+
+
+def test_read_blob_range_reads_a_whole_blob_without_stopping_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # Task review read whole files and stopped Git while it was
+    # exiting; on Windows that stop gave exit code 1 and the read failed.
+    backend = GitBackend()
+    content = b"approval test ok\r\n"
+    oid = _committed_blob(backend, tmp_path, "notes.txt", content)
+    monkeypatch.setattr(_WindowsTerminatePopen, "terminated", 0)
+    monkeypatch.setattr(subprocess, "Popen", _WindowsTerminatePopen)
+
+    for _ in range(20):
+        assert (
+            backend.read_blob_range(
+                tmp_path, oid, start_offset=0, max_bytes=len(content)
+            )
+            == content
+        )
+    assert _WindowsTerminatePopen.terminated == 0
+
+
+def test_read_blob_range_stops_git_after_a_partial_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    backend = GitBackend()
+    content = bytes(range(256)) * 16_384  # 4 MiB, more than a pipe holds
+    oid = _committed_blob(backend, tmp_path, "data.bin", content)
+    monkeypatch.setattr(_WindowsTerminatePopen, "terminated", 0)
+    monkeypatch.setattr(subprocess, "Popen", _WindowsTerminatePopen)
+
+    assert (
+        backend.read_blob_range(
+            tmp_path, oid, start_offset=1_000, max_bytes=300
+        )
+        == content[1_000:1_300]
+    )
+    assert _WindowsTerminatePopen.terminated == 1
+
+
+def test_read_blob_range_bounds(tmp_path: Path):
+    backend = GitBackend()
+    content = b"0123456789"
+    oid = _committed_blob(backend, tmp_path, "digits.txt", content)
+
+    def read(start: int, size: int) -> bytes:
+        return backend.read_blob_range(
+            tmp_path, oid, start_offset=start, max_bytes=size
+        )
+
+    assert read(0, 100) == content
+    assert read(3, 4) == b"3456"
+    assert read(7, 100) == b"789"
+    assert read(10, 5) == b""
+    assert read(50, 5) == b""
+
+
+@pytest.mark.parametrize("start_offset", [0, 5])
+def test_read_blob_range_reports_a_missing_object(
+    tmp_path: Path, start_offset: int
+):
+    backend = GitBackend()
+    _committed_repository(backend, tmp_path)
+    missing = "1234567890abcdef1234567890abcdef12345678"
+
+    with pytest.raises(GitCommandError) as caught:
+        backend.read_blob_range(
+            tmp_path, missing, start_offset=start_offset, max_bytes=10
+        )
+    assert caught.value.returncode not in {0, 1}
