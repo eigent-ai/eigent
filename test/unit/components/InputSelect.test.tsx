@@ -12,6 +12,7 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { InputSelect } from '@/components/ui/input-select';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -65,5 +66,46 @@ describe('InputSelect commit', () => {
     await user.type(input, '7{Enter}');
 
     expect(onChange).toHaveBeenCalledWith('7');
+  });
+});
+
+describe('InputSelect Escape', () => {
+  it('restores the selected label and changes nothing', async () => {
+    const user = userEvent.setup();
+    const { onChange, input } = renderSelect('1');
+
+    await user.clear(input);
+    await user.type(input, '2');
+    await user.keyboard('{Escape}');
+    await settleBlur();
+
+    expect(input).toHaveValue('1st');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('closes only the open list inside a dialog', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Automate this task</DialogTitle>
+          <InputSelect value="1" onChange={vi.fn()} options={options} />
+        </DialogContent>
+      </Dialog>
+    );
+
+    await user.click(screen.getByRole('textbox'));
+    expect(screen.getByText('2nd')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await settleBlur();
+
+    expect(screen.queryByText('2nd')).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    // With the list closed, Escape closes the dialog as before.
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

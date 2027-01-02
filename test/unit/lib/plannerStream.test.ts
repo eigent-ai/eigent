@@ -137,6 +137,19 @@ describe.each<Lane>(['canonical', 'legacy'])('planner stream (%s)', (lane) => {
   it('has no trajectory row while it holds only tags', () => {
     expect(rowTexts([plannerChunk('<tasks>\n', 1, lane)])).toEqual([]);
   });
+
+  it('shows the & sign in its subtasks, as the plan card does', () => {
+    const shell = 'run `cmd /d /c "echo SHELL_OK &amp; dir /b"`';
+    const output = `R&amp;D notes.\n\n<tasks>\n<task>${shell}</task>\n</tasks>`;
+    expect(rowTexts(streamed(output, lane))).toEqual([
+      'R&amp;D notes.\n\nrun `cmd /d /c "echo SHELL_OK & dir /b"`',
+    ]);
+    const chunks = streamed(output, lane);
+    for (let count = 1; count <= chunks.length; count += 1) {
+      const text = rowTexts(chunks.slice(0, count)).join('');
+      expect(text.replace('R&amp;D', '')).not.toContain('&amp;');
+    }
+  });
 });
 
 it('keeps what an agent says about its own work in the narrative chat', () => {
