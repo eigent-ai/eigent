@@ -20,6 +20,7 @@ uv run python main.py
 | `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                            |
 | `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                    |
 | `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)               |
+| `EIGENT_BRAIN_AUTH_PROVIDER`       | -                   | `signed_token` to check a signed token; see [Signed access tokens](#signed-access-tokens) |
 | `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                     |
 | `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                            |
 | `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                         |
@@ -85,6 +86,64 @@ Task's shell commands, can still read it from the process that launched the
 Brain (on Windows, the venv's `python.exe` launcher) or, on Linux, from
 `/proc/<pid>/environ`. Restart to change it.
 The desktop app and `eigent brain start` do not use this variable.
+
+### Signed access tokens
+
+Instead of one shared token, a standalone Brain can check a signed token (a
+JWT) that a sign-in service of yours issues to each person. The Brain keeps
+only the public keys, so it holds no secret, and each token says who is
+calling and expires on its own.
+
+```bash
+export EIGENT_BRAIN_AUTH_PROVIDER=signed_token
+export EIGENT_BRAIN_TOKEN_ISSUER=https://signin.example.com
+export EIGENT_BRAIN_TOKEN_AUDIENCE=my-brain
+export EIGENT_BRAIN_TOKEN_KEYS_URL=https://signin.example.com/keys.json
+uv run python main.py
+```
+
+| Variable                        | Description                                                             |
+| ------------------------------- | ----------------------------------------------------------------------- |
+| `EIGENT_BRAIN_AUTH_PROVIDER`    | `signed_token`, or `package.module:factory` for a provider of your own  |
+| `EIGENT_BRAIN_TOKEN_ISSUER`     | Required. The issuer (`iss`) that a token must name                     |
+| `EIGENT_BRAIN_TOKEN_AUDIENCE`   | Required. The audience (`aud`) that a token must name: this Brain       |
+| `EIGENT_BRAIN_TOKEN_KEYS_FILE`  | Public keys in a file: a JSON Web Key Set, one JWK, or a PEM public key |
+| `EIGENT_BRAIN_TOKEN_KEYS_URL`   | Or an `https` address that serves a JSON Web Key Set                    |
+| `EIGENT_BRAIN_TOKEN_ALGORITHMS` | Optional. Accepted signature algorithms, comma-separated                |
+| `EIGENT_BRAIN_TOKEN_CLAIMS`     | Optional. Other claim names, for example `tenant_id=tid,role=groups`    |
+
+- **Token.** Clients send it in `X-Eigent-Brain-Token`, like the shared token.
+  It must be signed with one of the public keys and carry `exp`, the issuer
+  and the audience above, `sub` (the person) and `tenant_id` (the account the
+  person acts for). `role` and `channel` are optional. Only public-key
+  algorithms are accepted: ES256, ES384, ES512, EdDSA, PS256, PS384, PS512,
+  RS256, RS384 and RS512.
+- **Refusals.** `401` with a `detail.code` of `brain_access_token_required`,
+  `brain_access_token_invalid` or `brain_access_token_expired`. `503` with
+  `brain_access_keys_unavailable` while the keys cannot be read.
+- **Keys.** The Brain reads the keys again every five minutes, and at once
+  when a token names a key it does not know, so keys can be replaced without
+  a restart. Give it one of the file and the address, not both.
+- **Whose data.** A request works on the files and settings of the person
+  its token names. The `email` and `user_id` that a request carries, in the
+  query or in a JSON body, and the `X-User-ID` header are replaced with that
+  person. A `channel` in the token replaces `X-Channel`.
+- **Host names.** The Brain answers requests addressed to `localhost`,
+  `127.0.0.1` and `::1`. List every other name that clients or a reverse proxy
+  use for it in `EIGENT_BRAIN_ALLOWED_HOSTS`, separated by commas
+  (`brain.example.com`, `*.example.com`, or `*` for any). Other requests get
+  `400` with `brain_host_not_allowed`.
+- **Web pages.** A web page may call the Brain only when its origin is in
+  `EIGENT_CORS_ORIGINS`, or when the Brain served the page itself. Other pages
+  get `403` with `brain_origin_not_allowed`, and with no origin listed the
+  Brain sends no CORS headers. Clients that are not web pages are not
+  affected.
+- **Shared token.** `EIGENT_BRAIN_ACCESS_TOKEN` is not used while a provider
+  is set, and file links need the signed token too.
+- **Starting.** With a setting that cannot be used, the Brain does not start.
+  Any listening address is allowed, because every request needs a token.
+
+The desktop app and `eigent brain start` do not use these variables.
 
 ### Command-line client (`eigent`)
 

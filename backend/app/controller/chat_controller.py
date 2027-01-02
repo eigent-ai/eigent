@@ -30,6 +30,7 @@ from fastapi.responses import StreamingResponse
 
 from app.agent.utils import current_time_str
 from app.auth import (
+    owner_of,
     require_local_control_if_configured,
     require_local_control_principal,
 )
@@ -1314,9 +1315,8 @@ async def _prepare_chat_run(
             status_code=422,
             detail="Session model does not match the Run binding",
         )
-    # TODO(brain-auth): Phase B should derive canonical user_id from
-    # request.state.brain_auth, then verify/replace Chat.email before any
-    # workspace snapshot, artifact path, or task lock is resolved.
+    # Before any workspace snapshot, artifact path or task lock is resolved.
+    data.email, data.user_id = owner_of(request, data.email, data.user_id)
     chat_logger.info(
         "Starting new chat session",
         extra={

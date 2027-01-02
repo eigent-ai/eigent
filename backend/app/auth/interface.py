@@ -17,26 +17,43 @@ from collections.abc import Mapping
 from typing import Any
 
 
+class AuthRefused(Exception):
+    """A provider's reason for refusing a caller, as the client sees it."""
+
+    def __init__(self, code: str, message: str, status_code: int = 401):
+        super().__init__(code)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
 class IAuthProvider(ABC):
     """
     Auth provider interface.
 
     NoneAuth is the default. AccessTokenAuth (brain_access.py) serves a Brain
-    that has an access token. Future modes (JWT / tenant-aware auth) can
-    implement this interface without changing router/middleware call sites.
+    that has an access token, and SignedTokenAuth (signed_token.py) one that
+    checks signed tokens. ``EIGENT_BRAIN_AUTH_PROVIDER`` (providers.py) can
+    name any other implementation, with no change to router or middleware
+    call sites.
     """
+
+    # Whether the identity it returns is the caller's own. A request then
+    # works on that caller's data, whatever owner it names (request_owner.py).
+    identifies_callers = True
 
     def credential_present(self, headers: Mapping[str, str]) -> bool:
         """Whether the request carries the credential this provider reads."""
         return bool(headers.get("authorization"))
 
     @abstractmethod
-    async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
+    async def authenticate(self, scope: dict[str, Any]) -> dict[str, Any]:
         """
         Authenticate request context.
 
         Returns:
-            {"user_id": "<id>", "tenant_id": "<id>"}
+            {"user_id": "<id>", "tenant_id": "<id>"}, optionally with "role"
+            and "channel". An empty dict, or AuthRefused, refuses the caller.
         """
         ...
 
@@ -46,6 +63,8 @@ class NoneAuth(IAuthProvider):
     Local deployment default auth provider.
     Trusts inbound requests and emits a fixed local identity.
     """
+
+    identifies_callers = False
 
     async def authenticate(self, scope: dict[str, Any]) -> dict[str, str]:
         _ = scope
