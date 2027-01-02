@@ -17,6 +17,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { resolveAccountDirName } from './accountPath';
+
 export const ENV_START = '# === MCP INTEGRATION ENV START ===';
 export const ENV_END = '# === MCP INTEGRATION ENV END ===';
 
@@ -71,18 +73,12 @@ export function writeEnvFile(envPath: string, content: string) {
 
 /** Path of an account's env file. Unlike `getEnvPath`, never creates it. */
 export function userEnvFilePath(email: string): string {
-  const tempEmail = email
-    .split('@')[0]
-    .replace(/[\\/*?:"<>|\s]/g, '_')
-    .replace('.', '_');
+  const tempEmail = resolveAccountDirName(email);
   return path.join(os.homedir(), '.eigent', '.env.' + tempEmail);
 }
 
 export function getEnvPath(email: string) {
-  const tempEmail = email
-    .split('@')[0]
-    .replace(/[\\/*?:"<>|\s]/g, '_')
-    .replace('.', '_');
+  const tempEmail = resolveAccountDirName(email);
   const eigentDir = path.join(os.homedir(), '.eigent');
 
   // Ensure .eigent directory exists
@@ -222,10 +218,7 @@ function hasMcpRemoteToken(configDir: string): boolean {
 }
 
 export function getEmailFolderPath(email: string) {
-  const tempEmail = email
-    .split('@')[0]
-    .replace(/[\\/*?:"<>|\s]/g, '_')
-    .replace('.', '_');
+  const tempEmail = resolveAccountDirName(email);
   const MCP_CONFIG_DIR = path.join(os.homedir(), '.eigent');
   const MCP_REMOTE_CONFIG_DIR = path.join(MCP_CONFIG_DIR, tempEmail);
   if (!fs.existsSync(MCP_REMOTE_CONFIG_DIR)) {

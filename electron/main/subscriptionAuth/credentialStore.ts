@@ -19,7 +19,8 @@
 //     (OS keychain backed) and never leaves the user's machine.
 //   - Non-sensitive metadata (status, label, expiry) is stored in plaintext
 //     alongside the ciphertext so the UI can render status without decrypting.
-//   - File lives under ~/.eigent/<tempEmail>/codex-auth.json, mode 0600.
+//   - File lives under ~/.eigent/<account folder>/codex-auth.json, mode 0600
+//     (`user_<id>` once the account is registered; see utils/accountPath).
 //   - One Eigent user can save several ChatGPT logins. One of them is active:
 //     runs and the token resolver use it unless a caller names another.
 //
@@ -31,6 +32,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+// Side-effect free, unlike envUtil, so importing it here does not create
+// directories.
+import { resolveAccountDirName } from '../utils/accountPath';
 
 import type {
   CodexAccountStatus,
@@ -72,17 +77,8 @@ interface LegacyOnDiskRecord {
   meta: MetaPayload;
 }
 
-// Mirror of envUtil.getEnvPath's email → folder derivation, kept local so this
-// module has no side effects at import time.
-function tempEmail(email: string): string {
-  return email
-    .split('@')[0]
-    .replace(/[\\/*?:"<>|\s]/g, '_')
-    .replace('.', '_');
-}
-
 export function getCodexAuthDir(email: string): string {
-  return path.join(os.homedir(), '.eigent', tempEmail(email));
+  return path.join(os.homedir(), '.eigent', resolveAccountDirName(email));
 }
 
 export function getCodexAuthFilePath(email: string): string {
