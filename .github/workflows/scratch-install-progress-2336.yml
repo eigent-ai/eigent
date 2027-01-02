@@ -36,18 +36,11 @@ jobs:
         run: |
           npm version 1.0.16 --no-git-tag-version --allow-same-version
           npm run build -- --x64
-      - name: Get the public 1.0.15 installer
-        run: |
-          curl -fsSL -o old.exe https://github.com/eigent-ai/eigent/releases/download/v1.0.15/Eigent.Setup.1.0.15.exe
-          ls -l old.exe release/*.exe
-      - name: Review run
+      - name: Review run 2 (fresh install and first launch)
         shell: pwsh
         run: |
           $new = (Get-ChildItem release\*.exe | Select-Object -First 1).FullName
-          $mk = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache\nsis" -Recurse -Filter makensis.exe | Where-Object { $_.Directory.Name -ne 'Bin' } | Select-Object -First 1
-          if (-not $mk) { $mk = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Recurse -Filter makensis.exe | Select-Object -First 1 }
-          Write-Host "makensis: $($mk.FullName)"
-          & scratch\run.ps1 -Old (Resolve-Path old.exe) -New $new -Out scratch\out -MakeNsis $mk.FullName
+          & scratch\run2.ps1 -New $new -Out scratch\out
       - name: App logs
         if: always()
         shell: pwsh

@@ -17,8 +17,16 @@ for (let i = 0; i < 360 && !page; i++) {
 if (!page) { console.log('no app window found'); process.exit(1); }
 console.log(`${secs()}s window found`);
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
-let id = 0; const wait = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); wait.get(d.id)?.(d.result ?? d.error); };
+let id = 0; const wait = new Map(); let blocked = 0;
 const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+ws.onmessage = (m) => {
+  const d = JSON.parse(m.data);
+  // With OFFLINE=1 the cloud account server can't be reached, so a made-up
+  // session is not turned away before the setup screen shows.
+  if (d.method === 'Fetch.requestPaused') { blocked++; cdp('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'ConnectionRefused' }); return; }
+  wait.get(d.id)?.(d.result ?? d.error);
+};
+if (process.env.OFFLINE === '1') { await cdp('Fetch.enable', { patterns: [{ urlPattern: '*eigent.ai*' }, { urlPattern: '*stack-auth*' }] }); console.log('cloud requests blocked'); }
 const evaluate = async (fn) => (await cdp('Runtime.evaluate', { expression: `(${fn})()`, returnByValue: true, awaitPromise: true })).result?.value;
 const emit = async (name) => {
   const shot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60 });
@@ -57,7 +65,7 @@ while (Date.now() - t0 < 240_000) {
   } else if (seen && ++gone >= 4) break;
   await sleep(1000);
 }
-console.log(`bar went backwards ${backwards} times`);
+console.log(`bar went backwards ${backwards} times; ${blocked} cloud requests blocked`);
 await emit(`${label}-after-setup`);
 console.log('window text at the end:', (await evaluate(() => document.body.innerText.slice(0, 300)))?.replace(/\s+/g, ' '));
 process.exit(0);
