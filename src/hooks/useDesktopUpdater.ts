@@ -37,11 +37,14 @@ export const UPDATE_NOTICE_MS = 4_000;
 
 /**
  * macOS installs an update with no window of its own, so Eigent is gone for up
- * to a minute. Windows and Linux do not need the notice: the Windows installer
- * shows its own progress, and an AppImage is swapped and restarted directly.
+ * to a minute. On Windows the installer's window takes Eigent's place and runs
+ * for a few minutes, removing this version before it unpacks the new one, and
+ * Eigent only opens again when the installer is finished, so the notice says
+ * what is about to happen. Linux does not need it: an AppImage is swapped and
+ * restarted directly.
  */
 export function needsUpdateNotice(platform: string | undefined) {
-  return platform === 'darwin';
+  return platform === 'darwin' || platform === 'win32';
 }
 
 interface UpdateIpc {

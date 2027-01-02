@@ -24,6 +24,11 @@ import {
   type AppCommandId,
 } from '../../src/shared/appCommands';
 import {
+  BACKEND_STARTUP_PROGRESS_CHANNEL,
+  GET_BACKEND_STARTUP_PROGRESS_CHANNEL,
+  type BackendStartupProgress,
+} from '../../src/shared/backendStartupProgress';
+import {
   BRAIN_STREAM_RELAY_CANCEL_CHANNEL,
   BRAIN_STREAM_RELAY_OPEN_CHANNEL,
   BRAIN_STREAM_RELAY_READ_CHANNEL,
@@ -384,6 +389,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }) => void
   ) => {
     ipcRenderer.on('backend-ready', (event, data) => callback(data));
+  },
+  getBackendStartupProgress: (): Promise<BackendStartupProgress | null> =>
+    ipcRenderer.invoke(GET_BACKEND_STARTUP_PROGRESS_CHANNEL),
+  onBackendStartupProgress: (
+    callback: (progress: BackendStartupProgress | null) => void
+  ) => {
+    ipcRenderer.on(BACKEND_STARTUP_PROGRESS_CHANNEL, (event, progress) =>
+      callback(progress)
+    );
   },
   startBrowserImport: (args?: any) =>
     ipcRenderer.invoke('start-browser-import', args),

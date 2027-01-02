@@ -19,9 +19,10 @@ import { useDesktopUpdateStore } from '@/store/updateStore';
 import { useTranslation } from 'react-i18next';
 
 /**
- * Says that Eigent will close and reopen by itself, before it does. It has no
- * way to dismiss it: the install has started, and it goes away with the window
- * or when the update fails.
+ * Says what happens when Eigent closes to install an update, before it does:
+ * on macOS it reopens by itself, on Windows its installer opens instead. It has
+ * no way to dismiss it: the install has started, and it goes away with the
+ * window or when the update fails.
  */
 export default function UpdateNoticeDialog() {
   const { t } = useTranslation();
@@ -42,10 +43,17 @@ export default function UpdateNoticeDialog() {
           title={t('update.installing-title', {
             defaultValue: 'Updating Eigent',
           })}
-          subtitle={t('update.installing-description', {
-            defaultValue:
-              "Eigent will close and reopen by itself in about a minute. Please don't open it yourself before then.",
-          })}
+          subtitle={
+            platform === 'win32'
+              ? t('update.installing-description-windows', {
+                  defaultValue:
+                    'Eigent will close and its installer will open. The installer removes this version, then unpacks the new one, which can take a few minutes. Eigent opens again when you finish the installer.',
+                })
+              : t('update.installing-description', {
+                  defaultValue:
+                    "Eigent will close and reopen by itself in about a minute. Please don't open it yourself before then.",
+                })
+          }
         />
       </DialogContent>
     </Dialog>

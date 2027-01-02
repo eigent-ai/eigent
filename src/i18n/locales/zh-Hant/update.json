@@ -17,5 +17,6 @@
   "launch-new-version": "啓動新版本",
   "update-failed-retry": "更新失敗——按一下重試",
   "installing-title": "正在更新 Eigent",
-  "installing-description": "Eigent 將關閉，並在大約一分鐘後自動重新開啟。在此之前，請不要自行開啟。"
+  "installing-description": "Eigent 將關閉，並在大約一分鐘後自動重新開啟。在此之前，請不要自行開啟。",
+  "installing-description-windows": "Eigent 將關閉並開啟安裝程式。安裝程式會先移除目前版本，再解壓縮新版本，可能需要幾分鐘。完成安裝後，Eigent 會重新開啟。"
 }

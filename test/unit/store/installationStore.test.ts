@@ -203,16 +203,15 @@ describe('Installation Store', () => {
         await result.current.performInstallation();
       });
 
-      // Wait for the mocked installation to complete
-      await vi.waitFor(
-        () => {
-          expect(result.current.state).toBe('completed');
-        },
-        { timeout: 1000 }
-      );
-
+      // A finished install waits for the backend; only its readiness
+      // (reported through useInstallationSetup) completes the setup.
+      expect(result.current.state).toBe('waiting-backend');
       expect(electronAPI.checkAndInstallDepsOnUpdate).toHaveBeenCalled();
-      expect(mockSetInitState).toHaveBeenCalledWith('done');
+
+      act(() => {
+        result.current.setSuccess();
+      });
+      expect(result.current.state).toBe('completed');
     });
 
     it('should handle installation failure', async () => {
@@ -244,13 +243,7 @@ describe('Installation Store', () => {
         await result.current.performInstallation();
       });
 
-      await vi.waitFor(
-        () => {
-          expect(result.current.state).toBe('completed');
-        },
-        { timeout: 1000 }
-      );
-
+      expect(result.current.state).toBe('waiting-backend');
       expect(electronAPI.checkAndInstallDepsOnUpdate).toHaveBeenCalled();
     });
   });
@@ -439,17 +432,75 @@ describe('Installation Store', () => {
       await act(async () => {
         await result.current.performInstallation();
       });
+      act(() => {
+        result.current.setSuccess();
+      });
 
-      await vi.waitFor(
-        () => {
-          expect(result.current.state).toBe('completed');
-        },
-        { timeout: 1000 }
-      );
-
-      // Should have progressed through: idle -> installing -> completed
+      // idle -> installing -> waiting-backend -> completed
       expect(states).toContain('installing');
-      expect(states).toContain('completed');
+      expect(states).toContain('waiting-backend');
+      expect(states.indexOf('installing')).toBeLessThan(
+        states.indexOf('waiting-backend')
+      );
+      expect(result.current.state).toBe('completed');
+    });
+  });
+  describe('Waiting for the backend', () => {
+    it('keeps the bar where it was instead of jumping to 80%', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.state).toBe('waiting-backend');
+      expect(result.current.progress).toBe(20);
+      expect(result.current.waitStartedAt).toEqual(expect.any(Number));
+
+      act(() => {
+        result.current.updateProgress(65);
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.progress).toBe(65);
+    });
+
+    it('starts again from the beginning after a finished start', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setSuccess();
+        result.current.setWaitingBackend();
+      });
+      expect(result.current.progress).toBe(20);
+    });
+
+    it('keeps when the wait began while it goes on', () => {
+      vi.useFakeTimers();
+      try {
+        const { result } = renderHook(() => useInstallationStore());
+        vi.setSystemTime(1_000_000);
+        act(() => result.current.setWaitingBackend());
+        vi.setSystemTime(1_005_000);
+        act(() => result.current.setWaitingBackend());
+        expect(result.current.waitStartedAt).toBe(1_000_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('forgets the startup step once the backend is ready', () => {
+      const { result } = renderHook(() => useInstallationStore());
+      act(() => {
+        result.current.setWaitingBackend();
+        result.current.setStartupProgress({
+          step: 'starting-engine',
+          startedAt: 1,
+          stepStartedAt: 2,
+        });
+      });
+      expect(result.current.startupProgress).toMatchObject({
+        step: 'starting-engine',
+      });
+      act(() => result.current.setSuccess());
+      expect(result.current.startupProgress).toBeNull();
+      expect(result.current.waitStartedAt).toBeNull();
     });
   });
 });

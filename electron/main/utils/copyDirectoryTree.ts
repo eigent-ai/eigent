@@ -72,7 +72,8 @@ async function copySymlink(from: string, to: string): Promise<void> {
 async function copyDirectory(
   src: string,
   dest: string,
-  limit: Limiter
+  limit: Limiter,
+  onEntryCopied?: () => void
 ): Promise<void> {
   // The slot is released before the children start, so a deep tree cannot
   // use up every slot on directories that are waiting for their contents.
@@ -93,9 +94,15 @@ async function copyDirectory(
       const from = path.join(src, entry.name);
       const to = path.join(dest, entry.name);
 
-      if (entry.isDirectory()) return copyDirectory(from, to, limit);
-      if (entry.isSymbolicLink()) return limit(() => copySymlink(from, to));
-      if (entry.isFile()) return limit(() => fsp.copyFile(from, to));
+      if (entry.isDirectory()) {
+        return copyDirectory(from, to, limit, onEntryCopied);
+      }
+      if (entry.isSymbolicLink()) {
+        return limit(() => copySymlink(from, to)).then(onEntryCopied);
+      }
+      if (entry.isFile()) {
+        return limit(() => fsp.copyFile(from, to)).then(onEntryCopied);
+      }
       return limit(() =>
         Promise.reject(
           new Error(`Cannot copy ${from}: not a file, directory or symlink`)
@@ -124,16 +131,51 @@ async function copyDirectory(
  *
  * Rejects if any entry cannot be copied, once the copies already started have
  * settled. The destination is then left partly written.
+ *
+ * `onEntryCopied` is called after each file or symlink is copied, so a caller
+ * can show progress against `countDirectoryTreeEntries(src)`.
  */
 export async function copyDirectoryTree(
   src: string,
   dest: string,
-  concurrency: number = DEFAULT_COPY_CONCURRENCY
+  concurrency: number = DEFAULT_COPY_CONCURRENCY,
+  onEntryCopied?: () => void
 ): Promise<void> {
   const srcStat = await fsp.stat(src);
   if (!srcStat.isDirectory()) {
     throw new Error(`Cannot copy ${src}: not a directory`);
   }
 
-  await copyDirectory(src, dest, createLimiter(Math.max(1, concurrency)));
+  await copyDirectory(
+    src,
+    dest,
+    createLimiter(Math.max(1, concurrency)),
+    onEntryCopied
+  );
+}
+
+/**
+ * The number of entries `copyDirectoryTree(src, …)` copies one by one: every
+ * file and symlink in the tree, without following symlinks. Directories are
+ * not counted.
+ */
+export async function countDirectoryTreeEntries(
+  src: string,
+  concurrency: number = DEFAULT_COPY_CONCURRENCY
+): Promise<number> {
+  const limit = createLimiter(Math.max(1, concurrency));
+  const count = async (dir: string): Promise<number> => {
+    const entries = await limit(() =>
+      fsp.readdir(dir, { withFileTypes: true })
+    );
+    const counts = await Promise.all(
+      entries.map((entry) =>
+        entry.isDirectory()
+          ? count(path.join(dir, entry.name))
+          : Promise.resolve(1)
+      )
+    );
+    return counts.reduce((sum, value) => sum + value, 0);
+  };
+  return count(src);
 }

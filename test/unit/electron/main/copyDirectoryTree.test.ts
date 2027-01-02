@@ -16,7 +16,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyDirectoryTree } from '../../../../electron/main/utils/copyDirectoryTree';
+import {
+  copyDirectoryTree,
+  countDirectoryTreeEntries,
+} from '../../../../electron/main/utils/copyDirectoryTree';
 
 const isWindows = process.platform === 'win32';
 
@@ -224,6 +227,19 @@ describe('copyDirectoryTree', () => {
     await expect(copyDirectoryTree(src, dest, 1)).rejects.toBe(diskFull);
 
     expect(copyFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the entries it copies and reports each one', async () => {
+    writeVenvLikeTree(src);
+    const copiedEntries = Object.values(snapshot(src)).filter(
+      (entry) => entry.type !== 'dir'
+    ).length;
+
+    await expect(countDirectoryTreeEntries(src)).resolves.toBe(copiedEntries);
+
+    const onEntryCopied = vi.fn();
+    await copyDirectoryTree(src, dest, 4, onEntryCopied);
+    expect(onEntryCopied).toHaveBeenCalledTimes(copiedEntries);
   });
 
   it('rejects when the source is missing or is not a directory', async () => {

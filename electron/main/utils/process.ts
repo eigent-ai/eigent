@@ -18,7 +18,10 @@ import log from 'electron-log';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { copyDirectoryTree } from './copyDirectoryTree';
+import {
+  copyDirectoryTree,
+  countDirectoryTreeEntries,
+} from './copyDirectoryTree';
 
 const fsp = fs.promises;
 
@@ -704,6 +707,51 @@ function clearExtendedAttributes(dir: string): Promise<void> {
   });
 }
 
+/** Called with the files copied so far and the files to copy. */
+export type VenvCopyProgressCallback = (
+  copiedFiles: number,
+  totalFiles: number
+) => void;
+
+/**
+ * Copies a venv tree and reports its progress. Counting the files first is a
+ * walk of the tree that the copy repeats anyway; a failed count only loses the
+ * progress, never the copy.
+ */
+async function copyVenvTree(
+  src: string,
+  dest: string,
+  onProgress?: VenvCopyProgressCallback
+): Promise<void> {
+  if (!onProgress) {
+    await copyDirectoryTree(src, dest);
+    return;
+  }
+
+  let total = 0;
+  try {
+    total = await countDirectoryTreeEntries(src);
+  } catch (error) {
+    log.warn(`[VENV] Could not count the files in ${src}: ${error}`);
+  }
+  const report = (copied: number) => {
+    if (total <= 0) return;
+    try {
+      onProgress(Math.min(copied, total), total);
+    } catch (error) {
+      log.warn(`[VENV] Copy progress listener failed: ${error}`);
+    }
+  };
+
+  let copied = 0;
+  report(0);
+  await copyDirectoryTree(src, dest, undefined, () => {
+    copied += 1;
+    report(copied);
+  });
+  report(total);
+}
+
 /**
  * Copy prebuilt backend venv to ~/.eigent/venvs/backend-{version} for unified management.
  * The copied venv is the one actually used by the backend (via getVenvPath()).
@@ -715,8 +763,13 @@ function clearExtendedAttributes(dir: string): Promise<void> {
  * Await this before calling getVenvPath().
  *
  * @param version App version (used for version-specific venv directory)
+ * @param onProgress Called while this call copies the files; not called when
+ *   the copy is already there or another call is making it.
  */
-export function ensureBackendVenvAtUserPath(version: string): Promise<void> {
+export function ensureBackendVenvAtUserPath(
+  version: string,
+  onProgress?: VenvCopyProgressCallback
+): Promise<void> {
   if (!app.isPackaged) return Promise.resolve();
 
   const userBackendVenv = path.join(
@@ -726,11 +779,14 @@ export function ensureBackendVenvAtUserPath(version: string): Promise<void> {
     `backend-${version}`
   );
   return shareVenvCopy(userBackendVenv, () =>
-    copyBackendVenvToUserPath(version)
+    copyBackendVenvToUserPath(version, onProgress)
   );
 }
 
-async function copyBackendVenvToUserPath(version: string): Promise<void> {
+async function copyBackendVenvToUserPath(
+  version: string,
+  onProgress?: VenvCopyProgressCallback
+): Promise<void> {
   const prebuiltDir = path.join(process.resourcesPath, 'prebuilt');
   const prebuiltVenvPath = path.join(prebuiltDir, 'venv');
   const prebuiltUvPython = path.join(prebuiltDir, 'uv_python');
@@ -784,7 +840,7 @@ async function copyBackendVenvToUserPath(version: string): Promise<void> {
       await fsp.rm(userBackendVenv, VENV_REMOVE_OPTIONS);
     }
 
-    await copyDirectoryTree(sourceVenvPath, userBackendVenv);
+    await copyVenvTree(sourceVenvPath, userBackendVenv, onProgress);
 
     fixCopiedVenvPaths(userBackendVenv);
 
@@ -803,8 +859,12 @@ async function copyBackendVenvToUserPath(version: string): Promise<void> {
  * Copy prebuilt terminal venv to ~/.eigent/venvs/terminal_base-{version}.
  * Like the backend venv copy, this does not block the main process.
  * @param version App version (used for version-specific venv directory)
+ * @param onProgress As for ensureBackendVenvAtUserPath().
  */
-export function ensureTerminalVenvAtUserPath(version: string): Promise<void> {
+export function ensureTerminalVenvAtUserPath(
+  version: string,
+  onProgress?: VenvCopyProgressCallback
+): Promise<void> {
   if (!app.isPackaged) return Promise.resolve();
 
   const userTerminalVenv = path.join(
@@ -814,11 +874,14 @@ export function ensureTerminalVenvAtUserPath(version: string): Promise<void> {
     `terminal_base-${version}`
   );
   return shareVenvCopy(userTerminalVenv, () =>
-    copyTerminalVenvToUserPath(version)
+    copyTerminalVenvToUserPath(version, onProgress)
   );
 }
 
-async function copyTerminalVenvToUserPath(version: string): Promise<void> {
+async function copyTerminalVenvToUserPath(
+  version: string,
+  onProgress?: VenvCopyProgressCallback
+): Promise<void> {
   const prebuiltDir = path.join(process.resourcesPath, 'prebuilt');
   const prebuiltTerminalVenv = path.join(prebuiltDir, 'terminal_venv');
   const prebuiltUvPython = path.join(prebuiltDir, 'uv_python');
@@ -868,7 +931,7 @@ async function copyTerminalVenvToUserPath(version: string): Promise<void> {
       await fsp.rm(userTerminalVenv, VENV_REMOVE_OPTIONS);
     }
 
-    await copyDirectoryTree(prebuiltTerminalVenv, userTerminalVenv);
+    await copyVenvTree(prebuiltTerminalVenv, userTerminalVenv, onProgress);
 
     fixCopiedVenvPaths(userTerminalVenv);
 

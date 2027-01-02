@@ -30,6 +30,7 @@ import {
   backendExitMessage,
   lastPythonException,
 } from './utils/backendStartupError';
+import { backendStartupProgress } from './utils/backendStartupProgress';
 import { writeCliLauncher } from './utils/cliLauncher';
 import { maskProxyUrl, readGlobalEnvKey } from './utils/envUtil';
 import {
@@ -220,7 +221,9 @@ export async function startBackend(
   const currentVersion = app.getVersion();
   // On the first launch of a version this copies the bundled runtime to
   // ~/.eigent/venvs. It takes a while, so wait for it without blocking.
-  await ensureBackendVenvAtUserPath(currentVersion);
+  await ensureBackendVenvAtUserPath(currentVersion, (copied, total) =>
+    backendStartupProgress.copied('copying-runtime', copied, total)
+  );
   throwIfCancelled();
   const venvPath = getVenvPath(currentVersion);
   console.log('userData', userData);
@@ -342,7 +345,13 @@ export async function startBackend(
   );
 
   // Ensure prebuilt terminal venv is copied to ~/.eigent/venvs for terminal toolkit
-  await ensureTerminalVenvAtUserPath(currentVersion);
+  await ensureTerminalVenvAtUserPath(currentVersion, (copied, total) =>
+    backendStartupProgress.copied('copying-agent-tools', copied, total)
+  );
+  // The rest is starting Python until the backend answers its health check.
+  // On the first launch of a version Python also compiles every module it
+  // imports, which takes most of a minute.
+  backendStartupProgress.step('starting-engine');
   throwIfCancelled();
 
   // Add nodejs-wheel paths for browser toolkit (needs npm, npx, and node)

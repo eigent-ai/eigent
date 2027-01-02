@@ -78,7 +78,10 @@ export function getMainWindowChromeOptions(
     titleBarStyle: isMac || isWindows ? 'hidden' : undefined,
     titleBarOverlay: isWindows ? getWindowsTitleBarOverlay(theme) : undefined,
     trafficLightPosition: isMac ? { x: 10, y: 12 } : undefined,
-    roundedCorners: !isWindows,
+    // Windows 11 rounds window corners unless the app opts out. Electron 33
+    // ignored this option on Windows; since Electron 36 `false` there squares
+    // the corners, which is how 1.0.14 (Electron 45) lost them.
+    roundedCorners: true,
     ...(!isMac && { autoHideMenuBar: true }),
   };
 }

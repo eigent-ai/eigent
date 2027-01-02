@@ -254,9 +254,8 @@ describe('Installation Flow Examples', () => {
         await result.current.performInstallation();
       });
 
-      // Should complete successfully
-      await waitForInstallationState(() => result.current, 'completed', 1000);
-      expect(result.current.state).toBe('completed');
+      // A finished install waits for the backend to be ready
+      expect(result.current.state).toBe('waiting-backend');
     });
 
     it('should handle installation with simulation', async () => {
