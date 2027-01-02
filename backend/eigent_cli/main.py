@@ -93,6 +93,8 @@ class Context:
         self.as_json = as_json
         self.token_file = token_file
         self.client_factory: ClientFactory | None = None
+        # Tests replace the connection to the Eigent server with this.
+        self.account_transport: httpx.BaseTransport | None = None
 
     def client(self) -> BrainClient:
         if self.client_factory is not None:
@@ -1447,8 +1449,12 @@ def main(argv: list[str] | None = None) -> None:
     sys.exit(run(argv))
 
 
-# Registers ``install-path`` and ``completion`` on ``cli``. Imported last:
-# that module builds on the group and helpers defined above.
-from eigent_cli import install as _install  # noqa: E402, F401
+# Register ``install-path`` and ``completion`` (install), and ``login``,
+# ``logout`` and ``models`` (account) on ``cli``. Imported last: these
+# modules build on the group and helpers defined above.
+from eigent_cli import (  # noqa: E402
+    account as _account,  # noqa: F401
+    install as _install,  # noqa: F401
+)
 
 __all__ = ["Context", "cli", "main", "run"]
