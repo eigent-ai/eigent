@@ -31,8 +31,18 @@ import type { AppHost } from '@/host/types';
 import { generateUniqueId, uploadLog } from '@/lib';
 import { isDisplayableOutputFile } from '@/lib/agentFileFilters';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import {
+  brainVersionMismatchMessage,
+  getBrainVersionCheck,
+} from '@/lib/brainVersion';
 import { createBrowserPreviewHandoff } from '@/lib/browserPreviewHandoff';
 import { fetchConfiguredProviders } from '@/lib/configuredModels';
+import {
+  attachmentsRefusedMessage,
+  startRequestForConnection,
+} from '@/lib/connections/connectedTask';
+import { getBrainConnection } from '@/lib/connections/registry';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import {
   deviceAccount,
   enabledToolServerConfig,
@@ -81,6 +91,7 @@ import {
 } from '@/lib/runEvents';
 import { rememberRunModel } from '@/lib/runModelSelection';
 import { runTerminalReasonText } from '@/lib/runTerminalReason';
+import { connectedSpaceRoot } from '@/lib/scratchSpaceWorkspace';
 import { buildSearchRuntimeConfig } from '@/lib/searchConfig';
 import { hasSessionPane } from '@/lib/sessionPaneLifetime';
 import { getSpaceElsewhereMessage, resolveSpaceHome } from '@/lib/spaceHome';
@@ -132,6 +143,10 @@ import {
   proxyUpdateTriggerExecution,
   trackTriggerExecutionRun,
 } from '@/service/triggerApi';
+import {
+  LOCAL_CONNECTION_ID,
+  routeBrainRequest,
+} from '@/store/connectionStore';
 import { requireLegacyExecution } from '@/store/sessionExecutionStore';
 import {
   confirmCloudRecovery,
@@ -704,11 +719,23 @@ function resolveSpaceIdForProject(
   return candidateSpaceId;
 }
 
-/** Why a Task can't start here when its Space is on another computer. */
-function spaceElsewhereMessage(projectId?: string | null): string | null {
-  const home = resolveSpaceHome(
+function spaceHomeOfProject(projectId?: string | null) {
+  return resolveSpaceHome(
     useSpaceStore.getState().getSpaceById(resolveSpaceIdForProject(projectId))
   );
+}
+
+/** The Brain that runs this Session's Tasks: the one its Space lives on. */
+async function taskConnection(projectId?: string | null): Promise<string> {
+  const routed = routeBrainRequest('/chat', {
+    space_id: resolveSpaceIdForProject(projectId),
+  });
+  return typeof routed === 'string' ? routed : await routed;
+}
+
+/** Why a Task can't start here when its Space is on another computer. */
+function spaceElsewhereMessage(projectId?: string | null): string | null {
+  const home = spaceHomeOfProject(projectId);
   return home.place === 'elsewhere'
     ? getSpaceElsewhereMessage(home, i18next.t)
     : null;
@@ -800,6 +827,8 @@ function getHostIpcRenderer() {
 }
 
 const RESUME_BROWSER_HINT_TIMEOUT_MS = 1500;
+/** An Eigent on another computer is running already, or it is not there. */
+const CONNECTED_BRAIN_WAIT_MS = 10_000;
 
 function includesBrowserAgent(workerList: Agent[]): boolean {
   return workerList.some((worker) => {
@@ -3056,6 +3085,16 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         ? spaceElsewhereMessage(project_id)
         : null;
       if (elsewhereMessage) throw createLocalError(elsewhereMessage);
+      const attachmentsMessage = isLiveTask
+        ? attachmentsRefusedMessage(
+            useSpaceStore
+              .getState()
+              .getSpaceById(resolveSpaceIdForProject(project_id)),
+            messageAttaches ?? get().tasks[taskId]?.attaches,
+            i18next.t
+          )
+        : null;
+      if (attachmentsMessage) throw createLocalError(attachmentsMessage);
       const sessionModeForRequest =
         sessionMode || project?.mode || SessionMode.SINGLE_AGENT;
       // Let the Session layout open Activity for a user-started task.
@@ -3246,36 +3285,67 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         }
       };
 
+      // The Brain this Task runs on. Read again after the Space's newest home
+      // is known, then kept for the whole start.
+      let connectionId = LOCAL_CONNECTION_ID;
       // Render the new turn before waiting for Brain. This keeps the project
       // page responsive and locks the composer through the task's pending state.
       if (!type || type === 'normal') {
         console.log('[startTask] Checking if backend is ready...');
         const startSpaceId = resolveSpaceIdForProject(project_id);
-        const [isBackendReady] = await Promise.all([
-          waitForBackendReady(60000, 500),
-          startSpaceId ? refreshSpaceHome(startSpaceId) : undefined,
+        const homeRefresh = startSpaceId
+          ? refreshSpaceHome(startSpaceId)
+          : undefined;
+        // The check also tells which Brain answers, so a Space whose home is
+        // another one than expected is found before anything is sent.
+        const isReady = (id: string) =>
+          id === LOCAL_CONNECTION_ID
+            ? waitForBackendReady(60000, 500)
+            : waitForBackendReady(CONNECTED_BRAIN_WAIT_MS, 500, id);
+        connectionId = await taskConnection(project_id);
+        let [isBackendReady] = await Promise.all([
+          isReady(connectionId),
+          homeRefresh,
         ]);
+        const newestConnection = await taskConnection(project_id);
+        if (newestConnection !== connectionId) {
+          connectionId = newestConnection;
+          isBackendReady = await isReady(connectionId);
+        }
         const movedMessage = spaceElsewhereMessage(project_id);
+        // A backend that answers may still be too old or too new for this app.
+        const versionMismatch = isBackendReady
+          ? brainVersionMismatchMessage(getBrainVersionCheck(connectionId))
+          : null;
 
-        if (!isBackendReady || movedMessage) {
-          if (!isBackendReady) {
+        if (!isBackendReady || movedMessage || versionMismatch) {
+          if (!isBackendReady || versionMismatch) {
             console.error(
-              '[startTask] Backend is not ready, cannot start task'
+              versionMismatch
+                ? '[startTask] Backend version does not match this app, cannot start task'
+                : '[startTask] Backend is not ready, cannot start task'
             );
             // A task failure, not a launch failure — this can fire hours after
             // a successful launch and would otherwise skew launch-failure rate.
             recordTaskFailed({
-              error_type: 'backend_unavailable',
+              error_type: versionMismatch
+                ? 'backend_version_mismatch'
+                : 'backend_unavailable',
               session_mode: sessionModeForRequest,
             });
           }
           const targetState = targetChatStore.getState();
           const startupError =
             movedMessage ??
-            i18next.t('chat.backend-not-ready', {
-              defaultValue:
-                '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
-            });
+            versionMismatch ??
+            (connectionId === LOCAL_CONNECTION_ID
+              ? i18next.t('chat.backend-not-ready', {
+                  defaultValue:
+                    '❌ Backend service is not ready. Wait a moment and try again, or restart the application if the problem continues.',
+                })
+              : i18next.t('chat.connected-eigent-not-ready', {
+                  device: spaceHomeOfProject(project_id).name,
+                }));
           targetState.addMessages(newTaskId, {
             id: generateUniqueId(),
             role: 'agent',
@@ -3288,7 +3358,10 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           return;
         }
         console.log('[startTask] Backend is ready, proceeding with task...');
+        // Requests that name only this Task then find the Brain it runs on.
+        rememberRun(newTaskId, project_id);
       }
+      const onThisComputer = connectionId === LOCAL_CONNECTION_ID;
 
       const {
         token,
@@ -3641,7 +3714,17 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         // window: the local backend reads it for the run.
         model_credential: undefined as ModelCredentialReference | undefined,
       };
-      if (
+      if (!type && !onThisComputer && effectiveModelType !== 'cloud') {
+        // The key of an own model, or a ChatGPT sign-in, stays on this
+        // computer. The other one uses the model that is set up there.
+        adoptingSpaceDefault = false;
+        saveAdoptedSpaceModel = null;
+        toast.info(
+          i18next.t('chat.connected-own-model', {
+            device: spaceHomeOfProject(project_id).name,
+          })
+        );
+      } else if (
         !type &&
         (effectiveModelType === 'custom' || effectiveModelType === 'local')
       ) {
@@ -3970,9 +4053,13 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         }
       }
 
-      const connectorGatewayMcpConfig = !type
-        ? await buildConnectorGatewayMcpConfig(token)
-        : null;
+      // Carries the account's token: not even built for a Brain that is not
+      // set to receive the account.
+      const connectorGatewayMcpConfig =
+        !type &&
+        (onThisComputer || getBrainConnection(connectionId)?.sendAccount)
+          ? await buildConnectorGatewayMcpConfig(token)
+          : null;
 
       // A worker names its tool servers; their settings are read here, on
       // this device, when the run starts.
@@ -4030,9 +4117,19 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       const requestSpace = spaceId
         ? useSpaceStore.getState().getSpaceById(spaceId)
         : null;
-      const spaceRootPath = isLocalWorkspaceSpace(requestSpace)
-        ? requestSpace?.rootPath || undefined
-        : undefined;
+      // The folder is a path on the computer that runs the Task.
+      const spaceRootPath = !onThisComputer
+        ? (!type &&
+            (await connectedSpaceRoot({
+              email,
+              userId: getAuthStore().user_id,
+              space: requestSpace,
+              connectionId,
+            }))) ||
+          undefined
+        : isLocalWorkspaceSpace(requestSpace)
+          ? requestSpace?.rootPath || undefined
+          : undefined;
       let deferredHistoryCreation: Promise<void> | undefined;
       const createInitialHistory = async (deferred = false) => {
         const authStore = getAuthStore();
@@ -4152,15 +4249,17 @@ const chatStore = (initial?: Partial<ChatStore>) =>
           messageContent ??
           (startOptions.resumeRequestId ? originalPrompt : undefined);
         const needsBrowser =
-          previouslyUsedBrowser ||
-          shouldEnsureBrowserForRequest(
-            workerList,
-            sessionModeForRequest,
-            browserQuestion
-          );
+          onThisComputer &&
+          (previouslyUsedBrowser ||
+            shouldEnsureBrowserForRequest(
+              workerList,
+              sessionModeForRequest,
+              browserQuestion
+            ));
         try {
-          ({ browser_port, cdp_browsers } =
-            await resolveCdpBrowsersForRequest(needsBrowser));
+          ({ browser_port, cdp_browsers } = onThisComputer
+            ? await resolveCdpBrowsersForRequest(needsBrowser)
+            : { browser_port: undefined, cdp_browsers: [] });
         } catch {
           // The request below reports an unavailable browser on Resume.
         }
@@ -4906,6 +5005,7 @@ const chatStore = (initial?: Partial<ChatStore>) =>
       if (!guardDelivery) admissionRequested = true;
       const ssePromise = sseTransport({
         url: api,
+        ...(onThisComputer ? {} : { connectionId }),
         beforeRequest: guardDelivery
           ? () => {
               // Resume retains its scoped admission ticket until stream ACK.
@@ -4935,7 +5035,14 @@ const chatStore = (initial?: Partial<ChatStore>) =>
         method: !type ? 'POST' : 'GET',
         openWhenHidden: true,
         signal: abortController.signal,
-        body: requestBody,
+        body:
+          requestBody && !onThisComputer
+            ? startRequestForConnection(
+                requestBody,
+                connectionId,
+                connectorGatewayMcpConfig
+              )
+            : requestBody,
         extraHeaders:
           type == 'replay' && token
             ? { Authorization: `Bearer ${token}` }
@@ -7390,7 +7497,11 @@ const chatStore = (initial?: Partial<ChatStore>) =>
               completedTask.artifactManifestTruncated =
                 taskArtifactFileList.truncated;
             }
-            const outputBaseURL = await getBaseURL().catch(() => '');
+            // Files the Task wrote are read from the Brain it ran on.
+            const outputBaseURL = await getBaseURL(
+              undefined,
+              await taskConnection(outputProjectId)
+            ).catch(() => '');
             const finalOutputFileList = extractFinalOutputFileList(
               endMessage,
               outputProjectId,

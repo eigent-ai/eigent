@@ -27,7 +27,11 @@ import {
 import { DsIcon } from '@/components/ui/ds-icon';
 import { Input } from '@/components/ui/input';
 import { useSpaceSwitch } from '@/hooks/useSpaceSwitch';
-import { getSpaceHomeLabel, useSpaceHome } from '@/lib/spaceHome';
+import {
+  getSpaceHomeLabel,
+  isHomeOnAnotherComputer,
+  useSpaceHome,
+} from '@/lib/spaceHome';
 import { getActiveSpaceTriggerLabel } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { WorkspaceTab } from '@/store/pageTabStore';
@@ -59,11 +63,11 @@ const FOOTER_TRIGGER_CLASS = cn(
   'disabled:pointer-events-none disabled:opacity-50'
 );
 
-/** Says that a Space is on another computer, so a Session can't start here. */
+/** Says that a Space is on another computer. */
 function SpaceElsewhereMark({ space }: { space: Space }) {
   const { t } = useTranslation();
   const home = useSpaceHome(space);
-  if (home.place !== 'elsewhere') return null;
+  if (!isHomeOnAnotherComputer(home)) return null;
   const label = getSpaceHomeLabel(home, t) ?? undefined;
   return (
     <span title={label} className="flex shrink-0 text-ds-ink-muted-default">

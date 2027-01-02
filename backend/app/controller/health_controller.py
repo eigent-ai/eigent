@@ -12,6 +12,7 @@
 # limitations under the License.
 # ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
+import functools
 import logging
 import os
 import re
@@ -23,6 +24,8 @@ from app.auth.cli_access import current_cli_token
 from app.auth.local_control import _is_loopback
 from app.component.environment import env
 from app.router_layer.hands_resolver import get_environment_hands
+from app.utils.app_version import resolve_app_version
+from app.utils.brain_identity import brain_id
 from app.utils.browser_launcher import _is_cdp_available, is_cdp_url_available
 from eigent_cli.discovery import CHALLENGE_HEADER, PROOF_HEADER, instance_proof
 
@@ -30,10 +33,25 @@ logger = logging.getLogger("health_controller")
 
 router = APIRouter(tags=["Health"])
 
+# The version of docs/channel-protocol.md that this Brain speaks. Raise it
+# only for a change that a client built for the previous version cannot use.
+PROTOCOL_VERSION = 1
+
+
+@functools.cache
+def brain_version() -> str:
+    """The version of this Brain, read once."""
+
+    return resolve_app_version()
+
 
 class HealthResponse(BaseModel):
     status: str
     service: str
+    version: str
+    protocol_version: int
+    # Which Brain this is; null when only this computer can reach it.
+    brain_id: str | None = None
     capabilities: dict | None = None
 
 
@@ -66,7 +84,13 @@ async def health_check(detail: bool = Query(False)):
     """Health check endpoint for verifying backend
     is ready to accept requests."""
     logger.debug("Health check requested")
-    response = HealthResponse(status="ok", service="eigent")
+    response = HealthResponse(
+        status="ok",
+        service="eigent",
+        version=brain_version(),
+        protocol_version=PROTOCOL_VERSION,
+        brain_id=brain_id(),
+    )
     if detail:
         hands = get_environment_hands()
         capabilities = hands.get_capability_manifest()

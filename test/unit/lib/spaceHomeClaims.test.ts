@@ -12,15 +12,19 @@
 // limitations under the License.
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   auth: { email: 'ana@example.com', user_id: 2 },
   bind: vi.fn(),
+  brainId: vi.fn(),
+  capabilities: vi.fn(),
   current: vi.fn(),
   fetchProjects: vi.fn(),
   fetchSpace: vi.fn(),
+  identity: vi.fn(),
   relocate: vi.fn(),
+  scratch: vi.fn(),
   unbind: vi.fn(),
   update: vi.fn(),
   usedHere: vi.fn(),
@@ -35,15 +39,27 @@ vi.mock('@/service/spaceApi', () => ({
 }));
 vi.mock('@/service/workspaceApi', () => ({
   bindWorkspaceToSpace: mocks.bind,
+  createScratchWorkspaceForSpace: mocks.scratch,
   fetchSpacesUsedHere: mocks.usedHere,
+  fetchWorkspaceCapabilities: mocks.capabilities,
   fetchWorkspaceCurrent: mocks.current,
   unbindWorkspaceFromBrain: mocks.unbind,
 }));
 
+vi.mock('@/lib/connections/identity', () => ({
+  brainIdOfConnection: mocks.brainId,
+  refreshBrainIdentity: mocks.identity,
+}));
+
+import {
+  registerBrainConnection,
+  resetBrainConnections,
+} from '@/lib/connections/registry';
 import { isSpaceElsewhere, useSpaceHomeStore } from '@/lib/spaceHome';
 import {
   claimSpaceHome,
   moveSpaceHomeHere,
+  moveSpaceToConnection,
   refreshSpaceHome,
   settleSpaceHomes,
 } from '@/lib/spaceHomeClaims';
@@ -303,7 +319,8 @@ describe('moveSpaceHomeHere', () => {
     ).resolves.toBe(true);
 
     expect(mocks.bind).toHaveBeenCalledWith(
-      expect.objectContaining({ space_id: 'a', path: '/Users/ana/work' })
+      expect.objectContaining({ space_id: 'a', path: '/Users/ana/work' }),
+      { connectionId: 'local' }
     );
     expect(mocks.relocate).toHaveBeenCalledWith('a', {
       root_path: '/Users/ana/work',
@@ -337,6 +354,106 @@ describe('moveSpaceHomeHere', () => {
 
     expect(server.a.rootPath).toBe('C:\\work');
     expect(server.a.metadata?.homeDevice).toEqual(OTHER);
-    expect(mocks.unbind).toHaveBeenCalledWith('a', 'ana@example.com', 2);
+    expect(mocks.unbind).toHaveBeenCalledWith('a', 'ana@example.com', 2, {
+      connectionId: 'local',
+    });
+  });
+});
+
+describe('moveSpaceToConnection', () => {
+  const OFFICE = { connectionId: 'office' };
+
+  beforeEach(() => {
+    registerBrainConnection({
+      id: 'office',
+      name: 'Office server',
+      endpoint: 'https://office.example',
+      getAccessToken: () => 'office-token',
+    });
+    mocks.identity.mockResolvedValue(true);
+    mocks.brainId.mockReturnValue('brain_office');
+    mocks.capabilities.mockResolvedValue({});
+  });
+  afterEach(() => resetBrainConnections());
+
+  it('records the Eigent there as the home, for every device', async () => {
+    store(space('a', { metadata: { homeDevice: HERE } }));
+
+    await expect(
+      moveSpaceToConnection({ spaceId: 'a', connectionId: 'office' })
+    ).resolves.toBe(true);
+
+    expect(mocks.update).toHaveBeenCalledWith('a', {
+      metadata: {
+        homeDevice: {
+          id: 'brain_office',
+          name: 'Office server',
+          platform: '',
+        },
+      },
+    });
+    expect(mocks.capabilities).toHaveBeenCalledWith(OFFICE);
+    expect(mocks.scratch).toHaveBeenCalledWith(
+      { space_id: 'a', email: 'ana@example.com', user_id: 2 },
+      OFFICE
+    );
+    expect(mocks.bind).not.toHaveBeenCalled();
+  });
+
+  it('checks the folder there and keeps the path that Eigent names', async () => {
+    store(space('a', { sourceType: 'folder', rootPath: '/Users/ana/work' }));
+    mocks.bind.mockResolvedValue({
+      binding: { workspace_root: '/home/dev/work' },
+    });
+
+    await moveSpaceToConnection({
+      spaceId: 'a',
+      connectionId: 'office',
+      folderPath: ' ~/work ',
+    });
+
+    expect(mocks.current).toHaveBeenCalledWith(
+      'a',
+      'ana@example.com',
+      2,
+      OFFICE
+    );
+    expect(mocks.bind).toHaveBeenCalledWith(
+      expect.objectContaining({ space_id: 'a', path: '~/work' }),
+      OFFICE
+    );
+    expect(mocks.relocate).toHaveBeenCalledWith('a', {
+      root_path: '/home/dev/work',
+      force: true,
+    });
+  });
+
+  it.each([
+    ['is off', false, 'brain_office', 'offline'],
+    ['does not say who it is', true, null, 'no-identity'],
+  ])(
+    'changes nothing when that Eigent %s',
+    async (_, online, brainId, reason) => {
+      store(space('a', { metadata: { homeDevice: HERE } }));
+      mocks.identity.mockResolvedValue(online);
+      mocks.brainId.mockReturnValue(brainId);
+
+      await expect(
+        moveSpaceToConnection({ spaceId: 'a', connectionId: 'office' })
+      ).rejects.toMatchObject({ reason });
+      expect(mocks.update).not.toHaveBeenCalled();
+    }
+  );
+
+  it('changes nothing when the access token is refused', async () => {
+    store(space('a', { metadata: { homeDevice: HERE } }));
+    mocks.capabilities.mockRejectedValue(
+      Object.assign(new Error('HTTP 401'), { status: 401 })
+    );
+
+    await expect(
+      moveSpaceToConnection({ spaceId: 'a', connectionId: 'office' })
+    ).rejects.toMatchObject({ status: 401 });
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 });

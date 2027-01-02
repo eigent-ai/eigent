@@ -86,7 +86,11 @@ export function SpaceHomeNotice({
                 : t('layout.space-home-notice-title-unknown')}
             </DsText>
             <DsText role="base" className="text-ds-ink-muted-default">
-              {t('layout.space-home-notice-description')}
+              {t(
+                home.needsConnection
+                  ? 'layout.space-home-notice-description-connection'
+                  : 'layout.space-home-notice-description'
+              )}
             </DsText>
           </div>
           <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-ds-control-gap self-end @lg:self-center">

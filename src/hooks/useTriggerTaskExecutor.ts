@@ -23,6 +23,7 @@ import { notifyExecutionError } from '@/lib/notifyError';
 import { withoutTriggerPlaceholderTasks } from '@/lib/projectRuntimeHydration';
 import { parseServerTimestamp } from '@/lib/serverTimestamp';
 import { onSessionWindowMessage } from '@/lib/sessionWindows';
+import { isHomeOnAnotherComputer } from '@/lib/spaceHome';
 import { isPlaceholderProjectName } from '@/lib/spaceLabel';
 import { triggerExecutionEvent } from '@/lib/triggerExecutionRequests';
 import { executionScope } from '@/service/executionApi';
@@ -244,7 +245,7 @@ export function useTriggerTaskExecutor() {
       // already left out the ones that belong to another computer.
       if (
         task.needsClaim &&
-        (await resolveAutomationHome(task)).place === 'elsewhere'
+        isHomeOnAnotherComputer(await resolveAutomationHome(task))
       ) {
         console.log(
           '[TriggerTaskExecutor] Left to the computer its Space is on:',

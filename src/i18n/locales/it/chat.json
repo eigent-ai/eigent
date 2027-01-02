@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "Benvenuto in Eigent",
+  "attachments-stay-here": "I file di questo computer non possono essere allegati in questo spazio, perché viene eseguito su {{device}}. Rimuovili o mettili nella cartella dello spazio su quel computer.",
+  "connected-own-model": "Le tue impostazioni del modello restano su questo computer. {{device}} usa il modello configurato lì.",
+  "connected-eigent-not-ready": "❌ {{device}} non risponde. Verifica che Eigent sia in esecuzione lì, poi riprova.",
   "how-can-i-help-you": "Come posso aiutarti oggi?",
   "ask-placeholder": "Cosa devi realizzare oggi?",
   "rich-input-rotate-1": "Automatizza ricerche di mercato, analisi e report",
@@ -638,5 +641,7 @@
   "image-open": "Apri {{name}}",
   "image-open-in-preview": "Apri nell’anteprima",
   "image-viewer-fit": "Adatta alla finestra",
-  "image-zoom-level": "Livello di zoom"
+  "image-zoom-level": "Livello di zoom",
+  "eigent-newer-than-app": "❌ Questa app è più vecchia dell'Eigent a cui è collegata, quindi non può avviare compiti lì. Aggiorna questa app e riprova.",
+  "eigent-older-than-app": "❌ L'Eigent a cui è collegata questa app è più vecchio dell'app, quindi non può avviare compiti lì. Aggiorna quell'Eigent e riprova."
 }

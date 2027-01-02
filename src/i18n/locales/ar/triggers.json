@@ -1,5 +1,6 @@
 {
   "name": "الاسم",
+  "action-run-connected-space": "تعمل هذه المساحة على {{device}}. لا يمكن تشغيل عمليات الأتمتة هناك بعد.",
   "description": "الوصف",
   "trigger-type": "المشغّل",
   "create-new": "إنشاء أتمتة",

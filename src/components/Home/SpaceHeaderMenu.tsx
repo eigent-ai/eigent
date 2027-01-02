@@ -17,6 +17,7 @@ import {
   usePinnedSpaceIds,
 } from '@/components/Layout/AppRail/pinnedSpaces';
 import { sidebarTabButtonClass } from '@/components/Layout/AppSidebar';
+import { SpaceLocationDialog } from '@/components/SpaceHome/SpaceLocationDialog';
 import { DeleteSpaceDialog } from '@/components/SpaceSidebar/DeleteSpaceDialog';
 import {
   canRenameSpace,
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { DsIcon } from '@/components/ui/ds-icon';
 import { TooltipSimple } from '@/components/ui/tooltip';
 import { WorkspaceVersionHistoryDialog } from '@/components/Workspace/WorkspaceVersionHistoryDialog';
+import { useBrainConnections } from '@/hooks/useBrainConnections';
 import { useDesktopShortcutPlatform } from '@/hooks/useDesktopShortcutPlatform';
 import { useOpenSpaceHomeTab } from '@/hooks/useSpaceSwitch';
 import { useWorkspaceSavePoint } from '@/hooks/useWorkspaceSavePoint';
@@ -115,6 +117,7 @@ export const SpaceHeaderMenu = forwardRef<
   const userId = useAuthStore((state) => state.user_id);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
 
   // Save points act on the active Space's folder, so they show only for it.
@@ -130,6 +133,11 @@ export const SpaceHeaderMenu = forwardRef<
     emptyLabelKey: 'layout.spaces-untitled',
   });
   const canRename = canRenameSpace(space);
+  // With no other computer set up there is nothing to choose.
+  const canChooseLocation =
+    useBrainConnections().length > 0 &&
+    space?.status === 'active' &&
+    !isLegacySpace(space);
   const inSidebar = appearance === 'sidebar';
   const platform = useDesktopShortcutPlatform();
   const settingsShortcut = inSidebar
@@ -168,6 +176,10 @@ export const SpaceHeaderMenu = forwardRef<
       <SpaceRenameDialog
         spaceId={renameOpen ? spaceId : null}
         onClose={() => setRenameOpen(false)}
+      />
+      <SpaceLocationDialog
+        spaceId={locationOpen ? spaceId : null}
+        onClose={() => setLocationOpen(false)}
       />
       <SpaceSwitchDropdown
         contentSideOffset={6}
@@ -236,6 +248,9 @@ export const SpaceHeaderMenu = forwardRef<
         }
         onOpenMemorySettings={
           inSidebar ? undefined : () => openSpaceHomeTab(spaceId, 'memory')
+        }
+        onChooseLocation={
+          canChooseLocation ? () => setLocationOpen(true) : undefined
         }
         onDeleteSpace={canDelete ? () => setDeleteOpen(true) : undefined}
         pinMenu={{

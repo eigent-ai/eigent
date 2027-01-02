@@ -34,7 +34,11 @@ export function brainAccessHeaders(): Record<string, string> {
   return { [BRAIN_ACCESS_TOKEN_HEADER]: token };
 }
 
-/** The same header for any URL, or none when it is not on that Brain. */
+/**
+ * The same header for any URL, or none when it is not on that Brain. Only
+ * for the Brain a web build was made for; other connections send their token
+ * through `@/api/http`.
+ */
 export function brainAccessHeadersFor(url: string): Record<string, string> {
   const endpoint = getConnectionConfig().brainEndpoint;
   if (!endpoint) return {};

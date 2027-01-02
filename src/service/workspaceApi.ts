@@ -88,33 +88,53 @@ export interface WorkspaceProjectRefreshPayload {
   serverRefreshConfirmed: true;
 }
 
-export const fetchWorkspaceCapabilities =
-  async (): Promise<WorkspaceCapabilities> =>
-    fetchGet('/workspace/capabilities');
+/**
+ * The Brain to ask when it is not the one the Space runs on now, for example
+ * while the Space moves there.
+ */
+export interface WorkspaceRequestOptions {
+  signal?: AbortSignal;
+  connectionId?: string;
+}
+
+export const fetchWorkspaceCapabilities = async (
+  options?: WorkspaceRequestOptions
+): Promise<WorkspaceCapabilities> =>
+  options
+    ? fetchGet('/workspace/capabilities', undefined, undefined, options)
+    : fetchGet('/workspace/capabilities');
 
 export const fetchWorkspaceCurrent = async (
   spaceId: string,
   email: string,
   userId?: string | number | null,
-  options: { signal?: AbortSignal } = {}
+  options: WorkspaceRequestOptions = {}
 ): Promise<WorkspaceCurrent> => {
   const params = {
     space_id: spaceId,
     email,
     ...(userId === undefined || userId === null ? {} : { user_id: userId }),
   };
-  return options.signal
+  return options.signal || options.connectionId
     ? fetchGet('/workspace/current', params, undefined, options)
     : fetchGet('/workspace/current', params);
 };
 
 export const bindWorkspaceToSpace = async (
-  payload: WorkspaceBindPayload
-): Promise<WorkspaceCurrent> => fetchPost('/workspace/bind', payload);
+  payload: WorkspaceBindPayload,
+  options?: WorkspaceRequestOptions
+): Promise<WorkspaceCurrent> =>
+  options
+    ? fetchPost('/workspace/bind', payload, undefined, options)
+    : fetchPost('/workspace/bind', payload);
 
 export const createScratchWorkspaceForSpace = async (
-  payload: WorkspaceScratchPayload
-): Promise<WorkspaceCurrent> => fetchPost('/workspace/scratch', payload);
+  payload: WorkspaceScratchPayload,
+  options?: WorkspaceRequestOptions
+): Promise<WorkspaceCurrent> =>
+  options
+    ? fetchPost('/workspace/scratch', payload, undefined, options)
+    : fetchPost('/workspace/scratch', payload);
 
 export const unbindWorkspaceFromBrain = async (
   spaceId: string,

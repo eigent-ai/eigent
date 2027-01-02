@@ -1,5 +1,8 @@
 {
   "welcome-to-eigent": "Bienvenue chez Eigent",
+  "attachments-stay-here": "Les fichiers de cet ordinateur ne peuvent pas être joints dans cet espace, car il s’exécute sur {{device}}. Retirez-les ou placez-les dans le dossier de l’espace là-bas.",
+  "connected-own-model": "Vos propres réglages de modèle restent sur cet ordinateur. {{device}} utilise le modèle configuré là-bas.",
+  "connected-eigent-not-ready": "❌ {{device}} ne répond pas. Vérifiez qu’Eigent y est lancé, puis réessayez.",
   "how-can-i-help-you": "Comment puis-je vous aider aujourd'hui ?",
   "ask-placeholder": "Que devez-vous accomplir aujourd'hui ?",
   "rich-input-rotate-1": "Automatiser l'étude de marché, l'analyse et les rapports",
@@ -638,5 +641,7 @@
   "image-open": "Ouvrir {{name}}",
   "image-open-in-preview": "Ouvrir dans l’aperçu",
   "image-viewer-fit": "Ajuster à la fenêtre",
-  "image-zoom-level": "Niveau de zoom"
+  "image-zoom-level": "Niveau de zoom",
+  "eigent-newer-than-app": "❌ Cette application est plus ancienne que l’Eigent auquel elle est connectée et ne peut donc pas y démarrer de tâches. Mettez à jour cette application, puis réessayez.",
+  "eigent-older-than-app": "❌ L’Eigent auquel cette application est connectée est plus ancien qu’elle ; elle ne peut donc pas y démarrer de tâches. Mettez à jour cet Eigent, puis réessayez."
 }

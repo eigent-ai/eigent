@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { sseTransport, type SSETransportOptions } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import { normalizeLocalRunEvent } from '@/lib/projector';
 import type { ProjectedRun } from '@/lib/projector/types';
 import {
@@ -277,6 +278,7 @@ export class ProjectRunEventStreamOwner {
   }
 
   private startStream(runId: string, cursor: number): void {
+    rememberRun(runId, this.projectId);
     if (this.disposed || this.streams.has(runId)) return;
     const reconciler: RunStateReconciler = new RunStateReconciler(
       this.projectId,

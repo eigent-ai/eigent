@@ -29,8 +29,9 @@ vi.mock('@/store/sessionExecutionStore', () => ({
   }),
 }));
 
-import { fetchGet, fetchPost } from '@/api/http';
+import { fetchGet, fetchPost, getBaseURL } from '@/api/http';
 import { __remoteControlBridgeTestHooks } from '@/hooks/useRemoteControlBridge';
+import { useSpaceHomeStore } from '@/lib/spaceHome';
 import {
   createFollowUpRequest,
   listPendingFollowUpRequests,
@@ -38,6 +39,8 @@ import {
 } from '@/service/followUpQueueApi';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// The Space of the Session, for the check of where it runs.
+const sessionSpace = vi.hoisted(() => ({ current: null as unknown }));
 const restoreQueuedMessage = vi.fn();
 const removeQueuedMessage = vi.fn();
 const startTask = vi.fn();
@@ -93,7 +96,8 @@ vi.mock('@/store/projectStore', () => ({
 vi.mock('@/store/spaceStore', () => ({
   useSpaceStore: {
     getState: () => ({
-      getProjectMeta: vi.fn(),
+      getProjectMeta: () => ({ spaceId: 'space-1' }),
+      getSpaceById: () => sessionSpace.current,
       upsertSpaces: vi.fn(),
       upsertProjectMetas: vi.fn(),
       resetForUser: vi.fn(),
@@ -322,6 +326,72 @@ describe('Remote Control durable follow-up admission', () => {
     ).rejects.toThrow('Say what should continue');
     expect(markFollowUpRequestAdmitted).not.toHaveBeenCalled();
     expect(removeQueuedMessage).toHaveBeenCalledWith('project-1', 'run-2');
+  });
+
+  describe('with a Space on another Eigent', () => {
+    const command = (type: string, payload: Record<string, unknown> = {}) => ({
+      id: 'command-1',
+      session_id: 'session-1',
+      user_id: 1,
+      source_channel: 'remote_control',
+      type,
+      target_project_id: 'project-1',
+      next_task_id: 'run-2',
+      payload,
+    });
+
+    it('sends its commands and the account to the Eigent in this app only', async () => {
+      // Where requests about that Space go. The bridge must not follow it.
+      vi.mocked(getBaseURL).mockImplementation(
+        async (_url?: string, connectionId?: string) =>
+          connectionId === 'local'
+            ? 'http://localhost:5001'
+            : 'https://office.example'
+      );
+      const request = vi.fn(
+        async () =>
+          new Response(JSON.stringify({ has_lock: true }), {
+            headers: { 'content-type': 'application/json' },
+          })
+      );
+      vi.stubGlobal('fetch', request);
+
+      await __remoteControlBridgeTestHooks
+        .executeRemoteCommand(command('pause'), 'account-token')
+        .catch(() => undefined);
+
+      const calls = request.mock.calls as unknown as [string, RequestInit][];
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [url, init] of calls) {
+        expect(url).toMatch(/^http:\/\/localhost:5001\//);
+        expect(new Headers(init.headers).get('Authorization')).toBe(
+          'Bearer account-token'
+        );
+      }
+      vi.unstubAllGlobals();
+    });
+
+    it('refuses a message instead of running it here', async () => {
+      useSpaceHomeStore.setState({
+        device: { id: 'desk_here', name: 'Studio iMac', platform: 'darwin' },
+        brains: { brain_office: { connectionId: 'office', name: 'Office' } },
+      });
+      sessionSpace.current = {
+        id: 'space-1',
+        sourceType: 'blank',
+        metadata: { homeDevice: { id: 'brain_office', name: 'Office' } },
+      };
+
+      await expect(
+        __remoteControlBridgeTestHooks.executeRemoteCommand(
+          command('user_message', { content: 'continue the report' }),
+          'account-token'
+        )
+      ).rejects.toMatchObject({ code: 'BRIDGE_SPACE_ELSEWHERE' });
+      expect(createFollowUpRequest).not.toHaveBeenCalled();
+      expect(startTask).not.toHaveBeenCalled();
+      sessionSpace.current = null;
+    });
   });
 
   describe('after the previous Run finished', () => {

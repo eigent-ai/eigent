@@ -45,7 +45,7 @@ import { useUsageIncidentBanner } from '@/hooks/useUsageIncidentBanner';
 import { useHost } from '@/host';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { notifyError } from '@/lib/notifyError';
-import { useSpaceHome } from '@/lib/spaceHome';
+import { newSessionWorkdirMode, useSpaceHome } from '@/lib/spaceHome';
 import { isLegacySpace, isLocalWorkspaceSpace } from '@/lib/spaceLabel';
 import {
   parseSpaceModelChoice,
@@ -469,9 +469,7 @@ export default function Workspace({
         spaceId: activeSpaceId,
         name: trimmedMessage.slice(0, 120),
         mode: effectiveSessionMode,
-        workdirMode: isLocalWorkspaceSpace(activeSpace)
-          ? 'direct-write'
-          : 'artifact-only',
+        workdirMode: newSessionWorkdirMode(activeSpace),
         metadata: {
           createdFrom: 'workspace_direct_chat',
           ...(composerThinkingEffort !== undefined

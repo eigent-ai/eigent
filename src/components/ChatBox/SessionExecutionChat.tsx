@@ -55,6 +55,15 @@ import { useTranslation } from 'react-i18next';
 export function SessionExecutionStatus({ projectId }: { projectId: string }) {
   const { scope, state } = useSessionExecution(projectId);
   const { t } = useTranslation();
+  const space = useSpaceStore((store) => {
+    const spaceId = store.getProjectMeta(projectId)?.spaceId;
+    return spaceId ? store.spaces[spaceId] : null;
+  });
+  const home = useSpaceHome(space);
+  // No HTTP answer at all: the Eigent there is off or can't be reached.
+  const unreachable =
+    home.place === 'connected' &&
+    (state.error as { status?: number } | null)?.status === undefined;
   const loading = !state.error;
   const pageShowsLoading = useReportSessionLoading(
     'session-route',
@@ -73,7 +82,11 @@ export function SessionExecutionStatus({ projectId }: { projectId: string }) {
   }
   return (
     <div className="flex flex-col gap-3 p-4" role="alert">
-      <DsText>{t('chat.parallel-request-failed')}</DsText>
+      <DsText>
+        {unreachable
+          ? t('layout.space-location-offline', { device: home.name })
+          : t('chat.parallel-request-failed')}
+      </DsText>
       <Button
         variant="secondary"
         onClick={() => refreshSessionExecution(scope)}

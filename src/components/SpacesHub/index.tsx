@@ -21,6 +21,7 @@ import {
   buildTaskQuestionsById,
   computeProjectFreshnessAnchor,
 } from '@/lib/replay';
+import { newSessionWorkdirMode } from '@/lib/spaceHome';
 import {
   canCreateProjectInSpace,
   isLegacySpace,
@@ -216,9 +217,7 @@ export default function SpacesHub() {
         const result = await createSyncedProjectInSpace({
           projectStore,
           spaceId: space.id,
-          workdirMode: isLocalWorkspaceSpace(space)
-            ? 'direct-write'
-            : 'artifact-only',
+          workdirMode: newSessionWorkdirMode(space),
           metadata: {
             createdFrom: 'spaces_hub',
           },

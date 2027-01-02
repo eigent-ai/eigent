@@ -13,7 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { exec, spawn } from 'child_process';
-import { BrowserWindow, app } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import log from 'electron-log';
 import fs from 'fs';
 import * as net from 'net';
@@ -21,6 +21,11 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { PromiseReturnType } from './install-deps';
+import {
+  readBuildServerSettings,
+  resolveServerSettings,
+  RUN_SYNC_SERVER_KEY,
+} from './serverUrl';
 import type { BackendStartHooks } from './utils/backendProcesses';
 import {
   BackendStartCancelledError,
@@ -53,7 +58,6 @@ import { terminateProcessTree } from './utils/processTree';
 
 const execAsync = promisify(exec);
 
-const DEFAULT_SERVER_URL = 'https://dev.eigent.ai';
 // Starts after the backend process is spawned; uv/Python dependency repair runs before this.
 const BACKEND_READY_TIMEOUT_MS = 5 * 60 * 1000;
 const BACKEND_HEALTH_CHECK_INTERVAL_MS = 1000;
@@ -93,14 +97,6 @@ function readEnvValue(filePath: string, key: string): string | undefined {
     log.warn(`Failed to read ${key} from ${filePath}:`, error);
     return undefined;
   }
-}
-
-function buildLocalServerUrl(proxyUrl: string | undefined): string | undefined {
-  if (!proxyUrl) return undefined;
-  const trimmed = proxyUrl.trim().replace(/\/+$/, '');
-  if (!trimmed) return undefined;
-  // Keep SERVER_URL as host/base only; API version belongs to concrete endpoints.
-  return trimmed.replace(/\/api\/v[12]$/i, '');
 }
 
 // helper function to get main window
@@ -281,64 +277,16 @@ export async function startBackend(
     );
   }
 
-  const envProxyEnabled = process.env.VITE_USE_LOCAL_PROXY === 'true';
-  const envProxyUrl = process.env.VITE_PROXY_URL;
-  let resolvedServerUrl: string | undefined;
-  let resolvedSource = 'default';
-
-  if (envProxyEnabled) {
-    resolvedServerUrl = buildLocalServerUrl(envProxyUrl);
-    if (resolvedServerUrl) {
-      resolvedSource = 'process.env VITE_*';
-    } else {
-      log.warn(
-        'VITE_USE_LOCAL_PROXY is true but VITE_PROXY_URL is empty or invalid, ignoring'
-      );
-    }
-  }
-
   const devEnvPath = path.join(app.getAppPath(), '.env.development');
-  if (!resolvedServerUrl && fs.existsSync(devEnvPath)) {
-    const devProxyEnabled =
-      readEnvValue(devEnvPath, 'VITE_USE_LOCAL_PROXY') === 'true';
-    const devProxyUrl = readEnvValue(devEnvPath, 'VITE_PROXY_URL');
-    if (devProxyEnabled) {
-      resolvedServerUrl = buildLocalServerUrl(devProxyUrl);
-      if (resolvedServerUrl) {
-        resolvedSource = `dev env file (${devEnvPath})`;
-      } else {
-        log.warn(
-          `VITE_USE_LOCAL_PROXY is true in ${devEnvPath} but VITE_PROXY_URL is empty or invalid, ignoring`
-        );
-      }
-    }
-  }
-
-  // In dev mode, also check .env.development for SERVER_URL
-  if (!resolvedServerUrl && fs.existsSync(devEnvPath)) {
-    const devFileServerUrl = readEnvValue(devEnvPath, 'SERVER_URL');
-    if (devFileServerUrl) {
-      resolvedServerUrl = devFileServerUrl;
-      resolvedSource = `dev env file SERVER_URL (${devEnvPath})`;
-    }
-  }
-
-  if (!resolvedServerUrl && process.env.SERVER_URL) {
-    resolvedServerUrl = process.env.SERVER_URL;
-    resolvedSource = 'process.env SERVER_URL';
-  }
-
-  if (!resolvedServerUrl) {
-    const serverUrlFromFile = readEnvValue(globalEnvPath, 'SERVER_URL');
-    if (serverUrlFromFile) {
-      resolvedServerUrl = serverUrlFromFile;
-      resolvedSource = `global env file (${globalEnvPath})`;
-    }
-  }
-
-  const serverUrl = resolvedServerUrl || DEFAULT_SERVER_URL;
+  const { serverUrl, source, runSyncServer } = resolveServerSettings({
+    processEnv: process.env,
+    readDevEnv: (key) => readEnvValue(devEnvPath, key),
+    readGlobalEnv: (key) => readEnvValue(globalEnvPath, key),
+    build: readBuildServerSettings(),
+    warn: (message) => log.warn(message),
+  });
   log.info(
-    `Backend SERVER_URL resolved to: ${serverUrl} (source: ${resolvedSource})`
+    `Backend SERVER_URL resolved to: ${serverUrl ?? '(none)'} (source: ${source})`
   );
 
   // Ensure prebuilt terminal venv is copied to ~/.eigent/venvs for terminal toolkit
@@ -371,7 +319,9 @@ export async function startBackend(
   const backendEnv = {
     ...process.env,
     ...proxyEnv,
-    SERVER_URL: serverUrl,
+    ...(serverUrl ? { SERVER_URL: serverUrl } : {}),
+    // The one server that may receive Task records; empty means none.
+    [RUN_SYNC_SERVER_KEY]: runSyncServer ?? '',
     EIGENT_RUNTIME: 'electron',
     EIGENT_APP_VERSION: currentVersion,
     PYTHONIOENCODING: 'utf-8',

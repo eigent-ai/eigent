@@ -17,12 +17,19 @@ import { showStorageToast } from '@/components/Toast/storageToast';
 import { createHost } from '@/host/createHost';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
 import { brainAccessHeaders } from '@/lib/brainAccess';
+import { recordBrainHealth } from '@/lib/brainVersion';
+import {
+  brainConnectionHeaders,
+  requireBrainConnection,
+} from '@/lib/connections/registry';
 import { reportError } from '@/lib/notifyError';
 import { handleRejectedToken } from '@/lib/rejectedToken';
 import { sanitizeResponseError } from '@/lib/responseError';
 import { getAuthStore } from '@/store/authStore';
 import {
   getConnectionConfig,
+  LOCAL_CONNECTION_ID,
+  routeBrainRequest,
   setConnectionConfig,
 } from '@/store/connectionStore';
 import { setUsageAccount } from '@/store/usageNoticeStore';
@@ -73,14 +80,21 @@ export function getDefaultBrainEndpoint(): string {
   return '';
 }
 
-function persistSessionIdFromResponse(response: Response): void {
+/** Keep the upload id that the Brain of this connection gave us. */
+function persistSessionIdFromResponse(
+  response: Response,
+  connectionId: string = LOCAL_CONNECTION_ID
+): void {
   const sessionId = response.headers.get('x-session-id');
   if (!sessionId) {
     return;
   }
-  const current = getConnectionConfig().sessionId;
+  const current = getConnectionConfig(connectionId).sessionId;
   if (current !== sessionId) {
-    setConnectionConfig({ sessionId });
+    // One argument for the built-in Brain, as before.
+    if (connectionId === LOCAL_CONNECTION_ID)
+      setConnectionConfig({ sessionId });
+    else setConnectionConfig({ sessionId }, connectionId);
   }
 }
 
@@ -91,13 +105,21 @@ function shouldAttachAuthHeader(url: string): boolean {
   return !url.includes('http://') && !url.includes('https://');
 }
 
+/** Headers that carry the signed-in account or this app's own credential. */
+const ACCOUNT_HEADERS = new Set([
+  'authorization',
+  'x-user-id',
+  LOCAL_CONTROL_CAPABILITY_HEADER.toLowerCase(),
+]);
+
 async function buildBrainHeaders(
   url: string,
   customHeaders: Record<string, string> = {},
-  includeContentType = true
+  includeContentType = true,
+  connectionId: string = LOCAL_CONNECTION_ID
 ): Promise<Record<string, string>> {
   const { token, user_id } = getAuthStore();
-  const conn = getConnectionConfig();
+  const conn = getConnectionConfig(connectionId);
   const headers: Record<string, string> = {
     ...(includeContentType ? defaultHeaders : {}),
     'X-Channel': conn.channel,
@@ -105,6 +127,26 @@ async function buildBrainHeaders(
   };
   if (conn.sessionId) {
     headers['X-Session-ID'] = conn.sessionId;
+  }
+  if (connectionId !== LOCAL_CONNECTION_ID) {
+    // Another Brain gets its own access token and nothing that belongs to
+    // the Brain inside this app. It gets the signed-in account only when the
+    // connection says so.
+    const connection = requireBrainConnection(connectionId);
+    // Also when a caller added it by hand.
+    for (const name of Object.keys(headers)) {
+      if (ACCOUNT_HEADERS.has(name.toLowerCase())) delete headers[name];
+    }
+    if (shouldAttachAuthHeader(url)) {
+      Object.assign(headers, await brainConnectionHeaders(connection));
+      if (connection.sendAccount && token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    }
+    if (connection.sendAccount && user_id != null) {
+      headers['X-User-ID'] = String(user_id);
+    }
+    return headers;
   }
   if (token && shouldAttachAuthHeader(url)) {
     headers['Authorization'] = `Bearer ${token}`;
@@ -127,8 +169,23 @@ export function resetBaseURL(): void {
   setConnectionConfig({ brainEndpoint: '' });
 }
 
-export async function getBaseURL(beforeResolve?: () => void) {
-  const cfg = getConnectionConfig();
+/**
+ * The address of a Brain: the one inside the app unless a connection is named.
+ * A caller that adds a credential or reads a Space's files by itself must name
+ * the connection of that Space (`@/lib/connections`). A connection that is not
+ * set up on this device makes this throw; the request is never sent to another
+ * Brain instead.
+ */
+export async function getBaseURL(
+  beforeResolve?: () => void,
+  connectionId: string = LOCAL_CONNECTION_ID
+) {
+  if (connectionId !== LOCAL_CONNECTION_ID) {
+    const { endpoint } = requireBrainConnection(connectionId);
+    beforeResolve?.();
+    return endpoint;
+  }
+  const cfg = getConnectionConfig(LOCAL_CONNECTION_ID);
   if (cfg.brainEndpoint) {
     return cfg.brainEndpoint.replace(/\/$/, '');
   }
@@ -151,6 +208,12 @@ export async function getBaseURL(beforeResolve?: () => void) {
 }
 
 export type FetchRequestOptions = {
+  /**
+   * The connection to send this request on. Default: the one of the Space,
+   * Session or Task the request is about, found once when it starts; `local`
+   * when it is about none.
+   */
+  connectionId?: string;
   /** Optional lifetime fence for bounded control receipts. */
   assertCurrent?: () => void;
   signal?: AbortSignal;
@@ -198,6 +261,15 @@ async function fetchBrainResponse(url: string, options: RequestInit) {
   }
 }
 
+/** The connection a request names, or the one of what it is about. */
+function resolveConnection(
+  url: string,
+  data: unknown,
+  options: { connectionId?: string }
+): string | Promise<string> {
+  return options.connectionId ?? routeBrainRequest(url, data);
+}
+
 async function fetchRequest(
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
@@ -205,10 +277,19 @@ async function fetchRequest(
   customHeaders: Record<string, string> = {},
   requestOptions: FetchRequestOptions = {}
 ): Promise<any> {
-  const baseURL = await getBaseURL(requestOptions.assertCurrent);
+  // Found once, so the address and the credential are of the same Brain even
+  // when the Space moves while this request is prepared.
+  const connectionId = await resolveConnection(url, data, requestOptions);
+  requestOptions = { ...requestOptions, connectionId };
+  const baseURL = await getBaseURL(requestOptions.assertCurrent, connectionId);
   const fullUrl = `${baseURL}${url}`;
   assertRequestAccount(requestOptions);
-  const headers = await buildBrainHeaders(url, customHeaders);
+  const headers = await buildBrainHeaders(
+    url,
+    customHeaders,
+    true,
+    connectionId
+  );
   assertRequestAccount(requestOptions);
   requestOptions.beforeRequest?.();
 
@@ -278,7 +359,7 @@ async function handleResponse(
     const res = await responsePromise;
     assertRequestAccount(requestOptions);
     requestOptions.assertCurrent?.();
-    persistSessionIdFromResponse(res);
+    persistSessionIdFromResponse(res, requestOptions.connectionId);
     if (res.status === 204) {
       return { code: 0, text: '' };
     }
@@ -396,7 +477,8 @@ export async function fetchGetBlob(
   params?: Record<string, unknown>,
   options: FetchRequestOptions = {}
 ): Promise<Blob> {
-  const baseURL = await getBaseURL();
+  const connectionId = await resolveConnection(url, params, options);
+  const baseURL = await getBaseURL(undefined, connectionId);
   const queryParams = new URLSearchParams();
   Object.entries(params ?? {}).forEach(([key, value]) => {
     const values = Array.isArray(value) ? value : [value];
@@ -408,7 +490,12 @@ export async function fetchGetBlob(
   });
   const query = queryParams.size > 0 ? `?${queryParams.toString()}` : '';
   assertRequestAccount(options);
-  const headers = await buildBrainHeaders(url, { Accept: '*/*' }, false);
+  const headers = await buildBrainHeaders(
+    url,
+    { Accept: '*/*' },
+    false,
+    connectionId
+  );
   assertRequestAccount(options);
   const response = await fetch(`${baseURL}${url}${query}`, {
     method: 'GET',
@@ -416,7 +503,7 @@ export async function fetchGetBlob(
     signal: options.signal,
   });
   assertRequestAccount(options);
-  persistSessionIdFromResponse(response);
+  persistSessionIdFromResponse(response, connectionId);
   if (!response.ok) {
     const contentType = response.headers.get('content-type') || '';
     let message = `HTTP ${response.status}`;
@@ -470,11 +557,19 @@ export async function fetchPostForm(
   formData: FormData,
   customHeaders: Record<string, string> = {}
 ): Promise<any> {
-  const baseURL = await getBaseURL();
+  const connectionId = await resolveConnection(url, undefined, {});
+  const baseURL = await getBaseURL(undefined, connectionId);
   const fullUrl = `${baseURL}${url}`;
-  const headers = await buildBrainHeaders(url, customHeaders, false);
+  const headers = await buildBrainHeaders(
+    url,
+    customHeaders,
+    false,
+    connectionId
+  );
   return handleResponse(
-    fetch(fullUrl, { method: 'POST', headers, body: formData })
+    fetch(fullUrl, { method: 'POST', headers, body: formData }),
+    undefined,
+    { connectionId }
   );
 }
 
@@ -489,6 +584,12 @@ export async function uploadFileToBrain(file: globalThis.File): Promise<{
 }
 
 export interface SSETransportOptions {
+  /**
+   * The connection this stream belongs to. Default: the one of the Session or
+   * Task it follows when it is opened. A stream stays on its connection for
+   * its whole life, retries included.
+   */
+  connectionId?: string;
   url: string;
   method?: 'GET' | 'POST';
   body?: Record<string, any> | string;
@@ -507,14 +608,24 @@ export interface SSETransportOptions {
 export async function sseTransport(
   options: SSETransportOptions
 ): Promise<void> {
-  const baseURL = await getBaseURL();
+  const connectionId = await resolveConnection(
+    options.url,
+    options.body,
+    options
+  );
+  const baseURL = await getBaseURL(undefined, connectionId);
   const fullUrl =
     options.url.startsWith('http://') || options.url.startsWith('https://')
       ? options.url
       : `${baseURL}${options.url}`;
 
   assertRequestAccount(options);
-  const headers = await buildBrainHeaders(options.url, options.extraHeaders);
+  const headers = await buildBrainHeaders(
+    options.url,
+    options.extraHeaders,
+    true,
+    connectionId
+  );
   assertRequestAccount(options);
   const body =
     typeof options.body === 'string'
@@ -561,7 +672,7 @@ export async function sseTransport(
     },
     async onopen(response) {
       assertRequestAccount(options);
-      persistSessionIdFromResponse(response);
+      persistSessionIdFromResponse(response, connectionId);
       if (options.onopen) {
         await options.onopen(response);
       }
@@ -770,13 +881,20 @@ export async function uploadFile(
 
 /**
  * Check if backend is ready by checking the health endpoint
+ * @param connectionId - The Brain to check: the one inside the app by default
  * @returns Promise<boolean> - true if backend is ready, false otherwise
  */
-export async function checkBackendHealth(): Promise<boolean> {
+export async function checkBackendHealth(
+  connectionId: string = LOCAL_CONNECTION_ID
+): Promise<boolean> {
   try {
-    const baseURL = await getBaseURL();
+    const baseURL = await getBaseURL(undefined, connectionId);
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1000);
+    // A Brain on another machine needs more than the local second.
+    const timeoutId = setTimeout(
+      () => controller.abort(),
+      connectionId === LOCAL_CONNECTION_ID ? 1000 : 5000
+    );
 
     const res = await fetch(`${baseURL}/health`, {
       signal: controller.signal,
@@ -784,6 +902,9 @@ export async function checkBackendHealth(): Promise<boolean> {
     });
 
     clearTimeout(timeoutId);
+    if (res.ok) {
+      recordBrainHealth(connectionId, await res.json().catch(() => null));
+    }
     return res.ok;
   } catch (error) {
     console.log('[Backend Health Check] Not ready:', error);
@@ -880,13 +1001,14 @@ export async function checkLocalServerStale(): Promise<void> {
  */
 export async function waitForBackendReady(
   maxWaitMs: number = 10000,
-  retryIntervalMs: number = 500
+  retryIntervalMs: number = 500,
+  connectionId: string = LOCAL_CONNECTION_ID
 ): Promise<boolean> {
   const startTime = Date.now();
   console.log('[Backend Health Check] Waiting for backend to be ready...');
 
   while (Date.now() - startTime < maxWaitMs) {
-    const isReady = await checkBackendHealth();
+    const isReady = await checkBackendHealth(connectionId);
 
     if (isReady) {
       console.log(

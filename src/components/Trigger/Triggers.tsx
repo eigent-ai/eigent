@@ -248,7 +248,12 @@ export default function Overview({
         projectId: trigger.project_id,
         spaceId: trigger.space_id,
       });
-      if (home.place === 'elsewhere') {
+      if (home.place === 'connected') {
+        // No app claims it: the Eigent on that computer has no Automations.
+        toast.warning(
+          t('triggers.action-run-connected-space', { device: home.name })
+        );
+      } else if (home.place === 'elsewhere') {
         toast.info(t('triggers.action-run-queued-elsewhere'));
       } else {
         toast.success(t('triggers.action-run-queued'));

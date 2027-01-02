@@ -16,7 +16,7 @@ import i18n from '@/i18n';
 import { resolveAutomationHome } from '@/lib/automationHome';
 import { notifyExecutionError } from '@/lib/notifyError';
 import { queryClient, queryKeys } from '@/lib/queryClient';
-import { useSpaceHomeStore } from '@/lib/spaceHome';
+import { isHomeOnAnotherComputer, useSpaceHomeStore } from '@/lib/spaceHome';
 import { proxyFetchTriggerConfig } from '@/service/triggerApi';
 import { ActivityType, useActivityLogStore } from '@/store/activityLogStore';
 import { useAuthStore } from '@/store/authStore';
@@ -355,7 +355,7 @@ export function useExecutionSubscription(enabled: boolean = true) {
                 projectId: message.project_id,
                 spaceId: trigger?.space_id,
               }).then((home) => {
-                if (home.place !== 'elsewhere') {
+                if (!isHomeOnAnotherComputer(home)) {
                   takeExecution();
                   return;
                 }

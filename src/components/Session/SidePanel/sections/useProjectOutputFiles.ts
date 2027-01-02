@@ -18,6 +18,10 @@ import { filterVisibleAgentFiles } from '@/lib/agentFileFilters';
 import { normalizeWorkspaceRelativePath } from '@/lib/workspaceRelativePath';
 import { FILE_PREVIEW_LIMITS } from '@/shared/filePreviewContract';
 import { useAuthStore } from '@/store/authStore';
+import {
+  LOCAL_CONNECTION_ID,
+  routeBrainRequest,
+} from '@/store/connectionStore';
 import { ChatTaskStatus } from '@/types/constants';
 import { useEffect, useState } from 'react';
 import { getSidePanelOutputFilesRevision } from './collectSidePanelOutputFiles';
@@ -164,11 +168,15 @@ export function useProjectOutputFiles(
 
       let nextFiles: FileInfo[] = [];
       let localLookupSucceeded = false;
-      const usesWorkspaceResolver = Boolean(
-        workspaceRoot && ipcRenderer?.invoke
-      );
+      const routed = routeBrainRequest('/files', { project_id: projectId });
+      const connectionId = typeof routed === 'string' ? routed : await routed;
+      if (cancelled) return;
+      // Files of a Space on another computer are not on this disk.
+      const localIpc =
+        connectionId === LOCAL_CONNECTION_ID ? ipcRenderer : undefined;
+      const usesWorkspaceResolver = Boolean(workspaceRoot && localIpc?.invoke);
 
-      if (ipcRenderer?.invoke) {
+      if (localIpc?.invoke) {
         if (workspaceRoot) {
           try {
             const paths: string[] = JSON.parse(workspaceRelativePathsKey);
@@ -178,7 +186,7 @@ export function useProjectOutputFiles(
             // Keep registration and enumeration ordered so switching between
             // Spaces does not issue new lookups from a cancelled request.
             // Main still authorizes every batch against the current root set.
-            const registration = await ipcRenderer.invoke(
+            const registration = await localIpc.invoke(
               'set-local-file-preview-roots',
               [workspaceRoot]
             );
@@ -196,7 +204,7 @@ export function useProjectOutputFiles(
                 index,
                 index + FILE_PREVIEW_LIMITS.workspaceResolverPaths
               );
-              const batch: unknown = await ipcRenderer.invoke(
+              const batch: unknown = await localIpc.invoke(
                 'get-workspace-file-list',
                 workspaceRoot,
                 requested
@@ -223,7 +231,7 @@ export function useProjectOutputFiles(
         // Workspace failures must not escape into legacy or HTTP resolution.
         if (!workspaceRoot) {
           try {
-            const localFiles = await ipcRenderer.invoke(
+            const localFiles = await localIpc.invoke(
               'get-project-file-list',
               email,
               projectId,
@@ -249,7 +257,7 @@ export function useProjectOutputFiles(
       // identical /files request after IPC succeeded.
       if (!localLookupSucceeded && !usesWorkspaceResolver) {
         try {
-          const baseURL = await getBaseURL();
+          const baseURL = await getBaseURL(undefined, connectionId);
           if (cancelled) return;
           if (baseURL) {
             const listRes = await fetchGet('/files', {

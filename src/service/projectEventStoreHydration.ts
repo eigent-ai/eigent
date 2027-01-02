@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import type {
   CanonicalProjectEvent,
   ProjectSnapshotInput,
@@ -408,6 +409,7 @@ async function readRunEvents(
     eventPageTimeoutMs?: number;
   }
 ): Promise<{ lastSequence: number; truncated: boolean }> {
+  rememberRun(descriptor.runId, input.projectId);
   let cursor = input.afterSequence;
   // Ring buffer over the newest `retainLimit` events. `retainStart` is the
   // oldest slot once the buffer is full; it stays 0 while it is still filling.

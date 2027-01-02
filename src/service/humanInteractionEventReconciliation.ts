@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet, type FetchRequestOptions } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import { normalizeLocalRunEvent } from '@/lib/projector';
 import type { CanonicalProjectEvent } from '@/lib/projector/types';
 import {
@@ -188,6 +189,7 @@ async function reconcileEvents(
   if (!projectId || !runId || !interactionId) {
     throw new Error('Human interaction reconciliation requires durable ids');
   }
+  rememberRun(runId, projectId);
 
   const store = getProjectEventStore(projectId);
   let cursor = Math.max(0, Math.floor(afterSequence));

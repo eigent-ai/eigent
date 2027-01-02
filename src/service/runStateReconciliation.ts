@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import type { DurableRunSummaryInput } from '@/lib/projector/runSummary';
 import { runProjectionStore } from '@/lib/runEvents/projectionStore';
 import type { ProjectEventStore } from '@/store/projectEventStore';
@@ -110,6 +111,7 @@ export class RunStateReconciler {
     private readonly isOwnerCurrent: () => boolean = () => true
   ) {
     this.incarnation = store.getIncarnation();
+    rememberRun(runId, projectId);
   }
 
   isCurrent(): boolean {

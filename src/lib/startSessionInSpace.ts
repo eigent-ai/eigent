@@ -14,7 +14,7 @@
 
 import type { FileAttachment } from '@/components/ChatBox/BottomBox';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
-import { isLocalWorkspaceSpace } from '@/lib/spaceLabel';
+import { newSessionWorkdirMode } from '@/lib/spaceHome';
 import { createSyncedProjectInSpace } from '@/lib/spaceProject';
 import { getAuthStore } from '@/store/authStore';
 import { usePageTabStore } from '@/store/pageTabStore';
@@ -77,9 +77,7 @@ export async function startSessionInSpace({
       spaceId,
       name: message.slice(0, 120),
       mode: sessionMode,
-      workdirMode: isLocalWorkspaceSpace(space)
-        ? 'direct-write'
-        : 'artifact-only',
+      workdirMode: newSessionWorkdirMode(space),
       metadata: {
         createdFrom: 'space_page_chat',
         ...(thinkingEffort !== undefined ? { thinkingEffort } : {}),

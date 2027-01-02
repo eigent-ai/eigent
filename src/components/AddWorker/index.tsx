@@ -42,6 +42,8 @@ import useChatStoreAdapter from '@/hooks/useChatStoreAdapter';
 import { useConfiguredModels } from '@/hooks/useConfiguredModels';
 import { useSessionProjectId } from '@/hooks/useSessionProjectId';
 import { selectableConfiguredModels } from '@/lib/configuredModels';
+import { workerForAnotherComputer } from '@/lib/connections/connectedTask';
+import { connectionForProject } from '@/lib/connections/routing';
 import {
   deviceAccount,
   enabledToolServerConfig,
@@ -55,6 +57,7 @@ import {
   type WorkerModelOption,
 } from '@/lib/workerModelOptions';
 import { useAuthStore, useWorkerList } from '@/store/authStore';
+import { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
 import { useUsageNoticeStore } from '@/store/usageNoticeStore';
 import { Bot, Edit, Eye, EyeOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -571,6 +574,8 @@ export function AddWorker({
     } else {
       // Add-worker custom model config is applied to this agent only.
       if (activeProjectId) {
+        const onThisComputer =
+          (await connectionForProject(activeProjectId)) === LOCAL_CONNECTION_ID;
         let liveTools = mcpLocal;
         let account: string | null = null;
         try {
@@ -583,7 +588,7 @@ export function AddWorker({
           // Without the list the agent starts without its tool servers.
           liveTools = toolServerSelection([]);
         }
-        fetchPost(`/task/${activeProjectId}/add-agent`, {
+        const request = {
           name: workerName,
           description: workerDescription,
           tools: localTool,
@@ -591,7 +596,11 @@ export function AddWorker({
           email: email,
           ...(account ? { device_account: account } : {}),
           custom_model_config: customModelConfig,
-        });
+        };
+        fetchPost(
+          `/task/${activeProjectId}/add-agent`,
+          onThisComputer ? request : workerForAnotherComputer(request)
+        );
       }
       const worker: Agent = {
         tasks: [],

@@ -146,6 +146,7 @@ function useLibrary() {
 
     const loadGlobalSkills = async () => {
       try {
+        // Skills are the ones of this computer, whichever Space is open.
         await getBaseURL();
         await syncFromDisk();
       } catch {

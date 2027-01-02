@@ -1,5 +1,6 @@
 {
   "name": "名稱",
+  "action-run-connected-space": "這個空間在 {{device}} 上執行。自動化目前還不能在那裡執行。",
   "description": "描述",
   "trigger-type": "觸發方式",
   "create-new": "建立自動化",

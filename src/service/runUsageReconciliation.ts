@@ -13,6 +13,7 @@
 // ========= Copyright 2025-2026 @ Eigent.ai All Rights Reserved. =========
 
 import { fetchGet } from '@/api/http';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import {
   type RunTerminalReason,
   runTerminalReason,
@@ -173,6 +174,7 @@ export async function readTerminalRunResult({
   ) {
     throw new Error('Run usage reconciliation requires an exact terminal Run');
   }
+  rememberRun(runId, projectId);
   const controller = new AbortController();
   const onAbort = () => controller.abort(signal?.reason);
   signal?.addEventListener('abort', onAbort, { once: true });

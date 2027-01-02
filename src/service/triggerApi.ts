@@ -20,6 +20,7 @@ import {
   proxyFetchPut,
 } from '@/api/http';
 import { getAccountEnvironmentKey } from '@/lib/authEnvironment';
+import { rememberRun } from '@/lib/connections/requestOwners';
 import {
   recordFeatureUsed,
   recordScheduledTriggerCreated,
@@ -552,6 +553,7 @@ async function reconcileTrackedTriggerRuns(): Promise<void> {
       const current = () =>
         triggerRunBindings.get(record.executionId) === record &&
         currentAccountKey() === record.accountKey;
+      rememberRun(record.runId, record.projectId);
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {

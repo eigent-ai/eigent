@@ -20,7 +20,9 @@
  */
 
 import { fetchPost, getBaseURL } from '@/api/http';
+import { listBrainConnections } from '@/lib/connections/registry';
 import { isRemotePreviewSource } from '@/lib/filePreviewLoader';
+import { LOCAL_CONNECTION_ID } from '@/store/connectionStore';
 
 const ACCESS_PARAM = 'access';
 const STREAM_ROUTE = '/files/stream';
@@ -69,8 +71,21 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
+/** The connection to the Brain that serves `url`, or null when none does. */
+async function connectionServing(url: URL): Promise<string | null> {
+  const baseURL = await getBaseURL().catch(() => '');
+  if (url.origin === parseUrl(baseURL || window.location.href)?.origin) {
+    return LOCAL_CONNECTION_ID;
+  }
+  return (
+    listBrainConnections().find(({ endpoint }) =>
+      url.href.startsWith(`${endpoint}/`)
+    )?.id ?? null
+  );
+}
+
 /**
- * Return `file` with a fresh grant on its URL when it is a file on the
+ * Return `file` with a fresh grant on its URL when it is a file on a
  * connected Brain. Any other file, or a failed request, is returned unchanged.
  * An aborted `signal` rejects with an AbortError and requests no grant.
  */
@@ -82,11 +97,9 @@ export async function authorizeBrainFile(
   if (file.isFolder || !isRemotePreviewSource(file)) return file;
   const url = parseStreamUrl(file.path);
   if (!url) return file;
-  const baseURL = await getBaseURL().catch(() => '');
+  const connectionId = await connectionServing(url);
   throwIfAborted(signal);
-  if (url.origin !== parseUrl(baseURL || window.location.href)?.origin) {
-    return file;
-  }
+  if (!connectionId) return file;
 
   const response = await fetchPost(
     '/files/access',
@@ -97,7 +110,11 @@ export async function authorizeBrainFile(
       user_id: url.searchParams.get('user_id') || undefined,
     },
     undefined,
-    { signal }
+    {
+      signal,
+      // The Brain that serves the file grants access to it, no other.
+      ...(connectionId === LOCAL_CONNECTION_ID ? {} : { connectionId }),
+    }
   ).catch(() => null);
   throwIfAborted(signal);
   const access = response?.access;

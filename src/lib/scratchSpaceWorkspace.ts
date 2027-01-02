@@ -140,3 +140,35 @@ export async function ensureScratchSpaceWorkspaceBinding({
     pendingBindings.delete(key);
   }
 }
+
+/**
+ * The folder of a Space on the Brain that a connection leads to, as a path
+ * there. That Brain makes one for a blank Space and keeps it, like the Brain
+ * inside this app does for a blank Space here.
+ */
+export async function connectedSpaceRoot({
+  email,
+  userId,
+  space,
+  connectionId,
+}: EnsureScratchSpaceWorkspaceBindingInput & {
+  connectionId: string;
+}): Promise<string | null> {
+  if (!space) return null;
+  if (space.sourceType !== 'blank') return space.homeRootPath ?? null;
+  if (!email) return null;
+  try {
+    const { workspace_root: root } = await createScratchWorkspaceForSpace(
+      { space_id: space.id, email, user_id: userId },
+      { connectionId }
+    );
+    return root ?? null;
+  } catch (error) {
+    // Starting the Task says what is wrong there.
+    console.warn(
+      `[scratchSpaceWorkspace] No folder for Space ${space.id} on ${connectionId}:`,
+      error
+    );
+    return null;
+  }
+}

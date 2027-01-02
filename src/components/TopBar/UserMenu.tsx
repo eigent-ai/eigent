@@ -33,6 +33,10 @@ import {
 import { DsIcon } from '@/components/ui/ds-icon';
 import { IconPillToggle } from '@/components/ui/icon-pill-toggle';
 import { ShortcutKeycap } from '@/components/ui/shortcut-keycap';
+import {
+  getAppExtensionMenuEntries,
+  getAppExtensionMenuLabel,
+} from '@/extensions';
 import { useDesktopShortcutPlatform } from '@/hooks/useDesktopShortcutPlatform';
 import { LocaleEnum, resolveLocale, switchLanguage } from '@/i18n';
 import { SITE_URL } from '@/lib';
@@ -359,6 +363,21 @@ export function UserMenu() {
             </span>
             <ShortcutKeycap aria-hidden>{keyboardShortcutsHint}</ShortcutKeycap>
           </DropdownMenuItem>
+
+          {/* Entries a build adds from its own files; none ship here. */}
+          {getAppExtensionMenuEntries().map((entry) => (
+            <DropdownMenuItem
+              key={entry.id}
+              className="gap-2"
+              onPointerEnter={closeLanguageSub}
+              onSelect={() => entry.onSelect({ navigate })}
+            >
+              {entry.icon ? <DsIcon icon={entry.icon} aria-hidden /> : null}
+              <span className="min-w-0 flex-1 truncate">
+                {getAppExtensionMenuLabel(entry)}
+              </span>
+            </DropdownMenuItem>
+          ))}
 
           <DropdownMenuSeparator />
           <DropdownMenuItem

@@ -14,7 +14,7 @@
 
 import { Button } from '@/components/ui/button';
 import { DsText } from '@/components/ui/ds-text';
-import { isLocalWorkspaceSpace } from '@/lib/spaceLabel';
+import { hasWorkspaceFolder } from '@/lib/spaceHome';
 import {
   checkpointBlockedWorkspaceOperation,
   dismissBlockedWorkspaceOperation,
@@ -148,7 +148,7 @@ export function BlockedWorkspaceOperationNotice({
     space &&
     email &&
     !spaceId.startsWith('legacy_') &&
-    isLocalWorkspaceSpace(space)
+    hasWorkspaceFolder(space)
   );
   const [operations, setOperations] = useState<WorkspaceBlockedOperation[]>([]);
   const [action, setAction] = useState<BlockedWorkspaceOperationAction>(null);

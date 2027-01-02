@@ -18,6 +18,10 @@ import {
   getBrainFilePreviewUrl,
   shareBrainFileAccess,
 } from '@/lib/brainFileAccess';
+import {
+  registerBrainConnection,
+  resetBrainConnections,
+} from '@/lib/connections/registry';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/api/http', () => ({ fetchPost: vi.fn(), getBaseURL: vi.fn() }));
@@ -95,6 +99,27 @@ describe('authorizeBrainFile', () => {
       await expect(authorizeBrainFile(file)).resolves.toBe(file);
     }
     expect(fetchPost).not.toHaveBeenCalled();
+  });
+
+  it('asks the Brain that serves the file for the grant', async () => {
+    registerBrainConnection({
+      id: 'office',
+      endpoint: 'https://brain.example.com',
+      getAccessToken: () => 'office-token',
+    });
+    const file = remoteFile(STREAM.replace(BRAIN, 'https://brain.example.com'));
+
+    const authorized = await authorizeBrainFile(file);
+    resetBrainConnections();
+
+    expect(fetchPost).toHaveBeenCalledWith(
+      '/files/access',
+      expect.any(Object),
+      undefined,
+      { signal: undefined, connectionId: 'office' }
+    );
+    expect(authorized.path).toContain('https://brain.example.com/files/stream');
+    expect(authorized.path).toContain(GRANT);
   });
 
   it('passes the preview signal to the grant request', async () => {

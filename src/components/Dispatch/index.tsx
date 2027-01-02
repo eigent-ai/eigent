@@ -34,7 +34,7 @@ import {
   revokeRemoteControlSession,
   waitForRemoteControlBridgeConnected,
 } from '@/lib/remoteControl';
-import { useSpaceHome } from '@/lib/spaceHome';
+import { isHomeOnAnotherComputer, useSpaceHome } from '@/lib/spaceHome';
 import { canUseRemoteControlInSpace } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import { getConnectionConfig } from '@/store/connectionStore';
@@ -314,7 +314,7 @@ export function WorkspaceDispatch() {
   );
   const activeProjectId = useProjectRuntimeStore((s) => s.activeProjectId);
   // The Tasks it steers run on the computer the Space is on.
-  const isSpaceElsewhere = useSpaceHome(activeSpace).place === 'elsewhere';
+  const isSpaceElsewhere = isHomeOnAnotherComputer(useSpaceHome(activeSpace));
   const remoteControlUnsupportedForSpace =
     activeSpace !== null &&
     (isSpaceElsewhere || !canUseRemoteControlInSpace(activeSpace));

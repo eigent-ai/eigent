@@ -22,6 +22,7 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { ConnectionProvider } from './context/ConnectionContext';
 import { createHost, HostProvider } from './host';
 import './i18n';
+import { startBrainConnections } from './lib/connections';
 import {
   getSessionWindowTarget,
   initSessionWindows,
@@ -35,6 +36,9 @@ import './style/interfaceFonts.css';
 // import './demos/node'
 const host = createHost();
 injectHost(host);
+// Other Brains the user set up on this computer, if any. Requests about a Space
+// go to the Brain that is its home, everything else to the one in the app.
+startBrainConnections(host);
 initSessionWindows(host);
 const sessionWindowTarget = getSessionWindowTarget();
 if (sessionWindowTarget) applySessionWindowStoragePolicy(sessionWindowTarget);

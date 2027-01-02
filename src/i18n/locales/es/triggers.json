@@ -1,5 +1,6 @@
 {
   "name": "Nombre",
+  "action-run-connected-space": "Este espacio se ejecuta en {{device}}. Las automatizaciones todavía no pueden ejecutarse allí.",
   "description": "Descripción",
   "trigger-type": "Tipo de automatización",
   "create-new": "Crear automatización",

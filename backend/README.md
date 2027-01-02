@@ -20,6 +20,7 @@ uv run python main.py
 | `EIGENT_BRAIN_PORT`                | 5001                | Listening port                                                                            |
 | `EIGENT_BRAIN_HOST`                | 127.0.0.1           | Listening address; any other address needs `EIGENT_BRAIN_ACCESS_TOKEN`                    |
 | `EIGENT_BRAIN_ACCESS_TOKEN`        | -                   | Access token that every client sends; see [Network access](#network-access)               |
+| `EIGENT_BRAIN_ID`                  | (made once)         | Id that `GET /health` states when there is an access token; kept in `~/.eigent/brain-id`  |
 | `EIGENT_CORS_ORIGINS`              | (any origin)        | Comma-separated web origins allowed to call the Brain                                     |
 | `EIGENT_DEBUG`                     | -                   | Set to 1/true to enable reload                                                            |
 | `EIGENT_WORKSPACE`                 | ~/.eigent/workspace | Working directory                                                                         |
@@ -30,6 +31,7 @@ uv run python main.py
 | `EIGENT_HANDS_BROWSER`             | -                   | Override browser hand                                                                     |
 | `EIGENT_HANDS_FILESYSTEM`          | -                   | Override filesystem scope: `full` / `workspace_only`                                      |
 | `EIGENT_HANDS_MCP`                 | -                   | Override MCP mode: `all` / `allowlist`                                                    |
+| `EIGENT_RUN_SYNC_SERVER`           | -                   | The one server that may receive Task records; see [Task records](#task-records)           |
 
 ### Network access
 
@@ -85,6 +87,19 @@ Task's shell commands, can still read it from the process that launched the
 Brain (on Windows, the venv's `python.exe` launcher) or, on Linux, from
 `/proc/<pid>/environ`. Restart to change it.
 The desktop app and `eigent brain start` do not use this variable.
+
+### Task records
+
+A Brain sends the records of its Tasks to a server only when
+`EIGENT_RUN_SYNC_SERVER` names that server and `SERVER_URL` points at the same
+one (same scheme, host and port). With the setting empty, the records stay on
+this computer. Changing `SERVER_URL` alone never starts sending them somewhere
+new. The Brain reads the setting once, when it starts.
+
+The desktop app sets it to the hosted server the app was built for, and leaves
+it empty in a build made for a server on your own machine. To choose another
+server, or none, set `EIGENT_RUN_SYNC_SERVER` in your environment or in
+`~/.eigent/.env` (an empty value means none) and restart Eigent.
 
 ### Command-line client (`eigent`)
 

@@ -1,5 +1,8 @@
 {
   "codex-not-connected": "此裝置上未連線 Codex。請在「設定 > 模型」中連線，或選擇其他模型。",
+  "attachments-stay-here": "這個空間在 {{device}} 上執行，無法附加這台電腦上的檔案。請移除它們，或把它們放到那台電腦上的空間資料夾中。",
+  "connected-own-model": "你自己的模型設定會保留在這台電腦上。{{device}} 會使用那裡設定的模型。",
+  "connected-eigent-not-ready": "❌ {{device}} 沒有回應。請確認 Eigent 正在那裡執行，然後重試。",
   "model-key-needed": "此模型的金鑰未儲存在此裝置上。請在「設定 > 模型」中重新輸入。",
   "welcome-to-eigent": "歡迎使用 Eigent",
   "how-can-i-help-you": "今天有什麼可以幫你的嗎？",
@@ -630,5 +633,7 @@
   "image-open": "開啟 {{name}}",
   "image-open-in-preview": "在預覽中開啟",
   "image-viewer-fit": "符合視窗大小",
-  "image-zoom-level": "縮放比例"
+  "image-zoom-level": "縮放比例",
+  "eigent-newer-than-app": "❌ 此應用的版本低於它所連線的 Eigent，因此無法在那裡啟動任務。請更新此應用後重試。",
+  "eigent-older-than-app": "❌ 此應用所連線的 Eigent 版本低於此應用，因此無法在那裡啟動任務。請更新該 Eigent 後重試。"
 }

@@ -15,6 +15,7 @@
 import log from 'electron-log';
 import type { ChildProcess } from 'node:child_process';
 import http from 'node:http';
+import { localBrainUrl } from '../brainConnections';
 
 /** A start the app gave up on, because it is quitting. */
 export class BackendStartCancelledError extends Error {
@@ -125,7 +126,7 @@ export function waitForBackendReady(
         attempts++;
         const attempt = attempts;
         const lastAttempt = attempt >= maxAttempts;
-        const healthUrl = `http://127.0.0.1:${port}/health`;
+        const healthUrl = localBrainUrl(port, '/health');
         log.debug(
           `Health check attempt ${attempt}/${maxAttempts}: ${healthUrl}`
         );

@@ -107,6 +107,7 @@ import {
   injectPreviewContentSecurityPolicy,
   repairGeneratedReportBraces,
 } from '@/lib/htmlSanitization';
+import { useSpaceHome } from '@/lib/spaceHome';
 import { isLocalWorkspaceSpace } from '@/lib/spaceLabel';
 import { cn } from '@/lib/utils';
 import {
@@ -119,6 +120,7 @@ import {
   type FilePreviewPayload,
 } from '@/shared/filePreviewContract';
 import { useAuthStore } from '@/store/authStore';
+import { routeBrainRequest } from '@/store/connectionStore';
 import { useSpaceStore } from '@/store/spaceStore';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -1246,8 +1248,13 @@ export default function Folder({
   );
   const projectId = (activeProjectId as string) || activeTaskId || '';
   const fileSpaceId = resolvedSpaceId;
-  const useBrainWorkspaceFiles = Boolean(fileSpaceId && activeSpace?.rootPath);
-  const useSpaceScopedRemoteFiles = !isLocalWorkspaceSpace(activeSpace);
+  // A folder on another computer is read through the Eigent there.
+  const isConnectedSpace = useSpaceHome(activeSpace).place === 'connected';
+  const useBrainWorkspaceFiles = Boolean(
+    fileSpaceId && (activeSpace?.rootPath || isConnectedSpace)
+  );
+  const useSpaceScopedRemoteFiles =
+    !isLocalWorkspaceSpace(activeSpace) && !useBrainWorkspaceFiles;
   const projectFetchTargets: ProjectFetchTarget[] = useMemo(() => {
     if (useSpaceScopedRemoteFiles && fileSpaceId) {
       const targets = spaceProjects.length
@@ -1315,7 +1322,7 @@ export default function Folder({
         return;
       }
       setWorkingFolderPath(null);
-      if (!authStore.email || !activeProjectId) {
+      if (!authStore.email || !activeProjectId || isConnectedSpace) {
         return;
       }
       if (typeof electronAPI?.getProjectFolderPath !== 'function') {
@@ -1342,6 +1349,7 @@ export default function Folder({
     authStore.user_id,
     activeProjectId,
     electronAPI,
+    isConnectedSpace,
   ]);
 
   const expandFoldersForFile = (file?: FileInfo | null) => {
@@ -1420,7 +1428,12 @@ export default function Folder({
         useBrainWorkspaceFiles
       ) {
         try {
-          const baseURL = await getBaseURL();
+          // The same Brain that the listing below goes to: the Space's own.
+          const connectionId = await routeBrainRequest('/files', {
+            space_id: fileSpaceId,
+            project_id: primaryProjectId,
+          });
+          const baseURL = await getBaseURL(undefined, connectionId);
           if (!baseURL) {
             console.warn('[Folder] Brain not connected, cannot fetch files');
           } else {

@@ -40,6 +40,10 @@ from app.component.device_settings import (
     refresh_connector_values,
 )
 from app.component.environment import env, sanitize_env_path, set_user_env_path
+from app.dispatch.settings import (
+    ModelNotConfiguredError,
+    resolve_dispatch_model,
+)
 from app.exception.exception import UserException
 from app.model.chat import (
     AddTaskRequest,
@@ -2104,6 +2108,8 @@ async def start_chat_stream(data: Chat, request: Request):
 async def post(data: Chat, request: Request):
     from app.workspace_config.models import WorkspaceModelSelectionChangedError
 
+    if data.use_brain_model:
+        _use_brain_model(data)
     try:
         # A model saved on this device arrives as a reference. Its key is read
         # from the desktop app here and stays in memory for this run.
@@ -2145,6 +2151,31 @@ async def post(data: Chat, request: Request):
         stream,
         media_type="text/event-stream",
     )
+
+
+def _use_brain_model(data: Chat) -> None:
+    """Run the Task on the model this Brain is set up with."""
+
+    try:
+        model = resolve_dispatch_model()
+    except ModelNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "model_not_configured",
+                "message": (
+                    "The Eigent this Space runs on has no model of its own. "
+                    f"Set {', '.join(exc.missing)} there, in the environment "
+                    "or in ~/.eigent/.env, then restart it."
+                ),
+            },
+        ) from None
+    data.model_platform = canonical_model_platform(model.model_platform)
+    data.model_type = model.model_type
+    data.api_key = model.api_key
+    data.api_url = model.api_url
+    data.model_credential = None
+    data.auth_source = None
 
 
 def _model_capability_http_error(exc: WorkspaceConfigError) -> HTTPException:
