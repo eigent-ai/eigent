@@ -27,6 +27,12 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from app.component.environment import env
+from app.run_journal.backup import (
+    notify_run_records_changed,
+    restore_run_records,
+    start_run_record_backup,
+    stop_run_record_backup,
+)
 from app.run_journal.paths import (
     default_run_journal_path,
     older_build_run_journal_path,
@@ -68,6 +74,11 @@ def _notify_cloud_sync() -> None:
     notify_default_cloud_sync_worker()
 
 
+def _after_commit() -> None:
+    notify_run_records_changed()
+    _notify_cloud_sync()
+
+
 def configured_run_journal_path() -> Path:
     configured = str(env("EIGENT_RUN_JOURNAL_PATH", "")).strip()
     if configured:
@@ -83,8 +94,11 @@ def _open_configured_run_journal() -> SQLiteRunJournal:
     """
 
     path = configured_run_journal_path()
+    # A machine with no run records gets its saved copy back before the
+    # records are opened. Existing records are never replaced.
+    restore_run_records(path)
     try:
-        return SQLiteRunJournal(path)
+        journal = SQLiteRunJournal(path)
     except UnsupportedSchemaVersionError as error:
         fallback = older_build_run_journal_path(path, SCHEMA_VERSION)
         logger.warning(
@@ -95,7 +109,13 @@ def _open_configured_run_journal() -> SQLiteRunJournal:
             SCHEMA_VERSION,
             fallback,
         )
-        return SQLiteRunJournal(fallback)
+        journal = SQLiteRunJournal(fallback)
+    try:
+        start_run_record_backup(journal.path)
+    except Exception:
+        journal.close()
+        raise
+    return journal
 
 
 def get_default_run_journal() -> SQLiteRunJournal:
@@ -122,7 +142,7 @@ def get_default_event_recorder() -> EventRecorder:
                 _default_journal = _open_configured_run_journal()
             _default_recorder = EventRecorder(
                 _default_journal,
-                on_commit=_notify_cloud_sync,
+                on_commit=_after_commit,
             )
         return _default_recorder
 
@@ -134,4 +154,6 @@ def close_default_run_journal() -> None:
         _default_journal = None
         _default_recorder = None
     if journal is not None:
+        # The last chance to copy the records out, while they are open.
+        stop_run_record_backup()
         journal.close()
