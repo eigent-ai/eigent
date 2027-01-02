@@ -31,7 +31,9 @@ jobs:
         run: bash scratch/make-cert.sh
       - name: Build and sign with the test certificate
         run: |
-          ulimit -n 65536 2>/dev/null || true
+          sudo sysctl -w kern.maxfiles=524288 kern.maxfilesperproc=262144 || true
+          ulimit -n 262144 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || ulimit -n 65536 2>/dev/null || true
+          echo "File descriptor limit: $(ulimit -n) (hard: $(ulimit -Hn))"
           time npm run build -- --arm64 --dir
           HASH=$(security find-identity -p codesigning ~/Library/Keychains/scratch.keychain-db | grep -oE '[0-9A-F]{40}' | head -1)
           cp scratch/sign-app.mjs scripts/scratch-sign-app.mjs
