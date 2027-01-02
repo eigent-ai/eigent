@@ -55,6 +55,18 @@ PLAN = (
         ("&nbsp;&copy;&amp", "&nbsp;&copy;&amp"),
         ("&#0; &#xD800; &#x110000;", "&#0; &#xD800; &#x110000;"),
         ("plain text", "plain text"),
+        # Written as plain text (a bare & or <): its escapes are meant as
+        # written, so the worker still gets the right instruction.
+        (
+            "Replace every & in index.html with &amp;",
+            "Replace every & in index.html with &amp;",
+        ),
+        (
+            "Escape < as &lt; in the template",
+            "Escape < as &lt; in the template",
+        ),
+        ("R&D &amp; ops", "R&D &amp; ops"),
+        ("if a > b &amp;&amp; c", "if a > b && c"),
     ],
 )
 def test_decode_planner_text(text, expected):

@@ -49,14 +49,26 @@ const NAMED_ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
 };
+/** Escaped XML text has no `<`, and every `&` starts an escape. */
+const BARE_CHARACTER = /<|&(?!(?:amp|lt|gt|quot|apos|#\d+|#[xX][0-9a-fA-F]+);)/;
+/** An escape or a closing tag that is still arriving, such as `&am` or `</ta`. */
+const ARRIVING_TAIL = /(?:&#?[0-9a-zA-Z]*|<\/?[a-zA-Z]*)$/;
 
 /**
  * Decode the XML escapes the planner writes inside `<task>` (`&amp;` and
  * friends), as the backend does when it parses the plan. Only XML's own
  * escapes, in one pass, so `&copy=2` in a URL and `&amp;lt;` stay as meant.
+ * Text that also holds a bare `&` or `<` was not written as escaped XML, so
+ * its `&amp;` is meant as written and it is left alone. `arriving` is for
+ * text still streaming in, whose end can be half an escape or a tag.
  */
-export function decodePlannerText(text: string): string {
+export function decodePlannerText(
+  text: string,
+  { arriving = false }: { arriving?: boolean } = {}
+): string {
   if (!text.includes('&')) return text;
+  const settled = arriving ? text.replace(ARRIVING_TAIL, '') : text;
+  if (BARE_CHARACTER.test(settled)) return text;
   return text.replace(
     XML_ENTITY,
     (entity, name?: string, decimal?: string, hex?: string) => {
@@ -69,4 +81,28 @@ export function decodePlannerText(text: string): string {
       return isCharacter ? String.fromCodePoint(codePoint) : entity;
     }
   );
+}
+
+const TASK_TAG = /<(\/?)task(?:\s[^>]*)?>/gi;
+
+/**
+ * The planner stream as the trajectory shows it: each subtask's text decoded
+ * like the plan card's, then the envelope taken off. The planner's own notes
+ * around the subtasks are plain text and stay as written.
+ */
+export function plannerStreamDisplayText(stream: string): string {
+  if (!stream.includes('&')) return plannerStreamText(stream);
+  let decoded = '';
+  let inTask = false;
+  let last = 0;
+  for (const tag of stream.matchAll(TASK_TAG)) {
+    const piece = stream.slice(last, tag.index);
+    decoded += inTask ? decodePlannerText(piece) : piece;
+    decoded += tag[0];
+    inTask = tag[1] !== '/';
+    last = tag.index + tag[0].length;
+  }
+  const tail = stream.slice(last);
+  decoded += inTask ? decodePlannerText(tail, { arriving: true }) : tail;
+  return plannerStreamText(decoded);
 }

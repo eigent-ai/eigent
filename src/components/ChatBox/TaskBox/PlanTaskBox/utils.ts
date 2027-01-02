@@ -42,7 +42,8 @@ export function parseStreamingTasks(text: string): {
   let isStreaming = false;
   if (lastOpen > lastClose) {
     const incomplete = decodePlannerText(
-      plannerStreamText(text.substring(lastOpen + 6)).trim()
+      plannerStreamText(text.substring(lastOpen + 6)).trim(),
+      { arriving: true }
     );
     if (incomplete) {
       tasks.push(incomplete);

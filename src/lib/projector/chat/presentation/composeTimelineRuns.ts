@@ -27,7 +27,7 @@ import type {
 } from '../types';
 import { actionKindForActivities } from './actionKind';
 import { compareTimelineNodes, sortTimelineNodes } from './chronology';
-import { isPlannerStreamNode, plannerStreamText } from './plannerStream';
+import { isPlannerStreamNode, plannerStreamDisplayText } from './plannerStream';
 import {
   isTerminalLine,
   startsTerminalSession,
@@ -537,7 +537,7 @@ function withoutPlannerEnvelope(row: TimelineTraceRow): TimelineTraceRow[] {
   ) {
     return [row];
   }
-  const title = plannerStreamText(row.node.title);
+  const title = plannerStreamDisplayText(row.node.title);
   if (title === row.node.title) return [row];
   return title ? [{ ...row, node: { ...row.node, title } }] : [];
 }

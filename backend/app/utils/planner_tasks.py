@@ -18,6 +18,10 @@ so models escape ``&`` as ``&amp;`` there. CAMEL takes the text between the
 tags with a regex and keeps the escapes, so the plan card, the workers and the
 failure report showed ``&amp;``. The text is decoded once, where each subtask
 is created.
+
+Not every model escapes. A subtask that also holds a bare ``&`` or ``<`` was
+written as plain text, so its ``&amp;`` is meant as written ("replace & with
+&amp;") and the subtask is left alone.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ _XML_ENTITY = re.compile(
     r"&(?:(amp|lt|gt|quot|apos)|#(\d+)|#[xX]([0-9a-fA-F]+));"
 )
 _NAMED = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
+# Escaped XML text has no "<", and every "&" starts an escape.
+_BARE = re.compile(r"<|&(?!(?:amp|lt|gt|quot|apos|#\d+|#[xX][0-9a-fA-F]+);)")
 
 
 def _decode_entity(match: re.Match[str]) -> str:
@@ -48,7 +54,7 @@ def _decode_entity(match: re.Match[str]) -> str:
 
 def decode_planner_text(text: str) -> str:
     """Decode the XML escapes the planner wrote in one subtask."""
-    if "&" not in text:
+    if "&" not in text or _BARE.search(text):
         return text
     return _XML_ENTITY.sub(_decode_entity, text)
 
